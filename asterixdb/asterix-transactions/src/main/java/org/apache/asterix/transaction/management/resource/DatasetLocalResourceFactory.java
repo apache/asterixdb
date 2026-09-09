@@ -45,7 +45,7 @@ public class DatasetLocalResourceFactory implements IResourceFactory {
 
     @Override
     public IResource createResource(FileReference fileRef) {
-        int partition = StoragePathUtil.getPartitionNumFromRelativePath(fileRef.getRelativePath());
+        int partition = StoragePathUtil.requirePartitionNum(fileRef.getRelativePath());
         IResource resource = resourceFactory.createResource(fileRef);
         return new DatasetLocalResource(datasetId, partition, resource, completionMode);
     }

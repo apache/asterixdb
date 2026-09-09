@@ -115,12 +115,70 @@ public class StoragePathUtil {
         return datasetName + File.separator + rebalanceCount + File.separator + idxName;
     }
 
+    /**
+     * Reads the partition number out of a <em>device-relative</em> storage path, i.e. one that begins at the
+     * {@code storage} root, as {@link #prepareStoragePartitionPath} writes it.
+     * <p>
+     * The partition directory is identified by its position -- the first path component below the storage
+     * root -- and not by searching the string for {@code partition_}. Searching cannot work at either end: a
+     * dataverse or collection may legitimately be named {@code partition_9}, and an IO device may be mounted
+     * under a directory containing {@code partition_}. Anchoring at the front also means an absolute path is
+     * rejected outright rather than quietly parsed, which is the contract this method's name has always
+     * claimed.
+     * <p>
+     * The number may be negative: the metadata partition lives at {@code storage/partition_-1}, per
+     * {@link StorageConstants#METADATA_PARTITION}.
+     *
+     * @return the partition number, or {@link StorageConstants#INVALID_PARTITION_ID} if the path does not
+     *         begin with a partition directory. Callers that act destructively on the result must reject
+     *         that value explicitly; it is no partition anyone owns, so "not one of mine" is never a safe
+     *         reading of it. Callers that need a partition use {@link #requirePartitionNum} instead.
+     */
     public static int getPartitionNumFromRelativePath(String relativePath) {
-        int startIdx = relativePath.lastIndexOf(PARTITION_DIR_PREFIX) + PARTITION_DIR_PREFIX.length();
-        int partitionEndIdx = relativePath.indexOf(File.separatorChar, startIdx);
-        int idxEnd = partitionEndIdx != -1 ? partitionEndIdx : relativePath.length();
-        String partition = relativePath.substring(startIdx, idxEnd);
-        return Integer.parseInt(partition);
+        int idx = STORAGE_ROOT_DIR_NAME.length();
+        if (!relativePath.startsWith(STORAGE_ROOT_DIR_NAME) || idx >= relativePath.length()
+                || !isSeparator(relativePath.charAt(idx))) {
+            return StorageConstants.INVALID_PARTITION_ID;
+        }
+        idx++;
+        if (!relativePath.startsWith(PARTITION_DIR_PREFIX, idx)) {
+            return StorageConstants.INVALID_PARTITION_ID;
+        }
+        idx += PARTITION_DIR_PREFIX.length();
+        int end = idx;
+        while (end < relativePath.length() && !isSeparator(relativePath.charAt(end))) {
+            end++;
+        }
+        try {
+            return Integer.parseInt(relativePath, idx, end, 10);
+        } catch (NumberFormatException e) {
+            // a directory that merely starts with "partition_" is not a partition directory
+            return StorageConstants.INVALID_PARTITION_ID;
+        }
+    }
+
+    /**
+     * Same as {@link #getPartitionNumFromRelativePath}, for callers that need the path's partition and have
+     * no meaningful fallback without one, such as placing a file on a device or registering an index.
+     * <p>
+     * The exception is unchecked because several of these callers implement interfaces that declare none,
+     * and these paths already failed with an unchecked exception from the parser before
+     * {@link StorageConstants#INVALID_PARTITION_ID} existed.
+     *
+     * @return the partition number, never {@link StorageConstants#INVALID_PARTITION_ID}
+     * @throws IllegalArgumentException if the path does not begin with a partition directory
+     */
+    public static int requirePartitionNum(String relativePath) {
+        int partition = getPartitionNumFromRelativePath(relativePath);
+        if (partition == StorageConstants.INVALID_PARTITION_ID) {
+            throw new IllegalArgumentException("not a storage partition path: " + relativePath);
+        }
+        return partition;
+    }
+
+    private static boolean isSeparator(char c) {
+        // cloud object keys always use '/', on-disk paths use the platform separator
+        return c == '/' || c == File.separatorChar;
     }
 
     /**
@@ -220,7 +278,7 @@ public class StoragePathUtil {
         if (relativePath.length() <= PARTITION_PATH.length() || !relativePath.startsWith(PARTITION_PATH)) {
             return "";
         }
-        String partition = PARTITION_PATH + getPartitionNumFromRelativePath(relativePath);
+        String partition = PARTITION_PATH + requirePartitionNum(relativePath);
         int partitionStart = relativePath.indexOf(partition);
         int start = partitionStart + partition.length() + 1;
         int end = isDirectory ? relativePath.length() : relativePath.lastIndexOf('/');

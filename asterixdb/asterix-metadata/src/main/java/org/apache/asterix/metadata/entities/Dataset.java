@@ -892,7 +892,7 @@ public class Dataset implements IMetadataEntity<Dataset>, IDataset {
                 metadataProvider.splitsForIndex(metadataProvider.getMetadataTxnContext(), this, getDatasetName());
         int[] partitions = new int[splitsForDataset.length];
         for (int i = 0; i < partitions.length; i++) {
-            partitions[i] = StoragePathUtil.getPartitionNumFromRelativePath(splitsForDataset[i].getPath());
+            partitions[i] = StoragePathUtil.requirePartitionNum(splitsForDataset[i].getPath());
         }
         return partitions;
     }

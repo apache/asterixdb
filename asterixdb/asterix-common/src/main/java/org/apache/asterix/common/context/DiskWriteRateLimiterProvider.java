@@ -38,7 +38,7 @@ public class DiskWriteRateLimiterProvider implements IDiskWriteRateLimiterProvid
     @Override
     public synchronized IRateLimiter getRateLimiter(INCServiceContext serviceCtx, IResource resource)
             throws HyracksDataException {
-        int partition = StoragePathUtil.getPartitionNumFromRelativePath(resource.getPath());
+        int partition = StoragePathUtil.requirePartitionNum(resource.getPath());
         AdjustableRateLimiter limiter = limiters.get(partition);
         if (limiter == null) {
             INcApplicationContext appCtx = (INcApplicationContext) serviceCtx.getApplicationContext();
