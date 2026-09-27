@@ -167,7 +167,9 @@ public abstract class AbstractCloudIOManager extends IOManager implements IParti
     }
 
     private void cleanupLocalFiles() throws HyracksDataException {
-        Set<CloudFile> cloudFiles = cloudClient.listObjects(bucket, STORAGE_ROOT_DIR_NAME, IoUtil.NO_OP_FILTER);
+        // a listing is safe to repeat, and nothing above this bootstrap step retries it
+        Set<CloudFile> cloudFiles = CloudRetryableRequestUtil
+                .run(() -> cloudClient.listObjects(bucket, STORAGE_ROOT_DIR_NAME, IoUtil.NO_OP_FILTER));
         LOGGER.debug("+cleanupLocalFiles: cloud files: {}", cloudFiles);
         if (cloudFiles.isEmpty()) {
             LOGGER.warn("No files in the cloud. Deleting all local files in partitions {}...", partitions);
@@ -235,11 +237,13 @@ public abstract class AbstractCloudIOManager extends IOManager implements IParti
         ICloudRequest request =
                 () -> cloudClient.read(bucket, fHandle.getFileReference().getRelativePath(), offset, data);
         ICloudBeforeRetryRequest retry = () -> data.position(position);
+        // the retry for this read request: resetting the position rereads the same range into the same place
         CloudRetryableRequestUtil.run(request, retry);
     }
 
     @Override
     public final CloudInputStream cloudRead(IFileHandle fHandle, long offset, long length) throws HyracksDataException {
+        // opening the stream is one request, safe to repeat; the reads on it are retried where they are made
         return CloudRetryableRequestUtil.run(() -> new CloudInputStream(this, fHandle,
                 cloudClient.getObjectStream(bucket, fHandle.getFileReference().getRelativePath(), offset, length),
                 offset, length));
@@ -455,7 +459,8 @@ public abstract class AbstractCloudIOManager extends IOManager implements IParti
 
     @Override
     public final void copyDirectory(FileReference srcFileRef, FileReference destFileRef) throws HyracksDataException {
-        cloudClient.copy(bucket, srcFileRef.getRelativePath(), destFileRef);
+        // copying onto the same destination again overwrites it, so the copy is safe to repeat
+        CloudRetryableRequestUtil.run(() -> cloudClient.copy(bucket, srcFileRef.getRelativePath(), destFileRef));
         localIoManager.copyDirectory(srcFileRef, destFileRef);
     }
 
@@ -531,7 +536,8 @@ public abstract class AbstractCloudIOManager extends IOManager implements IParti
      * @param bytes the bytes to write
      */
     public final void put(String key, byte[] bytes) throws HyracksDataException {
-        cloudClient.write(bucket, key, bytes);
+        // a write overwrites the object, so it is safe to repeat, and the cloud client adds no retry of its own
+        CloudRetryableRequestUtil.run(() -> cloudClient.write(bucket, key, bytes));
     }
 
     public ICloudClient getCloudClient() {
@@ -541,7 +547,9 @@ public abstract class AbstractCloudIOManager extends IOManager implements IParti
     private Set<CloudFile> getCloudMetadataPartitionFiles() throws HyracksDataException {
         String metadataNamespacePath = StoragePathUtil.getNamespacePath(nsPathResolver,
                 MetadataConstants.METADATA_NAMESPACE, METADATA_PARTITION);
-        return cloudClient.listObjects(bucket, metadataNamespacePath, IoUtil.NO_OP_FILTER);
+        // a listing is safe to repeat, and nothing above this bootstrap step retries it
+        return CloudRetryableRequestUtil
+                .run(() -> cloudClient.listObjects(bucket, metadataNamespacePath, IoUtil.NO_OP_FILTER));
     }
 
     private void ensureCompleteMetadataBootstrap() throws HyracksDataException {

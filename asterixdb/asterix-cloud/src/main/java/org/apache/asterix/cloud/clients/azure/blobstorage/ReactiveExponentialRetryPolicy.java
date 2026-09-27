@@ -27,6 +27,7 @@ import org.apache.hyracks.util.ExponentialRetryPolicy;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import reactor.core.publisher.Mono;
 import reactor.util.retry.Retry;
 
 /**
@@ -42,6 +43,9 @@ public class ReactiveExponentialRetryPolicy {
 
     /**
      * Creates a {@link Retry} instance based on an {@link ExponentialRetryPolicy}.
+     * <p>
+     * Apply it to a {@link Mono} of a single request. The retry count is kept for the whole subscription, so on a
+     * {@code Flux} of many requests, the failures of all of them would share one budget.
      *
      * @param policy the blocking policy to mirror. If {@code null}, defaults are used.
      * @return a Reactor {@link Retry} behaving similarly to the provided policy.
@@ -50,36 +54,34 @@ public class ReactiveExponentialRetryPolicy {
         ExponentialRetryPolicy effectivePolicy = policy != null ? policy
                 : new ExponentialRetryPolicy(CloudRetryableRequestUtil.NUMBER_OF_RETRIES,
                         CloudRetryableRequestUtil.MAX_DELAY_BETWEEN_RETRIES);
-        long initialDelay = Math.max(0L, effectivePolicy.getInitialDelay());
         long maxDelay = Math.max(0L, effectivePolicy.getMaxDelay());
+        long initialDelay = Math.min(Math.max(0L, effectivePolicy.getInitialDelay()), maxDelay);
         int maxRetries = Math.max(0, effectivePolicy.getMaxRetries());
-        long maxAttempts = Math.max(1L, (long) maxRetries + 1L);
-        return Retry.backoff(maxAttempts, Duration.ofMillis(initialDelay)).maxBackoff(Duration.ofMillis(maxDelay))
-                .filter(ReactiveExponentialRetryPolicy::isRetryable).doBeforeRetry(signal -> {
-                    long retriesSoFar = signal.totalRetries();
-                    long delayMillis = computeDelayMillis(initialDelay, maxDelay, retriesSoFar);
-                    long attempt = retriesSoFar + 1;
-                    LOGGER.info("Retrying after {}ms, attempt {}/{}", delayMillis, attempt, maxRetries);
-                }).transientErrors(true);
+        // the blocking policy's own delays rather than Reactor's backoff, whose jitter compounds differently, so that
+        // a reactive request is retried as many times and at the same pace as a blocking one
+        return Retry.from(signals -> signals.concatMap(signal -> {
+            Throwable failure = signal.failure();
+            long retriesSoFar = signal.totalRetries();
+            if (retriesSoFar >= maxRetries || !isRetryable(failure)) {
+                return Mono.error(failure);
+            }
+            long delayMillis = computeDelayMillis(initialDelay, maxDelay, retriesSoFar);
+            LOGGER.info("Retrying after {}ms, attempt {}/{}", delayMillis, retriesSoFar + 1, maxRetries);
+            return Mono.delay(Duration.ofMillis(delayMillis));
+        }));
     }
 
     private static long computeDelayMillis(long initialDelay, long maxDelay, long retriesSoFar) {
-        if (initialDelay <= 0 || maxDelay <= 0) {
-            return 0L;
-        }
-
+        // as ExponentialRetryPolicy#retry: the delay doubles up to the maximum, and the wait is uniform up to it
         long delay = initialDelay;
         for (long i = 0; i < retriesSoFar; i++) {
             delay = delay > maxDelay / 2 ? maxDelay : delay * 2;
         }
-
-        long jitteredDelay = ThreadLocalRandom.current().nextLong(1, delay + 1);
-
-        return Math.min(jitteredDelay, maxDelay);
+        return ThreadLocalRandom.current().nextLong(1 + delay);
     }
 
     private static boolean isRetryable(Throwable error) {
-        if (error instanceof IllegalArgumentException) {
+        if (error instanceof IllegalArgumentException || CloudRetryableRequestUtil.isClientError(error)) {
             return false;
         }
         if (ExceptionUtils.causedByInterrupt(error)) {

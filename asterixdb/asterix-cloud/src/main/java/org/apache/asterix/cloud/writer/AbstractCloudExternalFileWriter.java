@@ -35,7 +35,7 @@ import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.exceptions.IWarningCollector;
 import org.apache.hyracks.api.exceptions.SourceLocation;
 import org.apache.hyracks.api.exceptions.Warning;
-import org.apache.hyracks.cloud.io.request.ICloudRequest;
+import org.apache.hyracks.api.util.ExceptionUtils;
 import org.apache.hyracks.data.std.api.IValueReference;
 
 import com.google.common.base.Utf8;
@@ -64,7 +64,7 @@ abstract class AbstractCloudExternalFileWriter implements IExternalFileWriter {
 
     @Override
     public final void open() throws HyracksDataException {
-        runWithRetryIfSdkException(printer::open);
+        printer.open();
     }
 
     @Override
@@ -73,7 +73,13 @@ abstract class AbstractCloudExternalFileWriter implements IExternalFileWriter {
             return;
         }
 
-        boolean emptyPrefix = runWithNoRetryOnInterruption(() -> cloudClient.isEmptyPrefix(bucket, directory));
+        boolean emptyPrefix;
+        try {
+            // one listing request, safe to repeat, and the cloud client adds no retry of its own
+            emptyPrefix = runWithNoRetryOnInterruption(() -> cloudClient.isEmptyPrefix(bucket, directory));
+        } catch (HyracksDataException e) {
+            throw toSinkError(e);
+        }
         if (partitionedPath && !emptyPrefix) {
             throw new RuntimeDataException(ErrorCode.DIRECTORY_IS_NOT_EMPTY, pathSourceLocation, directory);
         }
@@ -97,14 +103,9 @@ abstract class AbstractCloudExternalFileWriter implements IExternalFileWriter {
     @Override
     public final void write(IValueReference value) throws HyracksDataException {
         try {
-            runWithRetryIfSdkException(() -> printer.print(value));
-        } catch (HyracksDataException e) {
-            throw e;
+            printer.print(value);
         } catch (Exception e) {
-            if (isSdkException(e)) {
-                throw RuntimeDataException.create(ErrorCode.EXTERNAL_SINK_ERROR, e, getMessageOrToString(e));
-            }
-            throw e;
+            throw toSinkError(e);
         }
     }
 
@@ -123,30 +124,21 @@ abstract class AbstractCloudExternalFileWriter implements IExternalFileWriter {
     public final void abort() throws HyracksDataException {
         try {
             if (cloudWriter != null) {
-                runWithRetryIfSdkException(cloudWriter::abort);
+                // the abort request reaches the cloud client directly, so it is retried here, where it is made
+                runWithNoRetryOnInterruption(cloudWriter::abort);
             }
-            runWithRetryIfSdkException(printer::close);
-        } catch (HyracksDataException e) {
-            throw e;
+            printer.close();
         } catch (Exception e) {
-            if (isSdkException(e)) {
-                throw RuntimeDataException.create(ErrorCode.EXTERNAL_SINK_ERROR, e, getMessageOrToString(e));
-            }
-            throw HyracksDataException.create(e);
+            throw toSinkError(e);
         }
     }
 
     @Override
     public final void close() throws HyracksDataException {
         try {
-            runWithRetryIfSdkException(printer::close);
-        } catch (HyracksDataException e) {
-            throw e;
+            printer.close();
         } catch (Exception e) {
-            if (isSdkException(e)) {
-                throw RuntimeDataException.create(ErrorCode.EXTERNAL_SINK_ERROR, e, getMessageOrToString(e));
-            }
-            throw HyracksDataException.create(e);
+            throw toSinkError(e);
         }
     }
 
@@ -156,8 +148,25 @@ abstract class AbstractCloudExternalFileWriter implements IExternalFileWriter {
 
     abstract boolean isSdkException(Exception e);
 
-    private void runWithRetryIfSdkException(ICloudRequest request) throws HyracksDataException {
-        runWithNoRetryOnInterruption(request, this::isSdkException);
+    /**
+     * A storage failure arrives here already wrapped, by the retry or by the cloud writer, so the storage's own
+     * exception is looked for down the cause chain and reported as a sink error, as the compile-time check reports
+     * it. Without this the wrapper surfaces as an unclassified internal error.
+     * <p>
+     * Printing and closing are not retried here: they go through the cloud writer, which retries each upload
+     * itself, so retrying them would multiply the attempts, and a replayed print restarts at the start of the write
+     * buffer, overwriting earlier values that had not been uploaded yet.
+     */
+    private HyracksDataException toSinkError(Exception e) {
+        if (!ExceptionUtils.causedByInterrupt(e)) {
+            for (Throwable t = e; t != null; t = t.getCause() == t ? null : t.getCause()) {
+                if (t instanceof Exception cause && isSdkException(cause)) {
+                    return RuntimeDataException.create(ErrorCode.EXTERNAL_SINK_ERROR, cause,
+                            getMessageOrToString(cause));
+                }
+            }
+        }
+        return HyracksDataException.create(e);
     }
 
     private boolean checkAndWarnExceedingMaxLength(String fullPath) {

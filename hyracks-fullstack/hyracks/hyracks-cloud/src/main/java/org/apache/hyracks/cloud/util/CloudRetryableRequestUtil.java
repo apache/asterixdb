@@ -37,13 +37,21 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import com.azure.core.exception.AzureException;
+import com.azure.core.exception.HttpResponseException;
 import com.google.cloud.BaseServiceException;
 
+import software.amazon.awssdk.awscore.exception.AwsServiceException;
 import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.core.exception.SdkServiceException;
 
 /**
- * Run {@link ICloudRequest} and {@link ICloudReturnableRequest} with retries
+ * Run {@link ICloudRequest} and {@link ICloudReturnableRequest} with retries.
+ * <p>
+ * Every cloud storage request gets the same budget: one attempt plus {@link #NUMBER_OF_RETRIES} retries, unless it
+ * fails with a {@link #isClientError client error}, which is not retried at all. The retry belongs where the single
+ * request is made, so that it repeats exactly that request and nothing that already succeeded around it. A caller
+ * wrapping an operation that makes such requests must not retry it again: that multiplies the attempts, and an
+ * operation that has done part of its work is not safe to repeat.
  */
 public class CloudRetryableRequestUtil {
     /**
@@ -61,6 +69,9 @@ public class CloudRetryableRequestUtil {
     public static final int NUMBER_OF_RETRIES = getNumberOfRetries();
     public static final long MAX_DELAY_BETWEEN_RETRIES = getMaxDelayBetweenRetries();
 
+    // the codes besides throttling and clock skew that the SDK retries, from its internal AwsErrorCode
+    private static final Set<String> TRANSIENT_AWS_ERROR_CODES = Set.of("RequestTimeout", "RequestTimeoutException",
+            "ExpiredToken", "ExpiredTokenException", "PriorRequestNotComplete");
     private static final ICloudRetryPredicate RETRY_ALWAYS_PREDICATE = e -> true;
     private static final ICloudBeforeRetryRequest NO_OP_BEFORE_RETRY = () -> {
     };
@@ -194,7 +205,7 @@ public class CloudRetryableRequestUtil {
             try {
                 return request.call();
             } catch (IOException | BaseServiceException | SdkException | AzureException e) {
-                if (!shouldRetry.test(e)) {
+                if (isClientError(e) || !shouldRetry.test(e)) {
                     // the only record of this failure: it is not retried, so no later attempt will log it
                     LOGGER.warn("Not retrying ICloudReturnableRequest, the failure was deemed non-retryable", e);
                     throw HyracksDataException.create(e);
@@ -266,23 +277,51 @@ public class CloudRetryableRequestUtil {
     }
 
     /**
-     * Whether a failure is a client error that the SDK itself would not retry, anywhere in its cause chain: an AWS
-     * or GCS 4xx status other than 408 and 429. A missing object or a refused credential does not change by waiting,
-     * so such a failure is not worth repeating even where {@link #isRetryableFailure} accepts it.
+     * Whether a failure is a client error, anywhere in its cause chain: an AWS, GCS or Azure response with a 4xx
+     * status other than 408 (request timeout) and 429 (too many requests). A missing object, a refused credential or
+     * a bad request does not change by waiting, so such a failure is not worth repeating, even where
+     * {@link #isRetryableFailure} accepts it. An AWS error that the SDK itself treats as transient is not a client
+     * error whatever its status: throttling, clock skew, a request timeout, an expired token, or a prior request that
+     * has not completed.
      *
      * @param failure the failure
      * @return true if the failure is such a client error
      */
     public static boolean isClientError(Throwable failure) {
+        // identity, not equals: a cause chain that loops back on itself must still end
         Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
         for (Throwable cause = failure; cause != null && seen.add(cause); cause = cause.getCause()) {
-            if (cause instanceof SdkServiceException && isClientErrorStatus(((SdkServiceException) cause).statusCode())
-                    || cause instanceof BaseServiceException
-                            && isClientErrorStatus(((BaseServiceException) cause).getCode())) {
+            if (!isTransientAwsError(cause) && isClientErrorStatus(statusOf(cause))) {
                 return true;
             }
         }
         return false;
+    }
+
+    private static int statusOf(Throwable failure) {
+        if (failure instanceof SdkServiceException aws) {
+            return aws.statusCode();
+        }
+        if (failure instanceof BaseServiceException gcs) {
+            return gcs.getCode();
+        }
+        if (failure instanceof HttpResponseException azure && azure.getResponse() != null) {
+            return azure.getResponse().getStatusCode();
+        }
+        return 0;
+    }
+
+    // AWS sends some transient errors with a 400 or 403 status: S3 answers RequestTimeout when an upload stalls, and
+    // STS answers Throttling to a credential refresh that an unrelated request is waiting on
+    private static boolean isTransientAwsError(Throwable failure) {
+        if (!(failure instanceof SdkServiceException aws)) {
+            return false;
+        }
+        if (aws.isThrottlingException() || aws.isClockSkewException()) {
+            return true;
+        }
+        return aws instanceof AwsServiceException service && service.awsErrorDetails() != null
+                && TRANSIENT_AWS_ERROR_CODES.contains(service.awsErrorDetails().errorCode());
     }
 
     private static boolean isClientErrorStatus(int statusCode) {
