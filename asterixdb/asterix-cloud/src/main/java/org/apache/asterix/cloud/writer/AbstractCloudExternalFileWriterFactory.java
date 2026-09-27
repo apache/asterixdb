@@ -123,6 +123,8 @@ abstract class AbstractCloudExternalFileWriterFactory<T extends Throwable> imple
                         staticPath, getPathMaxLengthInBytes(), getAdapterName());
             }
 
+            // this check's list, exists, read and delete calls are each one request the cloud client adds no retry to,
+            // so each is retried where it is made
             if (!runWithNoRetryOnInterruption(() -> testClient.isEmptyPrefix(bucket, staticPath))) {
                 // Ensure that the static path is empty
                 throw new CompilationException(ErrorCode.DIRECTORY_IS_NOT_EMPTY, pathSourceLocation, staticPath);
@@ -155,15 +157,17 @@ abstract class AbstractCloudExternalFileWriterFactory<T extends Throwable> imple
         IWriteBufferProvider bufferProvider = new WriterSingleBufferProvider(testClient.getWriteBufferSize());
         ICloudWriter writer = testClient.createWriter(bucket, path, bufferProvider);
         boolean aborted = false;
+        // write and finish are not retried here: the writer retries each upload itself, so a retry at this level
+        // multiplies the attempts, and a retried finish() starts over from an empty buffer and writes an empty file
         try {
-            runWithNoRetryOnInterruption(() -> writer.write(data, 0, data.length));
+            writer.write(data, 0, data.length);
         } catch (HyracksDataException e) {
             runWithNoRetryOnInterruption(writer::abort);
             aborted = true;
             throw e;
         } finally {
             if (writer != null && !aborted) {
-                runWithNoRetryOnInterruption(writer::finish);
+                writer.finish();
             }
         }
 

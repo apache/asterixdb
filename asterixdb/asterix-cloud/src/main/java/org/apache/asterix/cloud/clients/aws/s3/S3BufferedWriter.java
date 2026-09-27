@@ -111,6 +111,8 @@ public class S3BufferedWriter implements ICloudBufferedWriter {
         CompletedMultipartUpload completedMultipartUpload = CompletedMultipartUpload.builder().parts(partQueue).build();
         CompleteMultipartUploadRequest completeMultipartUploadRequest = CompleteMultipartUploadRequest.builder()
                 .bucket(bucket).key(path).uploadId(uploadId).multipartUpload(completedMultipartUpload).build();
+        // the retry for this one request: completing with the same parts is safe to repeat, and S3 accepts a
+        // repeated complete of an upload it already completed
         // This will be interrupted and the interruption will be followed by a halt
         CloudRetryableRequestUtil
                 .runWithNoRetryOnInterruption(() -> completeMultipartUpload(completeMultipartUploadRequest));
@@ -141,6 +143,9 @@ public class S3BufferedWriter implements ICloudBufferedWriter {
         if (uploadId == null) {
             CreateMultipartUploadRequest uploadRequest =
                     CreateMultipartUploadRequest.builder().bucket(bucket).key(path).build();
+            // a retried create after a lost reply leaves the upload that attempt started in progress, and S3 keeps,
+            // and bills, it until it is aborted; a bucket lifecycle rule with the AbortIncompleteMultipartUpload action
+            // is what removes such leftovers, along with those of writers that stopped mid-upload
             CreateMultipartUploadResponse uploadResp = s3ClientSupplier.get().createMultipartUpload(uploadRequest);
             uploadId = uploadResp.uploadId();
             partNumber = 1;

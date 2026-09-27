@@ -58,6 +58,7 @@ public class DeleteBulkCloudOperation extends DeleteBulkOperation {
         if (LOGGER.isDebugEnabled()) {
             LOGGER.debug("Bulk deleting: local: {}, cloud: {}", fileReferences, paths);
         }
+        // deleting the same paths again is safe, and the cloud client adds no retry of its own
         CloudRetryableRequestUtil.run(() -> cloudClient.deleteObjects(bucket, paths));
         // Bulk delete locally as well
         super.performOperation();

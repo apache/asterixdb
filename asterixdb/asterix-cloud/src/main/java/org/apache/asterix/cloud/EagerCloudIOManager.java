@@ -33,6 +33,7 @@ import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.io.FileReference;
 import org.apache.hyracks.api.io.IFileHandle;
 import org.apache.hyracks.api.util.IoUtil;
+import org.apache.hyracks.cloud.util.CloudRetryableRequestUtil;
 import org.apache.hyracks.control.nc.io.IOManager;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -100,15 +101,17 @@ final class EagerCloudIOManager extends AbstractCloudIOManager {
             Set<String> paths =
                     localFile.exists() && localFile.isFile() ? Collections.singleton(fileRef.getRelativePath())
                             : list(fileRef).stream().map(FileReference::getRelativePath).collect(Collectors.toSet());
-            cloudClient.deleteObjects(bucket, paths);
+            // deleting the same paths again is safe, and the cloud client adds no retry of its own
+            CloudRetryableRequestUtil.run(() -> cloudClient.deleteObjects(bucket, paths));
         }
         localIoManager.delete(fileRef);
     }
 
     @Override
     public void overwrite(FileReference fileRef, byte[] bytes) throws HyracksDataException {
-        // Write here will overwrite the older object if exists
-        cloudClient.write(bucket, fileRef.getRelativePath(), bytes);
+        // Write here will overwrite the older object if exists, so the request is safe to repeat, and the cloud
+        // client adds no retry of its own
+        CloudRetryableRequestUtil.run(() -> cloudClient.write(bucket, fileRef.getRelativePath(), bytes));
         localIoManager.overwrite(fileRef, bytes);
     }
 
