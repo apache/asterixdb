@@ -27,6 +27,7 @@ import org.apache.commons.lang3.mutable.MutableObject;
 import org.apache.hyracks.algebricks.common.exceptions.AlgebricksException;
 import org.apache.hyracks.algebricks.core.algebra.base.ILogicalExpression;
 import org.apache.hyracks.algebricks.core.algebra.base.IOptimizationContext;
+import org.apache.hyracks.algebricks.core.algebra.base.LogicalExpressionTag;
 import org.apache.hyracks.algebricks.core.algebra.base.LogicalVariable;
 import org.apache.hyracks.algebricks.core.algebra.expressions.AggregateFunctionCallExpression;
 import org.apache.hyracks.algebricks.core.algebra.expressions.IMergeAggregationExpressionFactory;
@@ -56,8 +57,24 @@ public class MergeAggregationExpressionFactory implements IMergeAggregationExpre
              */
             return null;
         }
+        boolean mergesOwnPartials = mergeFid.equals(fid);
+        if (mergesOwnPartials) {
+            // A global step merging its own partial results takes the same per-call parameters as the original, such
+            // as the level of an exact quantile: either as parameters of the call, or as constant arguments after the
+            // first, which nothing in the merge's input would otherwise supply.
+            List<Mutable<ILogicalExpression>> args = agg.getArguments();
+            for (int i = 1; i < args.size(); i++) {
+                ILogicalExpression arg = args.get(i).getValue();
+                if (arg.getExpressionTag() == LogicalExpressionTag.CONSTANT) {
+                    arguments.add(new MutableObject<>(arg.cloneExpression()));
+                }
+            }
+        }
         AggregateFunctionCallExpression mergeExpr =
                 BuiltinFunctions.makeAggregateFunctionExpression(mergeFid, arguments);
+        if (mergesOwnPartials) {
+            mergeExpr.setOpaqueParameters(agg.getOpaqueParameters());
+        }
         mergeExpr.setSourceLocation(agg.getSourceLocation());
         return mergeExpr;
     }

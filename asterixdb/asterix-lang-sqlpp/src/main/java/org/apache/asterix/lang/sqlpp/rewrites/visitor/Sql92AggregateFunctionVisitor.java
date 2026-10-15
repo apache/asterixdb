@@ -51,6 +51,7 @@ import org.apache.asterix.lang.sqlpp.struct.SetOperationInput;
 import org.apache.asterix.lang.sqlpp.util.FunctionMapUtil;
 import org.apache.asterix.lang.sqlpp.util.SqlppRewriteUtil;
 import org.apache.asterix.lang.sqlpp.util.SqlppVariableUtil;
+import org.apache.asterix.lang.sqlpp.visitor.CheckNonFunctionalExpressionVisitor;
 import org.apache.asterix.lang.sqlpp.visitor.base.AbstractSqlppSimpleExpressionVisitor;
 import org.apache.hyracks.api.exceptions.SourceLocation;
 
@@ -108,8 +109,7 @@ class Sql92AggregateFunctionVisitor extends AbstractSqlppSimpleExpressionVisitor
     private void rewriteSql92AggregateFunction(CallExpr callExpr, ILangExpression arg) throws CompilationException {
         FunctionSignature signature = callExpr.getFunctionSignature();
         List<Expression> argList = callExpr.getExprList();
-        if (argList.size() != 1) {
-            // binary SQL-92 aggregate functions are not yet supported
+        if (argList.isEmpty()) {
             throw new CompilationException(ErrorCode.COMPILATION_INVALID_PARAMETER_NUMBER, callExpr.getSourceLocation(),
                     signature.getName(), argList.size());
         }
@@ -117,13 +117,33 @@ class Sql92AggregateFunctionVisitor extends AbstractSqlppSimpleExpressionVisitor
         Expression expr = argList.get(0);
         Expression newExpr = wrapAggregationArgument(expr, filterExpr, groupVar, groupVarFieldMap, preGroupContextVars,
                 preGroupUnmappedVars, outerVars, context);
-        List<Expression> newExprList = new ArrayList<>(1);
+        List<Expression> newExprList = new ArrayList<>(argList.size());
         newExprList.add(newExpr.accept(this, arg));
+        // only the first argument ranges over the group; the others (e.g. a quantile level) must be per-call constants,
+        // so they are passed through unwrapped. A reference to a grouped variable would be left dangling and fail later
+        // with an internal error, and a non-functional call makes the plan's local step non-functional, so both are
+        // rejected here as non-constant.
+        for (int i = 1; i < argList.size(); i++) {
+            Expression extraArg = argList.get(i);
+            if (!isConstantCandidate(extraArg)) {
+                throw new CompilationException(ErrorCode.EXPECTED_CONSTANT_VALUE, extraArg.getSourceLocation());
+            }
+            newExprList.add(extraArg.accept(this, arg));
+        }
         // Rewrites the SQL-92 function name to core functions,
         // e.g., SUM --> array_sum
         callExpr.setFunctionSignature(FunctionMapUtil.sql92ToCoreAggregateFunction(signature));
         callExpr.setExprList(newExprList);
         callExpr.setAggregateFilterExpr(null);
+    }
+
+    private boolean isConstantCandidate(Expression expr) throws CompilationException {
+        for (VariableExpr usedVar : SqlppRewriteUtil.getFreeVariable(expr)) {
+            if (!outerVars.contains(usedVar) && !SqlppVariableUtil.isExternalVariableIdentifier(usedVar.getVar())) {
+                return false;
+            }
+        }
+        return !expr.accept(new CheckNonFunctionalExpressionVisitor(context.getMetadataProvider()), null);
     }
 
     static Expression wrapAggregationArgument(Expression expr, Expression filterExpr, Expression groupVar,

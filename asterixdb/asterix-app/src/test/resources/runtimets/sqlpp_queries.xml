@@ -1726,6 +1726,29 @@
       </compilation-unit>
     </test-case>
     <test-case FilePath="aggregate-sql">
+      <compilation-unit name="quantile_exact">
+        <output-dir compare="Text">quantile_exact</output-dir>
+      </compilation-unit>
+    </test-case>
+    <test-case FilePath="aggregate-sql">
+      <compilation-unit name="quantile_exact_errors">
+        <output-dir compare="Text">quantile_exact_errors</output-dir>
+        <expected-error>ASX0043: Value out of range, function quantile_exact expects its 2nd input parameter value to be between 0 and 1, received 1.5</expected-error>
+        <expected-error>ASX0043: Value out of range, function quantile_exact expects its 2nd input parameter value to be between 0 and 1, received -0.1</expected-error>
+        <expected-error>ASX1106: Expected constant value</expected-error>
+        <expected-error>ASX1106: Expected constant value</expected-error>
+        <expected-error>ASX1106: Expected constant value</expected-error>
+        <expected-error>ASX0043: Value out of range, function array_quantile_exact expects its 2nd input parameter value to be between 0 and 1, received 2.0</expected-error>
+        <expected-error>ASX0043: Value out of range, function quantile_exact expects its 2nd input parameter value to be between 0 and 1, received 1.5</expected-error>
+        <expected-error>ASX0043: Value out of range, function array_quantile_exact expects its 2nd input parameter value to be between 0 and 1, received -0.1</expected-error>
+        <expected-error>ASX0043: Value out of range, function quantile_exact expects its 2nd input parameter value to be between 0 and 1, received a</expected-error>
+        <expected-error>ASX0043: Value out of range, function quantile_exact expects its 2nd input parameter value to be between 0 and 1, received null</expected-error>
+        <expected-error>ASX0043: Value out of range, function quantile_exact expects its 2nd input parameter value to be between 0 and 1, received 2.0</expected-error>
+        <expected-error>ASX0043: Value out of range, function quantile_exact expects its 2nd input parameter value to be between 0 and 1, received 1.5</expected-error>
+        <expected-error>ASX0043: Value out of range, function array_quantile_exact expects its 2nd input parameter value to be between 0 and 1, received -1.0</expected-error>
+      </compilation-unit>
+    </test-case>
+    <test-case FilePath="aggregate-sql">
       <compilation-unit name="min_max_arrays">
         <output-dir compare="Text">min_max_arrays</output-dir>
       </compilation-unit>

@@ -167,6 +167,7 @@ public class CommonFunctionMapUtil {
         addFunctionMapping("variance", "var_samp");
         addFunctionMapping("variance_samp", "var_samp");
         addFunctionMapping("variance_pop", "var_pop");
+        addFunctionMapping("quantile_exact_high", "quantile_exact");
 
         // Vector functions — canonical SQL++ names: euclidean_distance, euclidean_squared_distance,
         // cosine_similarity, cosine_distance, dot_product, dot_distance, vector_distance (compile-time

@@ -136,7 +136,7 @@ public class OperatorResourcesComputer {
             if (expr.getExpressionTag() == LogicalExpressionTag.FUNCTION_CALL) {
                 AbstractFunctionCallExpression funExpr = (AbstractFunctionCallExpression) expr;
                 if (funExpr.getKind() == AbstractFunctionCallExpression.FunctionKind.AGGREGATE) {
-                    if (isMedian(funExpr.getFunctionIdentifier())) {
+                    if (isMedian(funExpr.getFunctionIdentifier()) || isQuantileExact(funExpr.getFunctionIdentifier())) {
                         requiredMemory +=
                                 (compilerProperties.getSortMemorySize() * numCompute(operator.getExecutionMode()));
                     } else if (isSketch(funExpr.getFunctionIdentifier())) {
@@ -192,6 +192,11 @@ public class OperatorResourcesComputer {
         private boolean isKllSketch(FunctionIdentifier funId) {
             return BuiltinFunctions.SQL_KLL_SKETCH.equals(funId)
                     || BuiltinFunctions.GLOBAL_SQL_KLL_SKETCH.equals(funId);
+        }
+
+        private boolean isQuantileExact(FunctionIdentifier funId) {
+            return BuiltinFunctions.LOCAL_SQL_QUANTILE_EXACT.equals(funId)
+                    || BuiltinFunctions.SQL_QUANTILE_EXACT.equals(funId);
         }
 
         public void reset(ILogicalOperator op) {

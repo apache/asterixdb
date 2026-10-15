@@ -28,7 +28,10 @@ import org.apache.asterix.common.exceptions.CompilationException;
 import org.apache.asterix.common.exceptions.ErrorCode;
 import org.apache.asterix.om.base.AOrderedList;
 import org.apache.asterix.om.base.AString;
+import org.apache.asterix.om.base.IAObject;
 import org.apache.asterix.om.constants.AsterixConstantValue;
+import org.apache.asterix.om.exceptions.ExceptionUtil;
+import org.apache.asterix.om.functions.BuiltinFunctions;
 import org.apache.asterix.om.functions.IFunctionDescriptor;
 import org.apache.asterix.om.functions.IFunctionTypeInferer;
 import org.apache.asterix.om.pointables.base.DefaultOpenFieldType;
@@ -43,6 +46,7 @@ import org.apache.asterix.om.types.IAType;
 import org.apache.asterix.om.types.hierachy.ATypeHierarchy;
 import org.apache.asterix.om.utils.ConstantExpressionUtil;
 import org.apache.asterix.om.utils.RecordUtil;
+import org.apache.asterix.runtime.aggregates.std.QuantileExactHelper;
 import org.apache.commons.lang3.mutable.Mutable;
 import org.apache.hyracks.algebricks.common.exceptions.AlgebricksException;
 import org.apache.hyracks.algebricks.common.exceptions.NotImplementedException;
@@ -126,6 +130,9 @@ public final class FunctionTypeInferers {
     };
 
     public static final IFunctionTypeInferer MEDIAN_MEMORY = (expr, fd, context, compilerProps, metadataProvider) -> fd
+            .setImmutableStates(compilerProps.getSortMemoryFrames());
+
+    public static final IFunctionTypeInferer SORT_MEMORY = (expr, fd, context, compilerProps, metadataProvider) -> fd
             .setImmutableStates(compilerProps.getSortMemoryFrames());
 
     public static final IFunctionTypeInferer SET_ARGUMENT_TYPE_AND_AGGREGATE_HASH_MEMORY = new IFunctionTypeInferer() {
@@ -566,6 +573,52 @@ public final class FunctionTypeInferers {
             AbstractFunctionCallExpression funcExpr = (AbstractFunctionCallExpression) expr;
             // get the full-text config evaluator from the expr which is set in FullTextContainsParameterCheckAndSetRule
             fd.setImmutableStates(funcExpr.getOpaqueParameters()[0]);
+        }
+    }
+
+    /**
+     * Like {@link #SORT_MEMORY}, and also hands an exact-quantile call its level.
+     * <p>
+     * The level is normally the parameter of the call, moved there from the second argument by the optimizer so that
+     * the call has the single input that rewrites of aggregates expect. A call the optimizer did not reach still
+     * carries the level as its second argument, read here after constant folding, so an expression such as
+     * {@code -0.1} has become a constant by then.
+     * <p>
+     * Every call that evaluates a quantile passes through here, and nothing else gives one its level, so a call that
+     * has lost its level fails to compile here instead of running without one.
+     */
+    public static final class QuantileExactTypeInferer implements IFunctionTypeInferer {
+        @Override
+        public void infer(ILogicalExpression expr, IFunctionDescriptor fd, IVariableTypeEnvironment context,
+                CompilerProperties compilerProps, IMetadataProvider<?, ?> mp) throws AlgebricksException {
+            AbstractFunctionCallExpression funcExpr = (AbstractFunctionCallExpression) expr;
+            double level;
+            String shownLevel;
+            // the level, set in QuantileExactParameterCheckAndSetRule
+            Object[] opaqueParameters = funcExpr.getOpaqueParameters();
+            if (opaqueParameters != null) {
+                level = (Double) opaqueParameters[0];
+                shownLevel = Double.toString(level);
+            } else {
+                List<Mutable<ILogicalExpression>> args = funcExpr.getArguments();
+                if (args.size() < 2) {
+                    throw new CompilationException(ErrorCode.COMPILATION_ILLEGAL_STATE, expr.getSourceLocation(),
+                            "quantile_exact has no level");
+                }
+                IAObject levelObject = ConstantExpressionUtil.getConstantIaObject(args.get(1).getValue(), null);
+                if (levelObject == null) {
+                    throw new CompilationException(ErrorCode.EXPECTED_CONSTANT_VALUE, expr.getSourceLocation());
+                }
+                level = QuantileExactHelper.getLevel(levelObject);
+                shownLevel = Double.isNaN(level) ? String.valueOf(levelObject) : Double.toString(level);
+            }
+            if (!QuantileExactHelper.isValidLevel(level)) {
+                String function = BuiltinFunctions.SCALAR_SQL_QUANTILE_EXACT.equals(funcExpr.getFunctionIdentifier())
+                        ? QuantileExactHelper.ARRAY_QUANTILE_EXACT : QuantileExactHelper.QUANTILE_EXACT;
+                throw new CompilationException(ErrorCode.VALUE_OUT_OF_RANGE, expr.getSourceLocation(), function,
+                        ExceptionUtil.indexToPosition(1), 0, 1, shownLevel);
+            }
+            fd.setImmutableStates(compilerProps.getSortMemoryFrames(), level);
         }
     }
 

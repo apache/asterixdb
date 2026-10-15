@@ -44,7 +44,7 @@ import org.apache.asterix.om.base.AMutableInt32;
 import org.apache.asterix.om.base.AMutableInt64;
 import org.apache.asterix.om.base.AMutableString;
 import org.apache.asterix.om.base.AString;
-import org.apache.asterix.om.typecomputer.impl.LocalMedianTypeComputer;
+import org.apache.asterix.om.typecomputer.impl.LocalSortedValuesTypeComputer;
 import org.apache.asterix.om.types.ATypeTag;
 import org.apache.asterix.om.types.BuiltinType;
 import org.apache.asterix.om.types.EnumDeserializer;
@@ -87,11 +87,18 @@ import org.apache.hyracks.util.string.UTF8StringUtil;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
-public abstract class AbstractMedianAggregateFunction extends AbstractAggregateFunction {
+/**
+ * An aggregate that sorts the numeric values it is given, spilling them to run files when they do not fit in memory,
+ * and answers from a position in the sorted order. Its local step sorts the values of a partition into a file and
+ * returns a handle to it; its global step merges those files and reads the answer from the merged order.
+ * <p>
+ * A subclass that computes a final result overrides {@link #findFinalValue(RunMergingFrameReader)} to choose the
+ * answer, which the shared {@link #readValueAt} and {@link #readMiddleValue} read.
+ */
+public abstract class AbstractSortedValuesAggregateFunction extends AbstractAggregateFunction {
 
     private static final Logger LOGGER = LogManager.getLogger();
 
-    protected static final String MEDIAN = "median";
     private static final int COUNT_FIELD_ID = 0;
     private static final int HANDLE_FIELD_ID = 1;
     private static final int ADDRESS_FIELD_ID = 2;
@@ -126,6 +133,7 @@ public abstract class AbstractMedianAggregateFunction extends AbstractAggregateF
     private final FrameTupleAccessor fta = new FrameTupleAccessor(recordDesc);
     protected final List<IFrameReader> readers = new ArrayList<>();
 
+    protected final String functionName;
     protected final IScalarEvaluator eval;
     protected final IEvaluatorContext ctx;
     protected final IFrame frame;
@@ -134,9 +142,13 @@ public abstract class AbstractMedianAggregateFunction extends AbstractAggregateF
     private List<PartialResult> partialResults;
     private RecordBuilder recBuilder;
 
-    public AbstractMedianAggregateFunction(IScalarEvaluatorFactory[] args, IEvaluatorContext context,
-            SourceLocation sourceLoc) throws HyracksDataException {
+    /**
+     * @param functionName the name of the function, as its errors and workspace files name it
+     */
+    public AbstractSortedValuesAggregateFunction(IScalarEvaluatorFactory[] args, IEvaluatorContext context,
+            SourceLocation sourceLoc, String functionName) throws HyracksDataException {
         super(sourceLoc);
+        this.functionName = functionName;
         ctx = context;
         eval = args[0].createScalarEvaluator(context);
         frame = new VSizeFrame(context.getTaskContext());
@@ -149,7 +161,7 @@ public abstract class AbstractMedianAggregateFunction extends AbstractAggregateF
         }
         if (recBuilder == null) {
             recBuilder = new RecordBuilder();
-            recBuilder.reset(LocalMedianTypeComputer.REC_TYPE);
+            recBuilder.reset(LocalSortedValuesTypeComputer.REC_TYPE);
         }
         count = 0;
         partialResults.clear();
@@ -180,7 +192,7 @@ public abstract class AbstractMedianAggregateFunction extends AbstractAggregateF
 
             partialResults.add(new PartialResult(fileId, handleCount, address, port));
         } else {
-            throw new UnsupportedItemTypeException(sourceLoc, MEDIAN, serBytes[offset]);
+            throw new UnsupportedItemTypeException(sourceLoc, functionName, serBytes[offset]);
         }
     }
 
@@ -193,7 +205,7 @@ public abstract class AbstractMedianAggregateFunction extends AbstractAggregateF
         IHyracksTaskContext taskCtx = ctx.getTaskContext();
         IHyracksJobletContext jobletCtx = taskCtx.getJobletContext();
         RunMergingFrameReader merger = createRunsMergingFrameReader();
-        FileReference managedFile = jobletCtx.createManagedWorkspaceFile(MEDIAN, WorkspaceFileKind.AGGREGATE);
+        FileReference managedFile = jobletCtx.createManagedWorkspaceFile(functionName, WorkspaceFileKind.AGGREGATE);
         RunFileWriter runFileWriter = new RunFileWriter(managedFile, taskCtx.getIoManager());
         merger.open();
         runFileWriter.open();
@@ -220,23 +232,29 @@ public abstract class AbstractMedianAggregateFunction extends AbstractAggregateF
             return;
         }
         try {
-            boolean medianFound = findMedian();
+            boolean found = findFinalValue(createRunsMergingFrameReader());
             resultStorage.reset();
-            if (medianFound) {
+            if (found) {
                 doubleSerde.serialize(aDouble, resultStorage.getDataOutput());
                 result.set(resultStorage);
             } else {
                 PointableHelper.setNull(result);
-                LOGGER.warn("median was not found");
+                LOGGER.warn("{} value was not found", functionName);
             }
         } catch (IOException e) {
             throw HyracksDataException.create(e);
         }
     }
 
-    private boolean findMedian() throws HyracksDataException {
-        RunMergingFrameReader merger = createRunsMergingFrameReader();
-        return getMedian(merger);
+    /**
+     * Reads the final answer from the merged sorted values into {@link #aDouble}. Only a step that computes a final
+     * result overrides this; a partial step never calls it.
+     *
+     * @param merger the merged sorted values, not yet opened; {@link #count} of them, at least 1
+     * @return whether the answer was found
+     */
+    protected boolean findFinalValue(RunMergingFrameReader merger) throws HyracksDataException {
+        throw new IllegalStateException(getClass().getSimpleName() + " computes only partial results");
     }
 
     protected RunMergingFrameReader createRunsMergingFrameReader() throws HyracksDataException {
@@ -257,40 +275,60 @@ public abstract class AbstractMedianAggregateFunction extends AbstractAggregateF
                 doubleNkComputerFactory.createNormalizedKeyComputer(), recordDesc);
     }
 
-    private boolean getMedian(RunMergingFrameReader merger) throws HyracksDataException {
+    /**
+     * Reads the value at {@code position} of the merged sorted values into {@link #aDouble}.
+     *
+     * @param merger the merged sorted values, not yet opened
+     * @param position a 0-based position
+     * @return whether the position was found
+     */
+    protected final boolean readValueAt(RunMergingFrameReader merger, long position) throws HyracksDataException {
+        double[] values = new double[1];
+        if (!readValues(merger, position, values)) {
+            return false;
+        }
+        aDouble.setValue(values[0]);
+        return true;
+    }
+
+    /**
+     * Reads the middle value of the {@link #count} merged sorted values into {@link #aDouble}, or the mean of the two
+     * middle values when there is an even number of them.
+     *
+     * @param merger the merged sorted values, not yet opened
+     * @return whether the middle was found
+     */
+    protected final boolean readMiddleValue(RunMergingFrameReader merger) throws HyracksDataException {
         boolean isOdd = count % 2 != 0;
-        long medianPosition = isOdd ? count / 2 : (count - 1) / 2;
-        long currentTupleCount = 0;
-        boolean found = false;
+        double[] values = new double[isOdd ? 1 : 2];
+        if (!readValues(merger, (count - 1) / 2, values)) {
+            return false;
+        }
+        aDouble.setValue(isOdd ? values[0] : (values[0] + values[1]) / 2);
+        return true;
+    }
+
+    /**
+     * Reads {@code values.length} consecutive values of the merged sorted values, starting at {@code position}, and
+     * then drains the merger so that its network channels close gracefully.
+     *
+     * @return whether all of them were found
+     */
+    private boolean readValues(RunMergingFrameReader merger, long position, double[] values)
+            throws HyracksDataException {
+        int read = 0;
+        long seen = 0;
         merger.open();
         try {
-            while (merger.nextFrame(frame)) {
+            while (read < values.length && merger.nextFrame(frame)) {
                 fta.reset(frame.getBuffer());
                 int tupleCount = fta.getTupleCount();
-                if (currentTupleCount + tupleCount > medianPosition) {
-                    int firstMedian = (int) (medianPosition - currentTupleCount);
-                    ftr.reset(fta, firstMedian);
-                    double medianVal =
+                while (read < values.length && position + read < seen + tupleCount) {
+                    ftr.reset(fta, (int) (position + read - seen));
+                    values[read++] =
                             ADoubleSerializerDeserializer.getDouble(ftr.getFieldData(0), ftr.getFieldStart(0) + 1);
-                    if (!isOdd) {
-                        if (firstMedian + 1 < tupleCount) {
-                            // second median is in the same frame
-                            ftr.reset(fta, firstMedian + 1);
-                        } else {
-                            // second median is in the next frame
-                            merger.nextFrame(frame);
-                            fta.reset(frame.getBuffer());
-                            ftr.reset(fta, 0);
-                        }
-                        medianVal =
-                                (ADoubleSerializerDeserializer.getDouble(ftr.getFieldData(0), ftr.getFieldStart(0) + 1)
-                                        + medianVal) / 2;
-                    }
-                    aDouble.setValue(medianVal);
-                    found = true;
-                    break;
                 }
-                currentTupleCount += tupleCount;
+                seen += tupleCount;
             }
             while (merger.nextFrame(frame)) {
                 // consume the remaining frames to close the network channels gracefully
@@ -298,7 +336,7 @@ public abstract class AbstractMedianAggregateFunction extends AbstractAggregateF
         } finally {
             merger.close();
         }
-        return found;
+        return read == values.length;
     }
 
     protected void setPartialResult(IPointable result, long fileId, String address, int port)

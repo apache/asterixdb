@@ -54,7 +54,11 @@ import org.apache.hyracks.dataflow.std.sort.ExternalSortRunGenerator;
 import org.apache.hyracks.dataflow.std.sort.ExternalSortRunMerger;
 import org.apache.hyracks.dataflow.std.sort.ISorter;
 
-public abstract class AbstractLocalMedianAggregateFunction extends AbstractMedianAggregateFunction {
+/**
+ * The steps of an {@link AbstractSortedValuesAggregateFunction} that read the values themselves, rather than the
+ * sorted files of other steps: they sort the numeric values into run files.
+ */
+public abstract class AbstractLocalSortedValuesAggregateFunction extends AbstractSortedValuesAggregateFunction {
 
     protected final ExternalSortRunGenerator runsGenerator;
     protected final IFrameTupleAppender appender;
@@ -62,9 +66,9 @@ public abstract class AbstractLocalMedianAggregateFunction extends AbstractMedia
     private final int numFrames;
     private ExternalSortRunMerger runsMerger;
 
-    public AbstractLocalMedianAggregateFunction(IScalarEvaluatorFactory[] args, IEvaluatorContext context,
-            SourceLocation sourceLoc, int numFrames) throws HyracksDataException {
-        super(args, context, sourceLoc);
+    public AbstractLocalSortedValuesAggregateFunction(IScalarEvaluatorFactory[] args, IEvaluatorContext context,
+            SourceLocation sourceLoc, String functionName, int numFrames) throws HyracksDataException {
+        super(args, context, sourceLoc, functionName);
         this.numFrames = numFrames;
         appender = new FrameTupleAppender(frame);
         tupleBuilder = new ArrayTupleBuilder(1);
@@ -90,7 +94,7 @@ public abstract class AbstractLocalMedianAggregateFunction extends AbstractMedia
         ATypeTag tag = EnumDeserializer.ATYPETAGDESERIALIZER.deserialize(data[start]);
         if (ATypeHierarchy.getTypeDomain(tag) == ATypeHierarchy.Domain.NUMERIC) {
             count++;
-            aDouble.setValue(ATypeHierarchy.getDoubleValue(MEDIAN, 0, data, start));
+            aDouble.setValue(ATypeHierarchy.getDoubleValue(functionName, 0, data, start));
             tupleBuilder.reset();
             tupleBuilder.addField(doubleSerde, aDouble);
             FrameUtils.appendToWriter(runsGenerator, appender, tupleBuilder.getFieldEndOffsets(),
@@ -124,12 +128,12 @@ public abstract class AbstractLocalMedianAggregateFunction extends AbstractMedia
         List<GeneratedRunFileReader> runs = runsGenerator.getRuns();
         FileReference managedFile;
         if (runs.isEmpty()) {
-            managedFile = jobletCtx.createManagedWorkspaceFile(MEDIAN, WorkspaceFileKind.AGGREGATE);
+            managedFile = jobletCtx.createManagedWorkspaceFile(functionName, WorkspaceFileKind.AGGREGATE);
             writeMemoryDataToRunFile(managedFile, taskCtx);
         } else if (runs.size() == 1) {
             managedFile = runs.get(0).getFile();
         } else {
-            managedFile = jobletCtx.createManagedWorkspaceFile(MEDIAN, WorkspaceFileKind.AGGREGATE);
+            managedFile = jobletCtx.createManagedWorkspaceFile(functionName, WorkspaceFileKind.AGGREGATE);
             mergeRunsToRunFile(managedFile, taskCtx, runs);
         }
         return managedFile;

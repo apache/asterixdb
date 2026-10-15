@@ -278,6 +278,7 @@ public class PushAggregateIntoNestedSubplanRule implements IAlgebraicRewriteRule
                                 LogicalVariable newVar = context.newVar();
                                 AggregateFunctionCallExpression aggFun =
                                         BuiltinFunctions.makeAggregateFunctionExpression(fi, fce.getArguments());
+                                aggFun.setOpaqueParameters(fce.getOpaqueParameters());
                                 aggFun.setSourceLocation(expr.getSourceLocation());
                                 rewriteAggregateInNestedSubplan(argVar, nspOp, aggFun, newVar, context);
                                 VariableReferenceExpression newVarExpr = new VariableReferenceExpression(newVar);
@@ -322,6 +323,7 @@ public class PushAggregateIntoNestedSubplanRule implements IAlgebraicRewriteRule
                             (AbstractFunctionCallExpression) aggOp.getExpressions().get(i).getValue();
                     AggregateFunctionCallExpression newAggFun = BuiltinFunctions
                             .makeAggregateFunctionExpression(aggFun.getFunctionIdentifier(), new ArrayList<>());
+                    newAggFun.setOpaqueParameters(aggFun.getOpaqueParameters());
                     newAggFun.setSourceLocation(oldAggExpr.getSourceLocation());
                     List<Mutable<ILogicalExpression>> oldAggArgs = oldAggExpr.getArguments();
                     for (Mutable<ILogicalExpression> arg : oldAggArgs) {

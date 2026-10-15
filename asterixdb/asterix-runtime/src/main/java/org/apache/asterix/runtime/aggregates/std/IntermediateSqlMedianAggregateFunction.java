@@ -23,28 +23,11 @@ import org.apache.hyracks.algebricks.runtime.base.IScalarEvaluatorFactory;
 import org.apache.hyracks.api.context.IEvaluatorContext;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.exceptions.SourceLocation;
-import org.apache.hyracks.data.std.api.IPointable;
-import org.apache.hyracks.dataflow.common.data.accessors.IFrameTupleReference;
 
-public class IntermediateSqlMedianAggregateFunction extends AbstractMedianAggregateFunction {
+public class IntermediateSqlMedianAggregateFunction extends AbstractIntermediateSqlSortedValuesAggregateFunction {
 
     public IntermediateSqlMedianAggregateFunction(IScalarEvaluatorFactory[] args, IEvaluatorContext context,
             SourceLocation sourceLoc) throws HyracksDataException {
-        super(args, context, sourceLoc);
-    }
-
-    @Override
-    public void step(IFrameTupleReference tuple) throws HyracksDataException {
-        processPartialResults(tuple);
-    }
-
-    @Override
-    public void finish(IPointable result) throws HyracksDataException {
-        finishPartialResult(result);
-    }
-
-    @Override
-    public void finishPartial(IPointable result) throws HyracksDataException {
-        finishPartialResult(result);
+        super(args, context, sourceLoc, SqlMedianAggregateFunction.MEDIAN);
     }
 }

@@ -396,6 +396,11 @@ public class ConstantFoldingVisitor implements ILogicalExpressionVisitor<Pair<Bo
                 || fid.equals(BuiltinFunctions.SCALAR_SQL_KLL_SKETCH)) {
             return false;
         }
+        // the exact quantile sorts through run files too
+        if (fid.equals(BuiltinFunctions.SCALAR_QUANTILE_EXACT)
+                || fid.equals(BuiltinFunctions.SCALAR_SQL_QUANTILE_EXACT)) {
+            return false;
+        }
         IAType returnType = (IAType) _emptyTypeEnv.getType(function);
         // skip all functions that would produce records/arrays/multisets (derived types) in their open format
         // this is because constant folding them will make them closed (currently)

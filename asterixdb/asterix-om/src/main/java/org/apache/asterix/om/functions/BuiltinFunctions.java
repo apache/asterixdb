@@ -99,6 +99,7 @@ import org.apache.asterix.om.typecomputer.impl.LocalAvgTypeComputer;
 import org.apache.asterix.om.typecomputer.impl.LocalCentroidTypeComputer;
 import org.apache.asterix.om.typecomputer.impl.LocalMedianTypeComputer;
 import org.apache.asterix.om.typecomputer.impl.LocalSingleVarStatisticsTypeComputer;
+import org.apache.asterix.om.typecomputer.impl.LocalSortedValuesTypeComputer;
 import org.apache.asterix.om.typecomputer.impl.MinMaxAggTypeComputer;
 import org.apache.asterix.om.typecomputer.impl.MissingIfTypeComputer;
 import org.apache.asterix.om.typecomputer.impl.NonTaggedGetItemResultType;
@@ -684,6 +685,21 @@ public class BuiltinFunctions {
     public static final FunctionIdentifier ARRAY_KLL_PERCENTILE =
             FunctionConstants.newAsterix("array-kll-percentile", 2);
 
+    // An exact quantile: an SQL aggregate with local, intermediate and global steps and a scalar (array_) form. Only
+    // the global step uses the level. QUANTILE_EXACT and SCALAR_QUANTILE_EXACT have no runtime: they exist so that the
+    // SQL-92 aggregate name mapping finds SQL_QUANTILE_EXACT and SCALAR_SQL_QUANTILE_EXACT.
+    public static final FunctionIdentifier QUANTILE_EXACT = FunctionConstants.newAsterix("agg-quantile_exact", 2);
+    public static final FunctionIdentifier SCALAR_QUANTILE_EXACT = FunctionConstants.newAsterix("quantile_exact", 2);
+    public static final FunctionIdentifier SQL_QUANTILE_EXACT =
+            FunctionConstants.newAsterix("agg-sql-quantile_exact", 2);
+    public static final FunctionIdentifier LOCAL_SQL_QUANTILE_EXACT =
+            FunctionConstants.newAsterix("agg-local-sql-quantile_exact", 1);
+    public static final FunctionIdentifier INTERMEDIATE_SQL_QUANTILE_EXACT =
+            FunctionConstants.newAsterix("agg-intermediate-sql-quantile_exact", 1);
+    public static final FunctionIdentifier GLOBAL_SQL_QUANTILE_EXACT =
+            FunctionConstants.newAsterix("agg-global-sql-quantile_exact", 2);
+    public static final FunctionIdentifier SCALAR_SQL_QUANTILE_EXACT =
+            FunctionConstants.newAsterix("sql-quantile_exact", 2);
     public static final FunctionIdentifier SQL_STDDEV_SAMP = FunctionConstants.newAsterix("agg-sql-stddev_samp", 1);
     public static final FunctionIdentifier INTERMEDIATE_SQL_STDDEV_SAMP =
             FunctionConstants.newAsterix("intermediate-agg-sql-stddev_samp", 1);
@@ -1924,6 +1940,12 @@ public class BuiltinFunctions {
         addPrivateFunction(SCALAR_SQL_KLL_SKETCH, ABinaryTypeComputer.INSTANCE, true);
         addPrivateFunction(KLL_PERCENTILE, ADoubleTypeComputer.INSTANCE_NULLABLE, true);
         addPrivateFunction(ARRAY_KLL_PERCENTILE, ADoubleTypeComputer.INSTANCE_NULLABLE, true);
+        addFunction(SQL_QUANTILE_EXACT, NullableDoubleTypeComputer.INSTANCE, true);
+        addFunction(SCALAR_QUANTILE_EXACT, NullableDoubleTypeComputer.INSTANCE, true);
+        addFunction(SCALAR_SQL_QUANTILE_EXACT, NullableDoubleTypeComputer.INSTANCE, true);
+        addPrivateFunction(LOCAL_SQL_QUANTILE_EXACT, LocalSortedValuesTypeComputer.INSTANCE, true);
+        addPrivateFunction(INTERMEDIATE_SQL_QUANTILE_EXACT, LocalSortedValuesTypeComputer.INSTANCE, true);
+        addPrivateFunction(GLOBAL_SQL_QUANTILE_EXACT, NullableDoubleTypeComputer.INSTANCE, true);
 
         addPrivateFunction(SERIAL_AVG, NullableDoubleTypeComputer.INSTANCE, true);
         addPrivateFunction(SERIAL_COUNT, AInt64TypeComputer.INSTANCE, true);
@@ -3142,6 +3164,25 @@ public class BuiltinFunctions {
         addScalarAgg(SQL_KLL_SKETCH, SCALAR_SQL_KLL_SKETCH);
 
         registerAggFunctionProperties(SCALAR_SQL_KLL_SKETCH, AggregateFunctionProperty.NO_FRAME_CLAUSE,
+                AggregateFunctionProperty.NO_ORDER_CLAUSE);
+
+        // SQL QUANTILE_EXACT
+        addAgg(SQL_QUANTILE_EXACT);
+        addAgg(LOCAL_SQL_QUANTILE_EXACT);
+        addAgg(GLOBAL_SQL_QUANTILE_EXACT);
+
+        addLocalAgg(SQL_QUANTILE_EXACT, LOCAL_SQL_QUANTILE_EXACT);
+
+        addIntermediateAgg(SQL_QUANTILE_EXACT, INTERMEDIATE_SQL_QUANTILE_EXACT);
+        addIntermediateAgg(LOCAL_SQL_QUANTILE_EXACT, INTERMEDIATE_SQL_QUANTILE_EXACT);
+        addIntermediateAgg(GLOBAL_SQL_QUANTILE_EXACT, INTERMEDIATE_SQL_QUANTILE_EXACT);
+
+        addGlobalAgg(SQL_QUANTILE_EXACT, GLOBAL_SQL_QUANTILE_EXACT);
+
+        addScalarAgg(QUANTILE_EXACT, SCALAR_QUANTILE_EXACT);
+        addScalarAgg(SQL_QUANTILE_EXACT, SCALAR_SQL_QUANTILE_EXACT);
+
+        registerAggFunctionProperties(SCALAR_SQL_QUANTILE_EXACT, AggregateFunctionProperty.NO_FRAME_CLAUSE,
                 AggregateFunctionProperty.NO_ORDER_CLAUSE);
 
         // SPATIAL AGGREGATES

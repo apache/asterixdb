@@ -220,6 +220,7 @@ public class PushAggFuncIntoStandaloneAggregateRule implements IAlgebraicRewrite
                         .cloneExpressions(assignScalarAggExpr.getArguments().subList(1, nArgs)));
                 AggregateFunctionCallExpression aggFuncExpr =
                         BuiltinFunctions.makeAggregateFunctionExpression(aggFuncIdent, aggArgs);
+                aggFuncExpr.setOpaqueParameters(assignScalarAggExpr.getOpaqueParameters());
                 aggFuncExpr.setSourceLocation(assignScalarAggExpr.getSourceLocation());
 
                 LogicalVariable newVar = context.newVar();
