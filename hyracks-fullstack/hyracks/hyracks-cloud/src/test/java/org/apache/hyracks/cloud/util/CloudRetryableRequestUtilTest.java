@@ -18,6 +18,7 @@
  */
 package org.apache.hyracks.cloud.util;
 
+import java.io.IOException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
@@ -28,6 +29,7 @@ import org.junit.Test;
 
 import com.azure.core.exception.AzureException;
 
+import software.amazon.awssdk.core.exception.SdkClientException;
 import software.amazon.awssdk.core.exception.SdkServiceException;
 
 /**
@@ -60,5 +62,50 @@ public class CloudRetryableRequestUtilTest {
         };
         CloudRetryableRequestUtil.runWithNoRetryOnInterruption(request);
         Assert.assertEquals(2, attempts.get());
+    }
+
+    /**
+     * {@link CloudRetryableRequestUtil#isRetryableFailure} accepts an I/O or cloud SDK failure at any depth of the
+     * cause chain, and nothing else.
+     */
+    @Test
+    public void retryableFailures() {
+        Assert.assertTrue(CloudRetryableRequestUtil
+                .isRetryableFailure(new RuntimeException("a", new RuntimeException("b", new IOException("reset")))));
+        Assert.assertTrue(CloudRetryableRequestUtil
+                .isRetryableFailure(new RuntimeException("a", SdkClientException.create("Unable to execute"))));
+        Assert.assertTrue(CloudRetryableRequestUtil.isRetryableFailure(new AzureException("azure")));
+    }
+
+    /**
+     * {@link CloudRetryableRequestUtil#isClientError} accepts a 4xx status the SDK would not retry, at any depth of
+     * the cause chain, and ends on a chain that loops back on itself.
+     */
+    @Test
+    public void clientErrors() {
+        Assert.assertTrue(CloudRetryableRequestUtil.isClientError(awsStatus(404)));
+        Assert.assertTrue(CloudRetryableRequestUtil.isClientError(new RuntimeException("a", awsStatus(403))));
+        Assert.assertFalse(CloudRetryableRequestUtil.isClientError(awsStatus(408)));
+        Assert.assertFalse(CloudRetryableRequestUtil.isClientError(awsStatus(429)));
+        Assert.assertFalse(CloudRetryableRequestUtil.isClientError(awsStatus(503)));
+        Assert.assertFalse(CloudRetryableRequestUtil.isClientError(SdkClientException.create("Unable to execute")));
+        Assert.assertFalse(CloudRetryableRequestUtil.isClientError(new IOException("reset")));
+        RuntimeException first = new RuntimeException("first");
+        RuntimeException second = new RuntimeException("second");
+        first.initCause(second);
+        second.initCause(first);
+        Assert.assertFalse(CloudRetryableRequestUtil.isClientError(first));
+    }
+
+    private static SdkServiceException awsStatus(int statusCode) {
+        return SdkServiceException.builder().statusCode(statusCode).message("status " + statusCode).build();
+    }
+
+    @Test
+    public void nonRetryableFailures() {
+        Assert.assertFalse(CloudRetryableRequestUtil.isRetryableFailure(new NullPointerException("bug")));
+        Assert.assertFalse(CloudRetryableRequestUtil.isRetryableFailure(new OutOfMemoryError("test")));
+        Assert.assertFalse(CloudRetryableRequestUtil
+                .isRetryableFailure(new ExceptionInInitializerError(new RuntimeException(new IOException("io")))));
     }
 }
