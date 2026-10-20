@@ -25,7 +25,9 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
@@ -69,42 +71,51 @@ public class S3SyncDownloader extends AbstractParallelDownloader {
 
     @Override
     public void downloadFiles(Collection<FileReference> toDownload) throws HyracksDataException {
-        try {
-            downloadFilesAndWait(toDownload);
-        } catch (IOException | InterruptedException | ExecutionException e) {
-            throw HyracksDataException.create(e);
-        }
+        downloadOnce(toDownload, this::downloadFilesAndWait);
     }
 
-    private void downloadFilesAndWait(Collection<FileReference> toDownload)
-            throws IOException, ExecutionException, InterruptedException {
-        List<Future<?>> downloads = new ArrayList<>();
+    @Override
+    public void downloadFilesWithRetry(Collection<FileReference> toDownload) throws HyracksDataException {
+        retryFailedFiles(toDownload, this::downloadFilesAndWait);
+    }
+
+    private Map<FileReference, Throwable> downloadFilesAndWait(Collection<FileReference> toDownload)
+            throws IOException, InterruptedException {
+        Map<FileReference, Throwable> failed = new HashMap<>();
+        Map<FileReference, Future<?>> downloads = new HashMap<>();
         int maxPending = config.getRequestsMaxPendingHttpConnections();
         for (FileReference fileReference : toDownload) {
             profiler.objectGet();
             FileUtils.createParentDirectories(fileReference.getFile());
             Future<?> future = executorService.submit(() -> {
-                try {
-                    downloadFile(fileReference);
-                } catch (HyracksDataException e) {
-                    throw new RuntimeException(e);
-                }
+                downloadFile(fileReference);
+                return null;
             });
-            downloads.add(future);
+            downloads.put(fileReference, future);
 
             if (maxPending > 0 && downloads.size() >= maxPending) {
-                waitForFileDownloads(downloads);
+                waitForFileDownloads(downloads, failed);
                 downloads.clear();
             }
         }
         if (!downloads.isEmpty()) {
-            waitForFileDownloads(downloads);
+            waitForFileDownloads(downloads, failed);
         }
+        return failed;
     }
 
-    private void waitForFileDownloads(List<Future<?>> downloads) throws ExecutionException, InterruptedException {
-        for (Future<?> download : downloads) {
-            download.get();
+    private static void waitForFileDownloads(Map<FileReference, Future<?>> downloads,
+            Map<FileReference, Throwable> failed) throws InterruptedException {
+        for (Map.Entry<FileReference, Future<?>> download : downloads.entrySet()) {
+            try {
+                download.getValue().get();
+            } catch (ExecutionException e) {
+                failed.put(download.getKey(), e.getCause());
+            } catch (InterruptedException e) {
+                // stops the downloads not yet started; one already blocked in a socket read ends at its read timeout
+                downloads.values().forEach(future -> future.cancel(true));
+                throw e;
+            }
         }
     }
 
