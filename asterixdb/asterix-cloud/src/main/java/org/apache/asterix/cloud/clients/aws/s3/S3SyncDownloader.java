@@ -90,9 +90,9 @@ public class S3SyncDownloader extends AbstractParallelDownloader {
         Map<FileReference, Throwable> failed = new HashMap<>();
         Map<FileReference, Future<?>> downloads = new HashMap<>();
         int maxPending = config.getRequestsMaxPendingHttpConnections();
+        createParentDirectories(toDownload);
         for (FileReference fileReference : toDownload) {
             profiler.objectGet();
-            FileUtils.createParentDirectories(fileReference.getFile());
             Future<?> future;
             try {
                 future = executorService.submit(() -> {
@@ -144,7 +144,13 @@ public class S3SyncDownloader extends AbstractParallelDownloader {
 
             response.transferTo(outputStream);
         } catch (IOException e) {
+            // deleted by the download itself, not left to its caller: a directory download has no caller that cleans
+            // up after it, and a download that outlives an interrupted caller fails after that caller's cleanup
+            deletePartialDownload(fileReference);
             throw HyracksDataException.create(e);
+        } catch (RuntimeException e) {
+            deletePartialDownload(fileReference);
+            throw e;
         }
     }
 

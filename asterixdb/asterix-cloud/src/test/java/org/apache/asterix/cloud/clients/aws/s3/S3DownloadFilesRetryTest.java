@@ -326,10 +326,101 @@ public class S3DownloadFilesRetryTest {
         }
     }
 
+    /**
+     * A SYNC download that fails part way through its body deletes what it wrote itself. A directory download has no
+     * other cleanup, so the truncated file used to stay behind.
+     */
+    @Test
+    public void syncFailedDirectoryDownloadLeavesNoPartialFile() throws Exception {
+        server = new FakeS3(key -> false);
+        server.list("storage/partition_0/obj0.dat");
+        server.truncate = key -> true;
+        FileReference file = files(1).get(0);
+        try (S3SyncDownloader downloader = (S3SyncDownloader) downloader(S3ParallelDownloaderClientType.SYNC)) {
+            Set<FileReference> failed = downloader
+                    .downloadDirectories(Collections.singletonList(new FileReference(device(), "storage/partition_0")));
+            assertEquals(Collections.singleton(file), failed);
+        }
+        assertFalse("partial file left behind", file.getFile().exists());
+    }
+
     private static ExecutorService syncPool(AbstractParallelDownloader downloader) throws Exception {
         Field pool = S3SyncDownloader.class.getDeclaredField("executorService");
         pool.setAccessible(true);
         return (ExecutorService) pool.get(downloader);
+    }
+
+    /**
+     * A download that fails for good leaves no local file behind: a partial body used to stay at the destination
+     * (truncated on ASYNC and SYNC, empty on CRT), where it could later be taken for a complete copy.
+     */
+    @Test
+    public void asyncFailedDownloadLeavesNoPartialFile() throws Exception {
+        assertNoPartialFile(S3ParallelDownloaderClientType.ASYNC, true);
+    }
+
+    @Test
+    public void syncFailedDownloadLeavesNoPartialFile() throws Exception {
+        assertNoPartialFile(S3ParallelDownloaderClientType.SYNC, true);
+    }
+
+    @Test
+    public void crtFailedDownloadLeavesNoEmptyFile() throws Exception {
+        assertNoPartialFile(S3ParallelDownloaderClientType.CRT, false);
+    }
+
+    private void assertNoPartialFile(S3ParallelDownloaderClientType type, boolean truncate) throws Exception {
+        server = new FakeS3(key -> !truncate);
+        server.truncate = key -> truncate;
+        List<FileReference> files = files(1);
+        try (AbstractParallelDownloader downloader = downloader(type)) {
+            downloader.downloadFiles(files);
+            fail("expected the download to fail");
+        } catch (HyracksDataException e) {
+            File destination = files.get(0).getFile();
+            assertTrue("a failed download left " + destination.length() + " bytes at " + destination,
+                    !destination.exists());
+        }
+    }
+
+    /**
+     * A local directory that cannot be created fails the call before any download starts: one started earlier in the
+     * batch used to keep writing to its destination after the call had returned.
+     */
+    @Test
+    public void asyncLocalFailureStartsNoDownload() throws Exception {
+        assertLocalFailureStartsNoDownload(S3ParallelDownloaderClientType.ASYNC);
+    }
+
+    @Test
+    public void syncLocalFailureStartsNoDownload() throws Exception {
+        assertLocalFailureStartsNoDownload(S3ParallelDownloaderClientType.SYNC);
+    }
+
+    private void assertLocalFailureStartsNoDownload(S3ParallelDownloaderClientType type) throws Exception {
+        server = new FakeS3(key -> false);
+        FileReference first = files(1).get(0);
+        Files.createDirectories(new File(dir, "storage").toPath());
+        Files.createFile(new File(dir, "storage/not-a-directory").toPath());
+        FileReference blocked = new FileReference(new IODeviceHandle(dir, "."), "storage/not-a-directory/obj.dat");
+        try (AbstractParallelDownloader downloader = downloader(type)) {
+            for (boolean withRetry : new boolean[] { false, true }) {
+                try {
+                    if (withRetry) {
+                        downloader.downloadFilesWithRetry(List.of(first, blocked));
+                    } else {
+                        downloader.downloadFiles(List.of(first, blocked));
+                    }
+                    fail("expected the download to fail");
+                } catch (HyracksDataException e) {
+                    // a download already started would reach the server well within this
+                    Thread.sleep(500);
+                    assertEquals("requests for " + first.getRelativePath(), 0,
+                            server.requests(first.getRelativePath()));
+                    assertFalse("a download outlived the call", first.getFile().exists());
+                }
+            }
+        }
     }
 
     @Test
@@ -385,7 +476,7 @@ public class S3DownloadFilesRetryTest {
     }
 
     private void assertDownloaded(FileReference file) throws IOException {
-        assertEquals(file.getRelativePath(),
+        assertEquals(new String(FakeS3.body(file.getRelativePath()), StandardCharsets.UTF_8),
                 new String(Files.readAllBytes(file.getFile().toPath()), StandardCharsets.UTF_8));
     }
 
@@ -427,6 +518,8 @@ public class S3DownloadFilesRetryTest {
         private final Map<String, AtomicInteger> requests = new ConcurrentHashMap<>();
         private final List<Socket> stalled = new CopyOnWriteArrayList<>();
         private final List<String> listing = new CopyOnWriteArrayList<>();
+        // send the headers with the full Content-Length, then half the body, then reset
+        volatile Predicate<String> truncate = key -> false;
 
         FakeS3(Predicate<String> fail) throws IOException {
             this(fail, key -> false);
@@ -459,6 +552,13 @@ public class S3DownloadFilesRetryTest {
         int requests(String key) {
             AtomicInteger count = requests.get(key);
             return count == null ? 0 : count.get();
+        }
+
+        /**
+         * The object's content: the key, repeated so that half of it is a meaningful partial file.
+         */
+        static byte[] body(String key) {
+            return key.repeat(64).getBytes(StandardCharsets.UTF_8);
         }
 
         int stalledConnections() {
@@ -508,7 +608,8 @@ public class S3DownloadFilesRetryTest {
                     String path = requestLine.split(" ")[1];
                     if (path.contains("list-type=2")) {
                         requests.computeIfAbsent("?list-type=2", k -> new AtomicInteger()).incrementAndGet();
-                        respond(connection, "application/xml", listResponse(), true);
+                        byte[] list = listResponse().getBytes(StandardCharsets.UTF_8);
+                        respond(connection, "application/xml", list, list.length);
                         continue;
                     }
                     String key = path.startsWith(BUCKET_PATH) ? path.substring(BUCKET_PATH.length()) : path;
@@ -523,7 +624,14 @@ public class S3DownloadFilesRetryTest {
                         connection.setSoLinger(true, 0);
                         continue;
                     }
-                    respond(connection, "application/octet-stream", key, !requestLine.startsWith("HEAD "));
+                    byte[] body = body(key);
+                    if (truncate.test(key) && !requestLine.startsWith("HEAD ")) {
+                        respond(connection, "application/octet-stream", body, body.length / 2);
+                        connection.setSoLinger(true, 0);
+                        continue;
+                    }
+                    respond(connection, "application/octet-stream", body,
+                            requestLine.startsWith("HEAD ") ? 0 : body.length);
                 } catch (IOException e) {
                     if (socket.isClosed()) {
                         return;
@@ -534,15 +642,14 @@ public class S3DownloadFilesRetryTest {
             }
         }
 
-        private static void respond(Socket connection, String contentType, String content, boolean withBody)
-                throws IOException {
-            byte[] body = content.getBytes(StandardCharsets.UTF_8);
+        /**
+         * Sends the headers for the whole body, then its first {@code sent} bytes.
+         */
+        private static void respond(Socket connection, String contentType, byte[] body, int sent) throws IOException {
             OutputStream out = connection.getOutputStream();
             out.write(("HTTP/1.1 200 OK\r\nContent-Length: " + body.length + "\r\nETag: \"etag\"\r\n" + "Content-Type: "
                     + contentType + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8));
-            if (withBody) {
-                out.write(body);
-            }
+            out.write(body, 0, sent);
             out.flush();
         }
 
@@ -552,8 +659,8 @@ public class S3DownloadFilesRetryTest {
                     + "<KeyCount>" + listing.size() + "</KeyCount><MaxKeys>1000</MaxKeys>"
                     + "<IsTruncated>false</IsTruncated>");
             for (String key : listing) {
-                xml.append("<Contents><Key>").append(key).append("</Key><Size>")
-                        .append(key.getBytes(StandardCharsets.UTF_8).length).append("</Size></Contents>");
+                xml.append("<Contents><Key>").append(key).append("</Key><Size>").append(body(key).length)
+                        .append("</Size></Contents>");
             }
             return xml.append("</ListBucketResult>").toString();
         }

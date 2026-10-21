@@ -19,6 +19,7 @@
 package org.apache.asterix.cloud.clients;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
@@ -27,6 +28,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
 
+import org.apache.commons.io.FileUtils;
 import org.apache.hyracks.api.exceptions.ErrorCode;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.io.FileReference;
@@ -53,7 +55,7 @@ public abstract class AbstractParallelDownloader implements IParallelDownloader 
          *
          * @param toDownload the files to download
          * @return the files that failed to download, each with its failure; empty when all of them succeeded
-         * @throws IOException          if a local file or directory could not be prepared
+         * @throws IOException          if a local directory could not be prepared, before any download was started
          * @throws InterruptedException if interrupted while waiting for the downloads
          */
         Map<FileReference, Throwable> download(Collection<FileReference> toDownload)
@@ -85,18 +87,18 @@ public abstract class AbstractParallelDownloader implements IParallelDownloader 
                 }
                 Map.Entry<FileReference, Throwable> first = failed.entrySet().iterator().next();
                 if (Thread.currentThread().isInterrupted()) {
-                    throw toException(first, failed);
+                    throw giveUp(first, failed);
                 }
                 for (Map.Entry<FileReference, Throwable> entry : failed.entrySet()) {
                     if (ExceptionUtils.causedByThreadInterrupt(entry.getValue()) || !isRetryable(entry.getValue())) {
-                        throw toException(entry, failed);
+                        throw giveUp(entry, failed);
                     }
                 }
                 if (!retryPolicy.retry(first.getValue())) {
                     LOGGER.error("Exhausted retries ({}) - failed to download {} files: {}",
                             CloudRetryableRequestUtil.NUMBER_OF_RETRIES, failed.size(), failed.keySet(),
                             first.getValue());
-                    throw toException(first, failed);
+                    throw giveUp(first, failed);
                 }
                 retries++;
                 LOGGER.warn("Failed to download {} of {} files, retry {}/{}", failed.size(), remaining.size(), retries,
@@ -105,6 +107,9 @@ public abstract class AbstractParallelDownloader implements IParallelDownloader 
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            // the attempt was cut short: whatever it wrote for these files may be partial, and it does not report
+            // which completed, so completed ones are deleted too and downloaded again on their next access
+            deleteDestinations(remaining);
             throw HyracksDataException.create(e);
         } catch (IOException e) {
             throw HyracksDataException.create(e);
@@ -121,16 +126,64 @@ public abstract class AbstractParallelDownloader implements IParallelDownloader 
      */
     protected static void downloadOnce(Collection<FileReference> toDownload, IFilesDownloadAttempt attempt)
             throws HyracksDataException {
+        Collection<FileReference> files = new LinkedHashSet<>(toDownload);
         try {
-            Map<FileReference, Throwable> failed = attempt.download(new LinkedHashSet<>(toDownload));
+            Map<FileReference, Throwable> failed = attempt.download(files);
             if (!failed.isEmpty()) {
-                throw toException(failed.entrySet().iterator().next(), failed);
+                throw giveUp(failed.entrySet().iterator().next(), failed);
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            // the attempt was cut short: whatever it wrote for these files may be partial, and it does not report
+            // which completed, so completed ones are deleted too and downloaded again on their next access
+            deleteDestinations(files);
             throw HyracksDataException.create(e);
         } catch (IOException e) {
             throw HyracksDataException.create(e);
+        }
+    }
+
+    /**
+     * Creates the parent directories of all the files, for an attempt to call before it starts any download: a
+     * failure part way through a batch would otherwise leave the downloads already started running, and writing to
+     * their destinations, after the attempt had thrown.
+     *
+     * @throws IOException if a directory could not be created
+     */
+    protected static void createParentDirectories(Collection<FileReference> files) throws IOException {
+        for (FileReference file : files) {
+            FileUtils.createParentDirectories(file.getFile());
+        }
+    }
+
+    /**
+     * Gives up on the failed files: deletes their local destinations, so that nothing later takes a partial file for a
+     * complete copy, and returns the exception to throw. An attempt already deletes the destination of each download
+     * it sees fail; this covers any it did not.
+     */
+    private static HyracksDataException giveUp(Map.Entry<FileReference, Throwable> chosen,
+            Map<FileReference, Throwable> failed) {
+        HyracksDataException e = toException(chosen, failed);
+        deleteDestinations(failed.keySet());
+        return e;
+    }
+
+    private static void deleteDestinations(Collection<FileReference> files) {
+        files.forEach(AbstractParallelDownloader::deletePartialDownload);
+    }
+
+    /**
+     * Deletes the local destination of a download that did not complete, whose content may be partial (truncated, or
+     * empty). A destination has one writer at a time (the cacher downloads under its lock, bootstrap from a single
+     * thread), so this never removes a copy another caller has just completed.
+     *
+     * @param file the destination of the download
+     */
+    protected static void deletePartialDownload(FileReference file) {
+        try {
+            Files.deleteIfExists(file.getFile().toPath());
+        } catch (IOException deleteFailure) {
+            LOGGER.warn("Failed to delete the partial download {}", file, deleteFailure);
         }
     }
 
