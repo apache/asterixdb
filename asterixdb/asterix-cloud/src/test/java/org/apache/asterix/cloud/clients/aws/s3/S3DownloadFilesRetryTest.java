@@ -19,6 +19,7 @@
 package org.apache.asterix.cloud.clients.aws.s3;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -34,13 +35,16 @@ import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Predicate;
 
@@ -187,6 +191,147 @@ public class S3DownloadFilesRetryTest {
         }
     }
 
+    /**
+     * Closing the SYNC downloader shuts its thread pool down, so a process that creates and closes downloaders does
+     * not accumulate idle pool threads.
+     */
+    @Test
+    public void syncCloseTerminatesItsPool() throws Exception {
+        server = new FakeS3(key -> false);
+        // by identity, not by name: the threads of the pool this replaced were unnamed
+        Set<Thread> before = new HashSet<>(Thread.getAllStackTraces().keySet());
+        AbstractParallelDownloader downloader = downloader(S3ParallelDownloaderClientType.SYNC);
+        downloader.downloadFiles(files(20));
+        Set<Thread> started = newThreads(before);
+        assertFalse("no threads started by the download", started.isEmpty());
+        downloader.close();
+        started.retainAll(newThreads(before));
+        assertTrue("threads started by the download still alive after close: " + started,
+                started.stream().noneMatch(S3DownloadFilesRetryTest::isPoolThread));
+        assertTrue("pool still running after close", syncPool(downloader).isTerminated());
+    }
+
+    private static Set<Thread> newThreads(Set<Thread> before) {
+        Set<Thread> now = new HashSet<>(Thread.getAllStackTraces().keySet());
+        now.removeAll(before);
+        now.removeIf(t -> !t.isAlive());
+        return now;
+    }
+
+    /**
+     * A thread of an executor's worker pool: one parked in, or running, ThreadPoolExecutor's worker loop. The SDK's
+     * own long-lived threads (connection reapers, schedulers) are not pool workers of a downloader and are excluded.
+     */
+    private static boolean isPoolThread(Thread thread) {
+        for (StackTraceElement frame : thread.getStackTrace()) {
+            if (frame.getClassName().equals("java.util.concurrent.ThreadPoolExecutor")
+                    && frame.getMethodName().equals("runWorker")) {
+                return !thread.getName().contains("sdk-") && !thread.getName().contains("reaper");
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The pool's threads are daemon threads: a downloader that is never closed must not keep its process from
+     * exiting, as a non-daemon idle thread does for 60 s.
+     */
+    @Test
+    public void syncPoolThreadsAreDaemon() throws Exception {
+        server = new FakeS3(key -> false);
+        try (AbstractParallelDownloader downloader = downloader(S3ParallelDownloaderClientType.SYNC)) {
+            assertTrue(syncPool(downloader).submit(() -> Thread.currentThread().isDaemon()).get());
+        }
+    }
+
+    /**
+     * A download blocked waiting for a response ignores the interrupt and ends only at the client's read timeout, so
+     * close() must not wait for it: it returns within its bound, and the blocked thread is a daemon thread that cannot
+     * hold the process open.
+     */
+    @Test
+    public void syncCloseIsBoundedDuringAStalledDownload() throws Exception {
+        server = new FakeS3(key -> false, key -> true);
+        AbstractParallelDownloader downloader = downloader(S3ParallelDownloaderClientType.SYNC);
+        Thread caller = new Thread(() -> {
+            try {
+                downloader.downloadFiles(files(3));
+            } catch (HyracksDataException e) {
+                // expected once the stalled reads time out
+            }
+        });
+        caller.setDaemon(true);
+        caller.start();
+        awaitTrue(() -> server.stalledConnections() == 3);
+        long start = System.nanoTime();
+        downloader.close();
+        long closeMs = (System.nanoTime() - start) / 1_000_000;
+        assertTrue("close took " + closeMs + " ms", closeMs < 5000);
+        assertTrue("a blocked downloader thread is not a daemon thread", Thread.getAllStackTraces().keySet().stream()
+                .filter(t -> t.isAlive() && t.getName().endsWith(":s3-sync-downloader")).allMatch(Thread::isDaemon));
+    }
+
+    /**
+     * A download that reaches a closed SYNC downloader fails in the downloader's own terms, not with the pool's raw
+     * RejectedExecutionException.
+     */
+    @Test
+    public void syncDownloadAfterCloseIsReportedAsAFailure() throws Exception {
+        server = new FakeS3(key -> false);
+        AbstractParallelDownloader downloader = downloader(S3ParallelDownloaderClientType.SYNC);
+        downloader.close();
+        try {
+            downloader.downloadFiles(files(3));
+            fail("expected the download to fail");
+        } catch (HyracksDataException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains("closed"));
+        }
+        // a closed downloader stays closed: the retrying download fails at once instead of spending the budget
+        long start = System.nanoTime();
+        try {
+            downloader.downloadFilesWithRetry(files(3));
+            fail("expected the download to fail");
+        } catch (HyracksDataException e) {
+            long ms = (System.nanoTime() - start) / 1_000_000;
+            assertTrue(e.getMessage(), e.getMessage().contains("closed"));
+            assertTrue("took " + ms + " ms", ms < 2000);
+        }
+    }
+
+    /**
+     * close() shutting the pool down while a SYNC directory download is between its listing and its downloads fails
+     * that download at once, rather than repeating the closed pool's refusal for the whole retry budget.
+     */
+    @Test
+    public void syncDirectoryDownloadOnAClosedPoolFailsAtOnce() throws Exception {
+        server = new FakeS3(key -> false);
+        server.list("storage/partition_0/obj0.dat", "storage/partition_0/obj1.dat");
+        AbstractParallelDownloader downloader = downloader(S3ParallelDownloaderClientType.SYNC);
+        try {
+            // the pool alone, as close() shuts it down before it closes the client, so the listing still succeeds
+            syncPool(downloader).shutdownNow();
+            long start = System.nanoTime();
+            try {
+                downloader.downloadDirectoriesWithRetry(
+                        Collections.singletonList(new FileReference(device(), "storage/partition_0")));
+                fail("expected the download to fail");
+            } catch (IllegalStateException e) {
+                long ms = (System.nanoTime() - start) / 1_000_000;
+                assertTrue(e.getMessage(), e.getMessage().contains("closed"));
+                assertTrue("took " + ms + " ms", ms < 2000);
+            }
+            assertEquals(1, server.requests("?list-type=2"));
+        } finally {
+            downloader.close();
+        }
+    }
+
+    private static ExecutorService syncPool(AbstractParallelDownloader downloader) throws Exception {
+        Field pool = S3SyncDownloader.class.getDeclaredField("executorService");
+        pool.setAccessible(true);
+        return (ExecutorService) pool.get(downloader);
+    }
+
     @Test
     public void persistentFailureIsReported() throws Exception {
         server = new FakeS3(key -> true);
@@ -245,12 +390,16 @@ public class S3DownloadFilesRetryTest {
     }
 
     private List<FileReference> files(int count) {
-        IODeviceHandle device = new IODeviceHandle(dir, ".");
+        IODeviceHandle device = device();
         List<FileReference> files = new ArrayList<>();
         for (int i = 0; i < count; i++) {
             files.add(new FileReference(device, "storage/partition_0/obj" + i + ".dat"));
         }
         return files;
+    }
+
+    private IODeviceHandle device() {
+        return new IODeviceHandle(dir, ".");
     }
 
     private AbstractParallelDownloader downloader(S3ParallelDownloaderClientType type) throws Exception {
@@ -267,7 +416,8 @@ public class S3DownloadFilesRetryTest {
     }
 
     /**
-     * Serves every GET with a body equal to the object key, or resets the connection when told to fail it.
+     * Serves every GET with a body equal to the object key, or resets the connection when told to fail it, and
+     * answers a ListObjectsV2 request with the keys given to {@link #list}.
      */
     private static final class FakeS3 implements AutoCloseable {
         private static final String BUCKET_PATH = "/bucket/";
@@ -276,6 +426,7 @@ public class S3DownloadFilesRetryTest {
         private final Predicate<String> stall;
         private final Map<String, AtomicInteger> requests = new ConcurrentHashMap<>();
         private final List<Socket> stalled = new CopyOnWriteArrayList<>();
+        private final List<String> listing = new CopyOnWriteArrayList<>();
 
         FakeS3(Predicate<String> fail) throws IOException {
             this(fail, key -> false);
@@ -292,6 +443,13 @@ public class S3DownloadFilesRetryTest {
             Thread acceptor = new Thread(this::serve, "fake-s3");
             acceptor.setDaemon(true);
             acceptor.start();
+        }
+
+        /**
+         * Adds keys to the listing. A list request is counted under the key {@code ?list-type=2}.
+         */
+        void list(String... keys) {
+            listing.addAll(Arrays.asList(keys));
         }
 
         int port() {
@@ -348,6 +506,11 @@ public class S3DownloadFilesRetryTest {
                         continue;
                     }
                     String path = requestLine.split(" ")[1];
+                    if (path.contains("list-type=2")) {
+                        requests.computeIfAbsent("?list-type=2", k -> new AtomicInteger()).incrementAndGet();
+                        respond(connection, "application/xml", listResponse(), true);
+                        continue;
+                    }
                     String key = path.startsWith(BUCKET_PATH) ? path.substring(BUCKET_PATH.length()) : path;
                     requests.computeIfAbsent(key, k -> new AtomicInteger()).incrementAndGet();
                     if (stall.test(key)) {
@@ -360,15 +523,7 @@ public class S3DownloadFilesRetryTest {
                         connection.setSoLinger(true, 0);
                         continue;
                     }
-                    byte[] body = key.getBytes(StandardCharsets.UTF_8);
-                    OutputStream out = connection.getOutputStream();
-                    out.write(("HTTP/1.1 200 OK\r\nContent-Length: " + body.length + "\r\nETag: \"etag\"\r\n"
-                            + "Content-Type: application/octet-stream\r\nConnection: close\r\n\r\n")
-                                    .getBytes(StandardCharsets.UTF_8));
-                    if (!requestLine.startsWith("HEAD ")) {
-                        out.write(body);
-                    }
-                    out.flush();
+                    respond(connection, "application/octet-stream", key, !requestLine.startsWith("HEAD "));
                 } catch (IOException e) {
                     if (socket.isClosed()) {
                         return;
@@ -377,6 +532,30 @@ public class S3DownloadFilesRetryTest {
                     closeQuietly(connection);
                 }
             }
+        }
+
+        private static void respond(Socket connection, String contentType, String content, boolean withBody)
+                throws IOException {
+            byte[] body = content.getBytes(StandardCharsets.UTF_8);
+            OutputStream out = connection.getOutputStream();
+            out.write(("HTTP/1.1 200 OK\r\nContent-Length: " + body.length + "\r\nETag: \"etag\"\r\n" + "Content-Type: "
+                    + contentType + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+            if (withBody) {
+                out.write(body);
+            }
+            out.flush();
+        }
+
+        private String listResponse() {
+            StringBuilder xml = new StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+                    + "<ListBucketResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><Name>bucket</Name>"
+                    + "<KeyCount>" + listing.size() + "</KeyCount><MaxKeys>1000</MaxKeys>"
+                    + "<IsTruncated>false</IsTruncated>");
+            for (String key : listing) {
+                xml.append("<Contents><Key>").append(key).append("</Key><Size>")
+                        .append(key.getBytes(StandardCharsets.UTF_8).length).append("</Size></Contents>");
+            }
+            return xml.append("</ListBucketResult>").toString();
         }
 
         private static void closeQuietly(Socket connection) {
