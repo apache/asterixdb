@@ -36,7 +36,6 @@ import org.apache.asterix.cloud.clients.AbstractParallelDownloader;
 import org.apache.asterix.cloud.clients.profiler.IRequestProfilerLimiter;
 import org.apache.asterix.common.storage.ObjectStoreTraffic;
 import org.apache.asterix.external.util.traffic.S3TrafficInterceptor;
-import org.apache.commons.io.FileUtils;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.io.FileReference;
 import org.apache.hyracks.control.nc.io.IOManager;
@@ -132,12 +131,10 @@ class S3ParallelDownloader extends AbstractParallelDownloader {
         Map<FileReference, Throwable> failed = new HashMap<>();
         Map<FileReference, CompletableFuture<CompletedFileDownload>> downloads = new HashMap<>();
         int maxPending = config.getRequestsMaxPendingHttpConnections();
+        createParentDirectories(toDownload);
         for (FileReference fileReference : toDownload) {
             // multipart download
             profiler.objectGet();
-
-            // Create parent directories
-            FileUtils.createParentDirectories(fileReference.getFile());
 
             // GetObjectRequest
             GetObjectRequest.Builder requestBuilder = GetObjectRequest.builder();
@@ -171,6 +168,9 @@ class S3ParallelDownloader extends AbstractParallelDownloader {
             try {
                 download.getValue().get();
             } catch (ExecutionException e) {
+                // neither client removes what a failed download wrote, and it has stopped writing once its future
+                // completes, so it is deleted here, before the next attempt can start writing it again
+                deletePartialDownload(download.getKey());
                 failed.put(download.getKey(), e.getCause());
             } catch (InterruptedException e) {
                 // the SDK forwards the cancellation to the request, so an interrupted caller leaves no download
