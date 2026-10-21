@@ -84,7 +84,7 @@ public class ReactiveExponentialRetryPolicy {
         if (error instanceof IllegalArgumentException || CloudRetryableRequestUtil.isClientError(error)) {
             return false;
         }
-        if (ExceptionUtils.causedByInterrupt(error)) {
+        if (ExceptionUtils.causedByThreadInterrupt(error)) {
             Thread.currentThread().interrupt();
             return false;
         }

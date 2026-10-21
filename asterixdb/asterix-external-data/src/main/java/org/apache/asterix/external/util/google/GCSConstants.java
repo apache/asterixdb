@@ -93,7 +93,7 @@ public class GCSConstants {
 
             @Override
             public boolean shouldRetry(Throwable prevThrowable, Object prevResponse) throws CancellationException {
-                if (ExceptionUtils.causedByInterrupt(prevThrowable) || Thread.currentThread().isInterrupted()) {
+                if (ExceptionUtils.causedByThreadInterrupt(prevThrowable) || Thread.currentThread().isInterrupted()) {
                     interruptRequest(prevThrowable);
                 }
                 return defaultIdempotentHandler.shouldRetry(prevThrowable, prevResponse);
@@ -109,7 +109,7 @@ public class GCSConstants {
 
             @Override
             public boolean shouldRetry(Throwable prevThrowable, Object prevResponse) throws CancellationException {
-                if (ExceptionUtils.causedByInterrupt(prevThrowable) || Thread.currentThread().isInterrupted()) {
+                if (ExceptionUtils.causedByThreadInterrupt(prevThrowable) || Thread.currentThread().isInterrupted()) {
                     interruptRequest(prevThrowable);
                 }
                 return defaultNonIdempotentHandler.shouldRetry(prevThrowable, prevResponse);
