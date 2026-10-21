@@ -28,6 +28,8 @@ import org.junit.Assert;
 import org.junit.Test;
 
 import com.azure.core.exception.AzureException;
+import com.google.cloud.BaseServiceException;
+import com.google.cloud.BaseServiceException.ExceptionData;
 
 import software.amazon.awssdk.core.exception.SdkClientException;
 import software.amazon.awssdk.core.exception.SdkServiceException;
@@ -88,6 +90,9 @@ public class CloudRetryableRequestUtilTest {
         Assert.assertFalse(CloudRetryableRequestUtil.isClientError(awsStatus(408)));
         Assert.assertFalse(CloudRetryableRequestUtil.isClientError(awsStatus(429)));
         Assert.assertFalse(CloudRetryableRequestUtil.isClientError(awsStatus(503)));
+        Assert.assertTrue(CloudRetryableRequestUtil.isClientError(new RuntimeException("a", gcsStatus(404))));
+        Assert.assertFalse(CloudRetryableRequestUtil.isClientError(gcsStatus(429)));
+        Assert.assertFalse(CloudRetryableRequestUtil.isClientError(gcsStatus(500)));
         Assert.assertFalse(CloudRetryableRequestUtil.isClientError(SdkClientException.create("Unable to execute")));
         Assert.assertFalse(CloudRetryableRequestUtil.isClientError(new IOException("reset")));
         RuntimeException first = new RuntimeException("first");
@@ -99,6 +104,11 @@ public class CloudRetryableRequestUtilTest {
 
     private static SdkServiceException awsStatus(int statusCode) {
         return SdkServiceException.builder().statusCode(statusCode).message("status " + statusCode).build();
+    }
+
+    private static BaseServiceException gcsStatus(int statusCode) {
+        return new BaseServiceException(ExceptionData.from(statusCode, "status " + statusCode, null, false)) {
+        };
     }
 
     @Test
