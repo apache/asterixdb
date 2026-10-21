@@ -267,8 +267,8 @@ public class CloudRetryableRequestUtil {
 
     /**
      * Whether a failure is a client error that the SDK itself would not retry, anywhere in its cause chain: an AWS
-     * 4xx status other than 408 and 429. A missing object or a refused credential does not change by waiting, so
-     * such a failure is not worth repeating even where {@link #isRetryableFailure} accepts it.
+     * or GCS 4xx status other than 408 and 429. A missing object or a refused credential does not change by waiting,
+     * so such a failure is not worth repeating even where {@link #isRetryableFailure} accepts it.
      *
      * @param failure the failure
      * @return true if the failure is such a client error
@@ -276,8 +276,9 @@ public class CloudRetryableRequestUtil {
     public static boolean isClientError(Throwable failure) {
         Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
         for (Throwable cause = failure; cause != null && seen.add(cause); cause = cause.getCause()) {
-            if (cause instanceof SdkServiceException
-                    && isClientErrorStatus(((SdkServiceException) cause).statusCode())) {
+            if (cause instanceof SdkServiceException && isClientErrorStatus(((SdkServiceException) cause).statusCode())
+                    || cause instanceof BaseServiceException
+                            && isClientErrorStatus(((BaseServiceException) cause).getCode())) {
                 return true;
             }
         }
