@@ -21,7 +21,6 @@ package org.apache.asterix.om.typecomputer.impl;
 
 import java.util.ArrayList;
 import java.util.HashSet;
-import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -61,8 +60,38 @@ public class OpenRecordConstructorResultType implements IResultTypeComputer {
         if (type != null) {
             return type;
         }
+        return computeType(f, getFieldValueTypes(f, env));
+    }
 
-        Iterator<Mutable<ILogicalExpression>> argIter = f.getArguments().iterator();
+    /**
+     * @param f
+     *            a record constructor
+     * @param env
+     *            the type environment of the constructor
+     * @return the static types of its field values, in field order
+     */
+    public static IAType[] getFieldValueTypes(AbstractFunctionCallExpression f, IVariableTypeEnvironment env)
+            throws AlgebricksException {
+        List<Mutable<ILogicalExpression>> args = f.getArguments();
+        IAType[] types = new IAType[args.size() / 2];
+        for (int i = 0; i < types.length; i++) {
+            types[i] = (IAType) env.getType(args.get(2 * i + 1).getValue());
+        }
+        return types;
+    }
+
+    /**
+     * Computes the type of a record constructor that has no required type.
+     *
+     * @param f
+     *            the record constructor
+     * @param fieldValueTypes
+     *            the static types of its field values, as {@link #getFieldValueTypes} returns them
+     * @return the type of the records it constructs
+     */
+    public ARecordType computeType(AbstractFunctionCallExpression f, IAType[] fieldValueTypes)
+            throws AlgebricksException {
+        List<Mutable<ILogicalExpression>> args = f.getArguments();
         List<String> namesList = new ArrayList<>();
         List<IAType> typesList = new ArrayList<>();
         // The following set of names do not belong to the closed part,
@@ -72,11 +101,9 @@ public class OpenRecordConstructorResultType implements IResultTypeComputer {
         LinkedHashSet<String> allPossibleFieldNamesOrdered = new LinkedHashSet<>();
         boolean canProvideAdditionFieldInfo = true;
         boolean isOpen = false;
-        while (argIter.hasNext()) {
-            ILogicalExpression e1 = argIter.next().getValue();
-            ILogicalExpression e2 = argIter.next().getValue();
-            IAType t2 = (IAType) env.getType(e2);
-            String fieldName = ConstantExpressionUtil.getStringConstant(e1);
+        for (int i = 0; i < fieldValueTypes.length; i++) {
+            IAType t2 = fieldValueTypes[i];
+            String fieldName = ConstantExpressionUtil.getStringConstant(args.get(2 * i).getValue());
             if (fieldName != null && t2 != null && TypeHelper.isClosed(t2)) {
                 if (namesList.contains(fieldName)) {
                     throw new CompilationException(ErrorCode.DUPLICATE_FIELD_NAME, f.getSourceLocation(),

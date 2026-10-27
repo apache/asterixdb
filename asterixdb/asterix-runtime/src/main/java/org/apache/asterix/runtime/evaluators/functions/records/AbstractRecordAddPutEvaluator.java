@@ -20,6 +20,8 @@ package org.apache.asterix.runtime.evaluators.functions.records;
 
 import org.apache.asterix.om.types.ARecordType;
 import org.apache.asterix.om.types.ATypeTag;
+import org.apache.asterix.om.types.IAType;
+import org.apache.asterix.runtime.evaluators.functions.OpenValueCaster;
 import org.apache.asterix.runtime.evaluators.functions.PointableHelper;
 import org.apache.hyracks.algebricks.runtime.base.IScalarEvaluator;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
@@ -31,13 +33,19 @@ abstract class AbstractRecordAddPutEvaluator extends AbstractRecordFunctionEvalu
     private final IScalarEvaluator eval1;
     private final IScalarEvaluator eval2;
     protected boolean newFieldValueIsMissing = false;
+    protected final OpenValueCaster newFieldValueCaster;
 
     AbstractRecordAddPutEvaluator(IScalarEvaluator eval0, IScalarEvaluator eval1, IScalarEvaluator eval2,
-            ARecordType outRecType, ARecordType inRecType) {
+            ARecordType outRecType, ARecordType inRecType, IAType newFieldValueType) {
         super(outRecType, inRecType);
         this.eval0 = eval0;
         this.eval1 = eval1;
         this.eval2 = eval2;
+        // a null type means either the name is a declared field of the output, whose value is written to its closed
+        // slot and never cast, or the job was compiled by an earlier version that did not capture the type, whose
+        // values are written as they were then, uncast
+        newFieldValueCaster =
+                newFieldValueType == null ? OpenValueCaster.NONE : OpenValueCaster.forType(newFieldValueType);
     }
 
     @Override
@@ -66,14 +74,4 @@ abstract class AbstractRecordAddPutEvaluator extends AbstractRecordFunctionEvalu
     }
 
     protected abstract void buildOutputRecord(IPointable result) throws HyracksDataException;
-
-    protected void addField(IPointable fieldName, IPointable fieldValue) throws HyracksDataException {
-        int pos = outputRecordTypeInfo.getFieldIndex(fieldName.getByteArray(), fieldName.getStartOffset() + 1,
-                fieldName.getLength() - 1);
-        if (pos >= 0) {
-            outRecordBuilder.addField(pos, fieldValue);
-        } else {
-            outRecordBuilder.addField(fieldName, fieldValue);
-        }
-    }
 }

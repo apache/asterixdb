@@ -25,8 +25,10 @@ import org.apache.asterix.om.pointables.ARecordVisitablePointable;
 import org.apache.asterix.om.pointables.PointableAllocator;
 import org.apache.asterix.om.types.ARecordType;
 import org.apache.asterix.om.types.runtime.RuntimeRecordTypeInfo;
+import org.apache.asterix.runtime.evaluators.functions.OpenValueCaster;
 import org.apache.hyracks.algebricks.runtime.base.IScalarEvaluator;
 import org.apache.hyracks.api.dataflow.value.IBinaryComparator;
+import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.data.std.accessors.UTF8StringBinaryComparatorFactory;
 import org.apache.hyracks.data.std.api.IPointable;
 import org.apache.hyracks.data.std.primitive.VoidPointable;
@@ -56,9 +58,42 @@ abstract class AbstractRecordFunctionEvaluator implements IScalarEvaluator {
 
     protected final ARecordType outRecType;
     protected final RuntimeRecordTypeInfo outputRecordTypeInfo = new RuntimeRecordTypeInfo();
+    private final OpenValueCaster.FieldCasters inputFieldCasters;
 
     AbstractRecordFunctionEvaluator(ARecordType outRecType, ARecordType inRecType) {
         this.outRecType = outRecType;
         this.inRecType = inRecType;
+        // inRecType is null when the input is statically known not to be an object; evaluate() then returns null
+        inputFieldCasters = OpenValueCaster.forFields(inRecType);
+    }
+
+    /**
+     * Adds a field of the input record to the output record.
+     *
+     * @param inputFieldIdx
+     *            the index of the field in {@link #inputRecordPointable}
+     */
+    protected void addInputField(IPointable fieldName, IPointable fieldValue, int inputFieldIdx)
+            throws HyracksDataException {
+        if (!addClosedField(fieldName, fieldValue)) {
+            outRecordBuilder.addField(fieldName, inputFieldCasters.get(inputFieldIdx).toOpen(fieldValue));
+        }
+    }
+
+    protected void addField(IPointable fieldName, IPointable fieldValue, OpenValueCaster caster)
+            throws HyracksDataException {
+        if (!addClosedField(fieldName, fieldValue)) {
+            outRecordBuilder.addField(fieldName, caster.toOpen(fieldValue));
+        }
+    }
+
+    private boolean addClosedField(IPointable fieldName, IPointable fieldValue) throws HyracksDataException {
+        int pos = outputRecordTypeInfo.getFieldIndex(fieldName.getByteArray(), fieldName.getStartOffset() + 1,
+                fieldName.getLength() - 1);
+        if (pos < 0) {
+            return false;
+        }
+        outRecordBuilder.addField(pos, fieldValue);
+        return true;
     }
 }
