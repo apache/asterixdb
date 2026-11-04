@@ -152,68 +152,27 @@ public class ExpectedSchemaBuilder {
 
     private boolean buildNestedNodes(ILogicalExpression expr, IVariableTypeEnvironment typeEnv,
             LogicalVariable producedVar) throws AlgebricksException {
-        //The current node expression
-        boolean changed = false;
         if (expr.getExpressionTag() != LogicalExpressionTag.FUNCTION_CALL) {
             return false;
         }
 
         AbstractFunctionCallExpression myExpr = (AbstractFunctionCallExpression) expr;
         if (!SUPPORTED_FUNCTIONS.contains(myExpr.getFunctionIdentifier()) || noArgsOrFirstArgIsConstant(myExpr)) {
-            // Check if the function consists of the Supported Functions
-            for (Mutable<ILogicalExpression> arg : myExpr.getArguments()) {
-                changed |= buildNestedNodes(arg.getValue(), typeEnv, producedVar);
-            }
-
-            return changed;
+            // Not a path, so the caller visits the arguments instead. Visiting them here would miss a variable that
+            // an argument uses whole (eg: field-access-by-name({"a": 1}, concat(c.x, to_string($$v))) needs all of
+            // $$v), as only the caller releases such a variable from the narrowing of its other accesses.
+            return false;
         }
 
-        // if the child is not a function expression, then just one node.
-        if (BuiltinFunctions.ARRAY_STAR.equals(myExpr.getFunctionIdentifier())
-                || BuiltinFunctions.SCAN_COLLECTION.equals(myExpr.getFunctionIdentifier())) {
-            // these supported function won't have second child
-            IExpectedSchemaNode expectedSchemaNode = buildNestedNode(expr, typeEnv);
-            if (expectedSchemaNode != null) {
-                changed |=
-                        setSchemaFromCalculatedExpression((AbstractFunctionCallExpression) expr, producedVar, typeEnv);
-            }
-        } else {
-            ILogicalExpression childExpr = myExpr.getArguments().get(1).getValue();
-            if (childExpr.getExpressionTag() != LogicalExpressionTag.FUNCTION_CALL) {
-                // must be a variable or constant
-                IExpectedSchemaNode expectedSchemaNode = buildNestedNode(expr, typeEnv);
-                if (expectedSchemaNode != null) {
-                    changed |= setSchemaFromCalculatedExpression((AbstractFunctionCallExpression) expr, producedVar,
-                            typeEnv);
-                }
-            } else {
-                // as the childExpr is a function.
-                // if the function had been evaluated at compile time, it would have been
-                // evaluated at this stage of compilation.
-                // eg: field-access(t.r.p, substring("name",2,4))
-                // this will be evaluated to field-access(t.r.p, "me") at compile time itself.
-
-                // since the execution reached this branch, this means the childExpr
-                // need to be evaluated at runtime, hence the childExpr should also be checked
-                // for possible pushdown.
-                // eg: field-access(t.r.p, substring(x.y.age_field, 0, 4))
-                ILogicalExpression parentExpr = myExpr.getArguments().get(0).getValue();
-                IExpectedSchemaNode parentExpectedNode = buildNestedNode(parentExpr, typeEnv);
-                if (parentExpectedNode != null) {
-                    changed |= setSchemaFromCalculatedExpression((AbstractFunctionCallExpression) parentExpr,
-                            producedVar, typeEnv);
-                }
-                changed |= buildNestedNodes(childExpr, typeEnv, producedVar);
-            }
-        }
-        return changed;
+        return setSchemaFromCalculatedExpression(myExpr, producedVar, typeEnv);
     }
 
     private IExpectedSchemaNode buildNestedNode(ILogicalExpression expr, IVariableTypeEnvironment typeEnv)
             throws AlgebricksException {
         //The current node expression
         AbstractFunctionCallExpression myExpr = (AbstractFunctionCallExpression) expr;
-        if (!SUPPORTED_FUNCTIONS.contains(myExpr.getFunctionIdentifier()) || noArgsOrFirstArgIsConstant(myExpr)) {
+        if (!SUPPORTED_FUNCTIONS.contains(myExpr.getFunctionIdentifier()) || noArgsOrFirstArgIsConstant(myExpr)
+                || hasRuntimeFieldName(myExpr)) {
             //Return null if the function is not supported.
             return null;
         }
@@ -245,6 +204,18 @@ public class ExpectedSchemaBuilder {
             return addOrReplaceChild(parentFuncExpr, typeEnv, newParent, myNode);
         }
         return null;
+    }
+
+    /**
+     * A field name computed at runtime (eg: field-access(t.r.p, substring(x.y.age_field, 0, 4))) can select any part
+     * of the accessed value, so the expression is not a path. Declining it makes the caller visit its arguments
+     * instead, requesting the accessed value whole and pushing down the name's own value accesses. A filter must
+     * decline it too, as it has no column to read.
+     */
+    public static boolean hasRuntimeFieldName(AbstractFunctionCallExpression myExpr) {
+        FunctionIdentifier fid = myExpr.getFunctionIdentifier();
+        return (BuiltinFunctions.FIELD_ACCESS_BY_NAME.equals(fid) || BuiltinFunctions.FIELD_ACCESS_BY_INDEX.equals(fid))
+                && myExpr.getArguments().get(1).getValue().getExpressionTag() != LogicalExpressionTag.CONSTANT;
     }
 
     private boolean noArgsOrFirstArgIsConstant(AbstractFunctionCallExpression myExpr) {

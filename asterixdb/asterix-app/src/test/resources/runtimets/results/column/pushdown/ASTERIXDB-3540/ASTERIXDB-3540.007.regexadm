@@ -1,0 +1,1 @@
+\Q{"keys":"id","type":{"type":"org.apache.asterix.om.types.ARecordType","name":"ColumnType","open":true,"fields":[{"id":{"type":"AString"}}]},"splits":[\E.*\Q]}\E

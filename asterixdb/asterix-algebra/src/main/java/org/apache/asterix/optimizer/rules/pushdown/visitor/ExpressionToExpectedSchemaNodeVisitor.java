@@ -98,7 +98,7 @@ public class ExpressionToExpectedSchemaNodeVisitor implements ILogicalExpression
 
     private IExpectedSchemaNode handleFunction(AbstractFunctionCallExpression expr) throws AlgebricksException {
         FunctionIdentifier fid = expr.getFunctionIdentifier();
-        if (!FILTER_PUSHABLE_PATH_FUNCTIONS.contains(fid)) {
+        if (!FILTER_PUSHABLE_PATH_FUNCTIONS.contains(fid) || ExpectedSchemaBuilder.hasRuntimeFieldName(expr)) {
             // If not a supported function, return null
             return null;
         }
