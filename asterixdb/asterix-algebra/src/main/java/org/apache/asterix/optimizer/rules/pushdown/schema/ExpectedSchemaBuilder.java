@@ -54,19 +54,26 @@ public class ExpectedSchemaBuilder {
         varToNode = new HashMap<>();
     }
 
+    /**
+     * @param consumedWhole whether the value of {@code expr} is used in its entirety by the expression that encloses
+     *                      it, rather than only through {@code producedVar} or by a type check
+     */
     public boolean setSchemaFromExpression(AbstractFunctionCallExpression expr, LogicalVariable producedVar,
-            IVariableTypeEnvironment typeEnv) throws AlgebricksException {
-        return buildExpectedSchemaNodes(expr, typeEnv, producedVar);
+            boolean consumedWhole, IVariableTypeEnvironment typeEnv) throws AlgebricksException {
+        return buildExpectedSchemaNodes(expr, typeEnv, producedVar, consumedWhole);
     }
 
     private boolean setSchemaFromCalculatedExpression(AbstractFunctionCallExpression expr, LogicalVariable producedVar,
-            IVariableTypeEnvironment typeEnv) throws AlgebricksException {
+            boolean consumedWhole, IVariableTypeEnvironment typeEnv) throws AlgebricksException {
         //Parent always nested
         AbstractComplexExpectedSchemaNode parent = (AbstractComplexExpectedSchemaNode) buildNestedNode(expr, typeEnv);
         if (parent != null) {
             IExpectedSchemaNode leaf = new AnyExpectedSchemaNode(parent, expr);
             IExpectedSchemaNode oldChildNode = parent.getChildNode(expr);
             IExpectedSchemaNode actualNode = addOrReplaceChild(expr, typeEnv, parent, leaf);
+            if (consumedWhole) {
+                actualNode = requestWhole(actualNode);
+            }
             if (producedVar != null) {
                 //Register the node if a variable is produced
                 varToNode.put(producedVar, actualNode);
@@ -89,17 +96,23 @@ public class ExpectedSchemaBuilder {
             //It is a root node. Request the entire record
             varToNode.put(variable, RootExpectedSchemaNode.ALL_FIELDS_ROOT_IRREPLACEABLE_NODE);
         } else {
-            // If it is a nested node, replace it to a LEAF node
-            // Both expressions are null as they're the node isn't used anymore and the node ANY is not replaceable
-            AnyExpectedSchemaNode leafNode =
-                    (AnyExpectedSchemaNode) node.replaceIfNeeded(ExpectedSchemaNodeType.ANY, null, null);
-            // make the leaf node irreplaceable
-            leafNode.preventReplacing();
-            // if the node has been replaced by the leafNode,
-            // check for the variable that is associated with the node to be replaced.
-            varToNode.put(variable, leafNode);
-            updateVarToNodeRef(node, leafNode);
+            varToNode.put(variable, requestWhole(node));
         }
+    }
+
+    /**
+     * Replaces a nested node with an irreplaceable ANY leaf, so that no later access narrows the value it stands for.
+     */
+    private IExpectedSchemaNode requestWhole(IExpectedSchemaNode node) {
+        if (!node.allowsReplacing()) {
+            return node;
+        }
+        // Both expressions are null as the node isn't used anymore and the node ANY is not replaceable
+        AnyExpectedSchemaNode leafNode =
+                (AnyExpectedSchemaNode) node.replaceIfNeeded(ExpectedSchemaNodeType.ANY, null, null);
+        leafNode.preventReplacing();
+        updateVarToNodeRef(node, leafNode);
+        return leafNode;
     }
 
     /**
@@ -146,12 +159,12 @@ public class ExpectedSchemaBuilder {
     }
 
     private boolean buildExpectedSchemaNodes(ILogicalExpression expr, IVariableTypeEnvironment typeEnv,
-            LogicalVariable producedVar) throws AlgebricksException {
-        return buildNestedNodes(expr, typeEnv, producedVar);
+            LogicalVariable producedVar, boolean consumedWhole) throws AlgebricksException {
+        return buildNestedNodes(expr, typeEnv, producedVar, consumedWhole);
     }
 
     private boolean buildNestedNodes(ILogicalExpression expr, IVariableTypeEnvironment typeEnv,
-            LogicalVariable producedVar) throws AlgebricksException {
+            LogicalVariable producedVar, boolean consumedWhole) throws AlgebricksException {
         if (expr.getExpressionTag() != LogicalExpressionTag.FUNCTION_CALL) {
             return false;
         }
@@ -164,7 +177,7 @@ public class ExpectedSchemaBuilder {
             return false;
         }
 
-        return setSchemaFromCalculatedExpression(myExpr, producedVar, typeEnv);
+        return setSchemaFromCalculatedExpression(myExpr, producedVar, consumedWhole, typeEnv);
     }
 
     private IExpectedSchemaNode buildNestedNode(ILogicalExpression expr, IVariableTypeEnvironment typeEnv)
@@ -192,6 +205,11 @@ public class ExpectedSchemaBuilder {
         if (newParent != null) {
             //Parent expression must be a function call (as parent is a nested node)
             AbstractFunctionCallExpression parentFuncExpr = (AbstractFunctionCallExpression) parentExpr;
+            IExpectedSchemaNode existingNode = newParent.getChildNode(parentFuncExpr);
+            if (existingNode != null && !existingNode.allowsReplacing()) {
+                // The value is already requested whole (eg: ARRAY_AGG(c.arr) next to c.arr[0]), so do not narrow it
+                return null;
+            }
             //Get 'myType' as we will create the child type of the newParent
             ExpectedSchemaNodeType myType = getExpectedNestedNodeType(myExpr);
             /*
