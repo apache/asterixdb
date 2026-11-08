@@ -19,7 +19,6 @@
 package org.apache.asterix.metadata.utils;
 
 import java.util.HashSet;
-import java.util.List;
 import java.util.Set;
 
 import org.apache.asterix.om.base.ABoolean;
@@ -34,7 +33,6 @@ import org.apache.asterix.om.types.ATypeTag;
 import org.apache.asterix.om.types.AUnionType;
 import org.apache.asterix.om.types.IAType;
 import org.apache.asterix.om.utils.ConstantExpressionUtil;
-import org.apache.commons.lang3.mutable.Mutable;
 import org.apache.hyracks.algebricks.common.exceptions.AlgebricksException;
 import org.apache.hyracks.algebricks.core.algebra.base.ILogicalExpression;
 import org.apache.hyracks.algebricks.core.algebra.base.ILogicalOperator;
@@ -49,8 +47,6 @@ import org.apache.hyracks.algebricks.core.algebra.functions.AlgebricksBuiltinFun
 import org.apache.hyracks.algebricks.core.algebra.functions.FunctionIdentifier;
 
 public class PushdownUtil {
-    //Set of allowed functions that can request a type in its entirety without marking it as leaf (i.e., ANY)
-    public static final Set<FunctionIdentifier> YIELDABLE_FUNCTIONS = createYieldableFunctions();
     //Set of supported array functions
     public static final Set<FunctionIdentifier> ARRAY_FUNCTIONS = createSupportedArrayFunctions();
     //Set of supported functions that we can push down (a.k.a. path functions)
@@ -200,10 +196,6 @@ public class PushdownUtil {
         return fid1 != null && fid1.equals(fid2);
     }
 
-    public static boolean isAllVariableExpressions(List<Mutable<ILogicalExpression>> arguments) {
-        return arguments.stream().allMatch(arg -> arg.getValue().getExpressionTag() == LogicalExpressionTag.VARIABLE);
-    }
-
     public static boolean isSupportedFilterAggregateFunction(ILogicalExpression expression) {
         FunctionIdentifier fid = getFunctionIdentifier(expression);
         return fid != null && FILTER_PUSHABLE_AGGREGATE_FUNCTIONS.contains(fid);
@@ -257,19 +249,6 @@ public class PushdownUtil {
         supportedFunctions.add(BuiltinFunctions.FIELD_ACCESS_BY_INDEX);
         supportedFunctions.addAll(ARRAY_FUNCTIONS);
         return supportedFunctions;
-    }
-
-    private static Set<FunctionIdentifier> createYieldableFunctions() {
-        return Set.of(BuiltinFunctions.IS_ARRAY, BuiltinFunctions.IS_MULTISET, BuiltinFunctions.IS_OBJECT,
-                BuiltinFunctions.IS_ATOMIC, BuiltinFunctions.IS_BINARY, BuiltinFunctions.IS_POINT,
-                BuiltinFunctions.IS_LINE, BuiltinFunctions.IS_RECTANGLE, BuiltinFunctions.IS_CIRCLE,
-                BuiltinFunctions.IS_POLYGON, BuiltinFunctions.IS_SPATIAL, BuiltinFunctions.IS_DATE,
-                BuiltinFunctions.IS_DATETIME, BuiltinFunctions.IS_TIME, BuiltinFunctions.IS_DURATION,
-                BuiltinFunctions.IS_INTERVAL, BuiltinFunctions.IS_TEMPORAL, BuiltinFunctions.IS_UUID,
-                BuiltinFunctions.IS_NUMBER, BuiltinFunctions.IS_BOOLEAN, BuiltinFunctions.IS_STRING,
-                BuiltinFunctions.IS_SYSTEM_NULL, AlgebricksBuiltinFunctions.IS_MISSING,
-                AlgebricksBuiltinFunctions.IS_NULL, BuiltinFunctions.IS_UNKNOWN, BuiltinFunctions.GET_TYPE,
-                BuiltinFunctions.SCALAR_SQL_COUNT);
     }
 
     private static Set<FunctionIdentifier> createFilterPushablePathFunctions() {

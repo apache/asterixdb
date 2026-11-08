@@ -1,0 +1,4 @@
+{ "id": "1", "pm": false, "pn": false, "po": true, "gt": "object" }
+{ "id": "2", "pm": false, "pn": false, "po": true, "gt": "object", "age": 2 }
+{ "id": "3", "pm": false, "pn": false, "po": true, "gt": "object" }
+{ "id": "4", "pm": false, "pn": true, "po": null, "gt": "null", "age": null }
