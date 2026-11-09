@@ -101,6 +101,7 @@ public final class ConfigConstraints {
         checkTransactionLog(config, violations);
         checkMessaging(config, violations);
         checkCompilerMemory(config, violations);
+        checkSketchMemory(config, violations);
         checkActiveMemory(config, violations);
         return violations.isEmpty() ? Collections.emptyList() : violations;
     }
@@ -240,6 +241,21 @@ public final class ConfigConstraints {
                                 Integer.MAX_VALUE, CompilerProperties.Option.COMPILER_FRAMESIZE.ini(), frameSize),
                         false));
             }
+        }
+    }
+
+    private static void checkSketchMemory(Function<IOption, Object> config, List<Violation> violations) {
+        Long memory = longValue(config, CompilerProperties.Option.COMPILER_SKETCH_MEMORY);
+        Long k = longValue(config, CompilerProperties.Option.COMPILER_SKETCH_THETA_K);
+        if (memory == null || k == null) {
+            return;
+        }
+        // OptimizationConfUtil.getThetaSketchK fails every query that asks for a sketch that does not fit
+        long needed = OptimizationConfUtil.getThetaSketchMemorySize(k);
+        if (needed > memory) {
+            violations.add(new Violation(String.format("%s (%d) must hold a theta sketch of %s (%d), which needs %d",
+                    CompilerProperties.Option.COMPILER_SKETCH_MEMORY.ini(), memory,
+                    CompilerProperties.Option.COMPILER_SKETCH_THETA_K.ini(), k, needed), false));
         }
     }
 

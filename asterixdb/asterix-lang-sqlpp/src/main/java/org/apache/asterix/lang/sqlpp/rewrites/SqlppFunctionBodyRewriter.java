@@ -85,6 +85,9 @@ public class SqlppFunctionBodyRewriter extends SqlppQueryRewriter {
         // Rewrites vector_distance(vec1, vec2, metric) into concrete 2-arg vector builtins.
         rewriteVectorDistanceCalls();
 
+        // Rewrites approx_*() functions into a sketch aggregate and a reader, e.g. theta-estimate(theta-sketch(x)).
+        rewriteApproxFunctionCalls();
+
         // Generates column names.
         generateColumnNames();
 

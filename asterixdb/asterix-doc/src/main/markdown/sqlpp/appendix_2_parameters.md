@@ -97,3 +97,30 @@ If there is no user-provided suffix, "B" is the default suffix. See the followin
     SELECT c.name AS cname, o.ordeno AS orderno
     FROM customers c JOIN orders o ON c.custid = o.custid;
 
+## <a id="Sketch_parameters">Sketch Parameters</a>
+
+The approximate aggregate function `approx_count_distinct_theta` (and its array form,
+`array_approx_count_distinct_theta`) builds a theta sketch in each parallel instance and merges them.
+Two parameters control the sketch:
+
+*  **compiler.sketch.theta.k**: the number of hashes a sketch keeps (K), from 16 to 67108864;
+   2048 is the default. The result is exact up to K distinct values; beyond that it is an estimate with a
+   relative standard error of about 1/sqrt(K): about 2.2% at the default K, and half that for four times the K.
+   A larger K is more accurate and takes more memory and time.
+
+*  **compiler.sketch.memory**: the most memory that one sketch may use in each parallel instance;
+   32MB is the default budget. A sketch of K hashes needs up to 24 * K bytes (K rounded up to a power of two),
+   and a query whose K needs more than this fails.
+
+Under a GROUP BY, each sketch is also a field of a group-by record, so a sketch of a large K must fit in the
+group-by's memory as well: raise `compiler.groupmemory` with K. A record that does not fit there fails the
+query with an error that names the group-by or sort memory, not the sketch.
+
+##### Example
+
+    SET `compiler.sketch.theta.k` "16384";
+    SET `compiler.groupmemory` "64MB";
+
+    SELECT o.custid, approx_count_distinct_theta(o.order_date) AS days
+    FROM orders o
+    GROUP BY o.custid;

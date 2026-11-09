@@ -199,6 +199,7 @@
           <usedDependencies combine.children="append">
             <usedDependency>org.apache.hadoop:hadoop-common</usedDependency>
             <usedDependency>org.apache.asterix:asterix-geo</usedDependency>
+            <usedDependency>org.apache.asterix:asterix-sketch</usedDependency>
             <usedDependency>org.apache.logging.log4j:log4j-jul</usedDependency>
           </usedDependencies>
           <ignoredUnusedDeclaredDependencies>
@@ -1031,6 +1032,12 @@
     <dependency>
       <groupId>org.apache.asterix</groupId>
       <artifactId>asterix-geo</artifactId>
+      <version>${project.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.apache.asterix</groupId>
+      <artifactId>asterix-sketch</artifactId>
       <version>${project.version}</version>
       <scope>test</scope>
     </dependency>

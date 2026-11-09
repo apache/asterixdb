@@ -1,0 +1,40 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+/*
+ * every type is counted, and values the engine considers equal are counted once, exactly like COUNT(DISTINCT):
+ * object field order does not matter, array item order does, 1 = 1.0 also inside arrays and objects
+ */
+SELECT VALUE [approx_count_distinct_theta(v), COUNT(DISTINCT v)]
+FROM [
+  { "a": 1, "b": 2 }, { "b": 2, "a": 1 }, { "a": 1.0, "b": 2 },
+  { "a": 1, "b": 3 },
+  { "x": { "p": 1, "q": 2 } }, { "x": { "q": 2, "p": 1 } },
+  [1, 2], [1.0, 2],
+  [2, 1],
+  [1, [2, 3]], [1, [2, 3.0]],
+  [null],
+  [],
+  { "a": null },
+  {},
+  uuid("5c848e5c-6b6a-498f-8452-8847a2957421"), uuid("5c848e5c-6b6a-498f-8452-8847a2957421"),
+  hex("ABCD"), hex("abcd"),
+  point("1.0,2.0"),
+  {{ 1, 2 }}
+] AS v;

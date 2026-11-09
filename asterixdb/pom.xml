@@ -1027,6 +1027,7 @@
     <module>asterix-client-helper</module>
     <module>asterix-license</module>
     <module>asterix-geo</module>
+    <module>asterix-sketch</module>
     <module>asterix-spidersilk</module>
     <module>asterix-column</module>
     <module>asterix-cloud</module>
@@ -1616,6 +1617,25 @@
         <groupId>org.locationtech.jts</groupId>
         <artifactId>jts-core</artifactId>
         <version>1.20.0</version>
+      </dependency>
+      <dependency>
+        <groupId>org.apache.datasketches</groupId>
+        <artifactId>datasketches-java</artifactId>
+        <version>6.2.0</version>
+        <exclusions>
+          <exclusion>
+            <groupId>org.apache.datasketches</groupId>
+            <artifactId>datasketches-memory</artifactId>
+          </exclusion>
+        </exclusions>
+      </dependency>
+      <!-- Replaces datasketches-memory, which does not run on Java 25. This one runs on Java 21 and 25 without extra
+           flags, but on 25 it calls sun.misc.Unsafe::arrayBaseOffset, which the JDK warns is terminally deprecated:
+           the sketch functions stop working on the first JDK that removes it, unless the library moves off it first -->
+      <dependency>
+        <groupId>org.apache.datasketches</groupId>
+        <artifactId>datasketches-memory-java17_25</artifactId>
+        <version>7.0.0</version>
       </dependency>
       <dependency>
         <groupId>org.reflections</groupId>

@@ -71,6 +71,10 @@ public class CompilerProperties extends AbstractProperties {
                 POSITIVE_LONG_BYTE_UNIT,
                 StorageUtil.getLongSizeInBytes(32L, MEGABYTE),
                 "The memory budget (in bytes) for a hash-based distinct aggregate instance in a partition"),
+        COMPILER_SKETCH_MEMORY(
+                POSITIVE_LONG_BYTE_UNIT,
+                StorageUtil.getLongSizeInBytes(32L, MEGABYTE),
+                "The memory budget (in bytes) for a sketch aggregate instance in a partition"),
         COMPILER_EXTERNALSCANMEMORY(
                 POSITIVE_INTEGER_BYTE_UNIT,
                 StorageUtil.getIntSizeInBytes(8, KILOBYTE),
@@ -204,7 +208,11 @@ public class CompilerProperties extends AbstractProperties {
         COMPILER_INDEX_VECTOR_MAX_NUM_CLUSTERS(
                 POSITIVE_INTEGER,
                 AlgebricksConfig.DEFAULT_VECTOR_INDEX_MAX_NUM_CLUSTERS,
-                "The maximum `num_clusters` a vector index may be created with.");
+                "The maximum `num_clusters` a vector index may be created with."),
+        COMPILER_SKETCH_THETA_K(
+                getRangedIntegerType(16, 1 << 26),
+                AlgebricksConfig.SKETCH_THETA_K_DEFAULT,
+                "The number of hashes a theta sketch keeps (K)");
 
         private final IOptionType type;
         private final Object defaultValue;
@@ -318,6 +326,8 @@ public class CompilerProperties extends AbstractProperties {
     public static final String COMPILER_DELTALAKE_FILESPLITS_KEY = Option.COMPILER_DELTALAKE_FILESPLITS.ini();
     public static final String COMPILER_PARQUET_FILESPLITS_KEY = Option.COMPILER_PARQUET_FILESPLITS.ini();
     public static final String COMPILER_HDFS_SPLIT_PARALLELISM_KEY = Option.COMPILER_HDFS_SPLIT_PARALLELISM.ini();
+    public static final String COMPILER_SKETCH_THETA_K_KEY = Option.COMPILER_SKETCH_THETA_K.ini();
+    public static final String COMPILER_SKETCH_MEMORY_KEY = Option.COMPILER_SKETCH_MEMORY.ini();
 
     public CompilerProperties(PropertiesAccessor accessor) {
         super(accessor);
@@ -349,6 +359,10 @@ public class CompilerProperties extends AbstractProperties {
 
     public long getAggregateDistinctHashMemorySize() {
         return accessor.getLong(Option.COMPILER_AGGREGATE_DISTINCT_HASH_MEMORY);
+    }
+
+    public long getSketchMemorySize() {
+        return accessor.getLong(Option.COMPILER_SKETCH_MEMORY);
     }
 
     public int getMinSortMemoryFrames() {
@@ -511,5 +525,9 @@ public class CompilerProperties extends AbstractProperties {
 
     public int getVectorIndexMaxNumClusters() {
         return accessor.getInt(Option.COMPILER_INDEX_VECTOR_MAX_NUM_CLUSTERS);
+    }
+
+    public int getSketchThetaK() {
+        return accessor.getInt(Option.COMPILER_SKETCH_THETA_K);
     }
 }

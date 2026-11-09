@@ -183,6 +183,7 @@ public class BuiltinFunctions {
 
     private static final Map<FunctionIdentifier, SpatialFilterKind> spatialFilterFunctions = new HashMap<>();
     private static final Set<FunctionIdentifier> similarityFunctions = new HashSet<>();
+    private static final Set<FunctionIdentifier> sketchAggregateFunctions = new HashSet<>();
 
     public static final FunctionIdentifier TYPE_OF = FunctionConstants.newAsterix("type-of", 1);
     public static final FunctionIdentifier GET_HANDLE = FunctionConstants.newAsterix("get-handle", 2);
@@ -650,6 +651,24 @@ public class BuiltinFunctions {
     public static final FunctionIdentifier INTERMEDIATE_SQL_MEDIAN =
             FunctionConstants.newAsterix("agg-intermediate-sql-median", 1);
     public static final FunctionIdentifier GLOBAL_SQL_MEDIAN = FunctionConstants.newAsterix("agg-global-sql-median", 1);
+
+    // Approximate (sketch) functions.
+    public static final FunctionIdentifier APPROX_COUNT_DISTINCT_THETA =
+            FunctionConstants.newAsterix("approx-count-distinct-theta", 1);
+    public static final FunctionIdentifier ARRAY_APPROX_COUNT_DISTINCT_THETA =
+            FunctionConstants.newAsterix("array-approx-count-distinct-theta", 1);
+    // THETA_SKETCH and SCALAR_THETA_SKETCH have no runtime: they exist so that the SQL-92 aggregate name mapping
+    // (FunctionMapUtil) finds the SQL-92 form, SQL_THETA_SKETCH, and its core (array_) form, SCALAR_SQL_THETA_SKETCH.
+    // approx_count_distinct_theta is rewritten into SCALAR_THETA_SKETCH, which that mapping then resolves.
+    public static final FunctionIdentifier THETA_SKETCH = FunctionConstants.newAsterix("agg-theta-sketch", 1);
+    public static final FunctionIdentifier SCALAR_THETA_SKETCH = FunctionConstants.newAsterix("theta-sketch", 1);
+    public static final FunctionIdentifier SQL_THETA_SKETCH = FunctionConstants.newAsterix("agg-sql-theta-sketch", 1);
+    public static final FunctionIdentifier GLOBAL_SQL_THETA_SKETCH =
+            FunctionConstants.newAsterix("agg-global-sql-theta-sketch", 1);
+    public static final FunctionIdentifier SCALAR_SQL_THETA_SKETCH =
+            FunctionConstants.newAsterix("sql-theta-sketch", 1);
+    public static final FunctionIdentifier THETA_ESTIMATE = FunctionConstants.newAsterix("theta-estimate", 1);
+
     public static final FunctionIdentifier SQL_STDDEV_SAMP = FunctionConstants.newAsterix("agg-sql-stddev_samp", 1);
     public static final FunctionIdentifier INTERMEDIATE_SQL_STDDEV_SAMP =
             FunctionConstants.newAsterix("intermediate-agg-sql-stddev_samp", 1);
@@ -1875,6 +1894,14 @@ public class BuiltinFunctions {
         addPrivateFunction(INTERMEDIATE_SQL_MEDIAN, LocalMedianTypeComputer.INSTANCE, true);
         addPrivateFunction(GLOBAL_SQL_MEDIAN, NullableDoubleTypeComputer.INSTANCE, true);
 
+        addFunction(APPROX_COUNT_DISTINCT_THETA, AInt64TypeComputer.INSTANCE, true);
+        addFunction(ARRAY_APPROX_COUNT_DISTINCT_THETA, AInt64TypeComputer.INSTANCE, true);
+        addPrivateFunction(SCALAR_THETA_SKETCH, ABinaryTypeComputer.INSTANCE, true);
+        addPrivateFunction(SQL_THETA_SKETCH, ABinaryTypeComputer.INSTANCE, true);
+        addPrivateFunction(GLOBAL_SQL_THETA_SKETCH, ABinaryTypeComputer.INSTANCE, true);
+        addPrivateFunction(SCALAR_SQL_THETA_SKETCH, ABinaryTypeComputer.INSTANCE, true);
+        addPrivateFunction(THETA_ESTIMATE, UnaryBinaryInt64TypeComputer.INSTANCE, true);
+
         addPrivateFunction(SERIAL_AVG, NullableDoubleTypeComputer.INSTANCE, true);
         addPrivateFunction(SERIAL_COUNT, AInt64TypeComputer.INSTANCE, true);
         addPrivateFunction(SERIAL_COUNTN, CountNTypeComputer.INSTANCE, true);
@@ -3053,6 +3080,27 @@ public class BuiltinFunctions {
         registerAggFunctionProperties(SCALAR_SQL_MEDIAN, AggregateFunctionProperty.NO_FRAME_CLAUSE,
                 AggregateFunctionProperty.NO_ORDER_CLAUSE);
 
+        // THETA SKETCH (approx_count_distinct_theta). Like COUNT, the aggregate is its own local step; merging
+        // sketches is the same for the intermediate and the global step.
+        addAgg(SQL_THETA_SKETCH);
+        addAgg(GLOBAL_SQL_THETA_SKETCH);
+
+        addLocalAgg(SQL_THETA_SKETCH, SQL_THETA_SKETCH);
+
+        addIntermediateAgg(SQL_THETA_SKETCH, GLOBAL_SQL_THETA_SKETCH);
+        addIntermediateAgg(GLOBAL_SQL_THETA_SKETCH, GLOBAL_SQL_THETA_SKETCH);
+
+        addGlobalAgg(SQL_THETA_SKETCH, GLOBAL_SQL_THETA_SKETCH);
+
+        addSketchAgg(SQL_THETA_SKETCH);
+        addSketchAgg(GLOBAL_SQL_THETA_SKETCH);
+
+        addScalarAgg(THETA_SKETCH, SCALAR_THETA_SKETCH);
+        addScalarAgg(SQL_THETA_SKETCH, SCALAR_SQL_THETA_SKETCH);
+
+        registerAggFunctionProperties(SCALAR_SQL_THETA_SKETCH, AggregateFunctionProperty.NO_FRAME_CLAUSE,
+                AggregateFunctionProperty.NO_ORDER_CLAUSE);
+
         // SPATIAL AGGREGATES
 
         addAgg(ST_UNION_AGG);
@@ -3310,6 +3358,18 @@ public class BuiltinFunctions {
     public static void addGlobalAgg(FunctionIdentifier fi, FunctionIdentifier globalfi) {
         aggregateToGlobalAggregate.put(fi, globalfi);
         globalAggregateFunctions.add(globalfi);
+    }
+
+    /**
+     * Registers an aggregate step that builds or merges a sketch: the job reserves the memory a sketch of the query's
+     * K can use for each such step, and a sketch a query asks for more than once is built once.
+     */
+    public static void addSketchAgg(FunctionIdentifier fi) {
+        sketchAggregateFunctions.add(fi);
+    }
+
+    public static boolean isSketchAggregateFunction(FunctionIdentifier fi) {
+        return sketchAggregateFunctions.contains(fi);
     }
 
     /**

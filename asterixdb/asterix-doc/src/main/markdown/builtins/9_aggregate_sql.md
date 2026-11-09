@@ -215,6 +215,44 @@ Refer to [OVER Clauses](manual.html#Over_clauses) for details.
          "v2": 2.3 }
 
 
+### array_approx_count_distinct_theta ###
+ * Syntax:
+
+        array_approx_count_distinct_theta(collection)
+
+ * Gets an estimate of the number of distinct non-null and non-missing items in the given collection, using a
+   theta sketch. On large inputs it takes less memory and time than counting the distinct items exactly.
+
+     - Up to K distinct items, where K is the `compiler.sketch.theta.k` parameter (2048 by default), the result is
+       exact. Beyond that it is an estimate, with a relative standard error of about 1/sqrt(K): about 2.2% at the
+       default K. See [Sketch Parameters](manual.html#Sketch_parameters).
+     - Items are compared as `COUNT(DISTINCT ...)` compares them, with one difference: a `bigint` and a `double` that
+       are equal only after the `bigint` is rounded to a `double` are two items here. For example,
+       `[9007199254740993, 9007199254740992.0]` gives 2, where `COUNT(DISTINCT ...)` gives 1.
+
+ * Note: You cannot use the `DISTINCT` keyword with this function, or with the `approx_count_distinct_theta`
+   aggregation pseudo-function. The `approx_count_distinct_theta` aggregation pseudo-function does support the
+   `FILTER` clause. There is no `strict_approx_count_distinct_theta` function corresponding to this function.
+ * Arguments:
+    * `collection` could be:
+        * an `array` or `multiset`,
+        * or, a `null` value,
+        * or, a `missing` value.
+ * Clauses: When used as a window function, this function supports the [Window Partition Clause](manual.html#Window_partition_clause), but not the [Window Order Clause](manual.html#Window_order_clause) or the [Window Frame Clause](manual.html#Window_frame_clause).
+ * Return Value:
+    * a `bigint` value estimating the number of distinct non-null and non-missing items in the given collection,
+    * `0` is returned if the input is `null` or `missing`,
+    * `0` is returned if the input is not an array or a multiset.
+
+ * Example:
+
+        array_approx_count_distinct_theta( [1, 2, 2, 3, null, missing, 1.0] );
+
+ * The expected result is:
+
+        3
+
+
 ### array_stddev_samp ###
 
  * Syntax:

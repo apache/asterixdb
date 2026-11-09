@@ -64,6 +64,7 @@ import org.apache.asterix.lang.sqlpp.rewrites.visitor.OperatorExpressionVisitor;
 import org.apache.asterix.lang.sqlpp.rewrites.visitor.SelectExcludeRewriteSugarVisitor;
 import org.apache.asterix.lang.sqlpp.rewrites.visitor.SetOperationVisitor;
 import org.apache.asterix.lang.sqlpp.rewrites.visitor.SqlCompatRewriteVisitor;
+import org.apache.asterix.lang.sqlpp.rewrites.visitor.SqlppApproxFunctionRewriteVisitor;
 import org.apache.asterix.lang.sqlpp.rewrites.visitor.SqlppCaseAggregateExtractionVisitor;
 import org.apache.asterix.lang.sqlpp.rewrites.visitor.SqlppCaseExpressionVisitor;
 import org.apache.asterix.lang.sqlpp.rewrites.visitor.SqlppChangeExprToSelectExprVisitor;
@@ -151,6 +152,9 @@ public class SqlppQueryRewriter implements IQueryRewriter {
 
         // Rewrites vector_distance(vec1, vec2, metric) into concrete 2-arg vector builtins.
         rewriteVectorDistanceCalls();
+
+        // Rewrites approx_*() functions into a sketch aggregate and a reader, e.g. theta-estimate(theta-sketch(x)).
+        rewriteApproxFunctionCalls();
 
         // Generates column names.
         generateColumnNames();
@@ -276,6 +280,11 @@ public class SqlppQueryRewriter implements IQueryRewriter {
 
     protected void rewriteVectorDistanceCalls() throws CompilationException {
         SqlppVectorDistanceRewriteVisitor visitor = new SqlppVectorDistanceRewriteVisitor();
+        rewriteTopExpr(visitor, null);
+    }
+
+    protected void rewriteApproxFunctionCalls() throws CompilationException {
+        SqlppApproxFunctionRewriteVisitor visitor = new SqlppApproxFunctionRewriteVisitor();
         rewriteTopExpr(visitor, null);
     }
 

@@ -984,6 +984,7 @@
             <usedDependency>org.apache.asterix:asterix-fuzzyjoin</usedDependency>
             <usedDependency>org.apache.asterix:asterix-dashboard</usedDependency>
             <usedDependency>org.apache.asterix:asterix-geo</usedDependency>
+            <usedDependency>org.apache.asterix:asterix-sketch</usedDependency>
           </usedDependencies>
         </configuration>
       </plugin>
@@ -1400,6 +1401,11 @@
     <dependency>
       <groupId>org.apache.asterix</groupId>
       <artifactId>asterix-geo</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.apache.asterix</groupId>
+      <artifactId>asterix-sketch</artifactId>
       <version>${project.version}</version>
     </dependency>
     <dependency>

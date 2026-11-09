@@ -1,0 +1,29 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+/*
+ * a query can SET K: a sketch of K = 1024 fits in compiler.sketch.memory, so it is used; with 50,000 distinct users the
+ * answer is an estimate (about 3% typical error at K = 1024), and it must be within 10% of COUNT(DISTINCT)
+ */
+USE test;
+
+SET `compiler.sketch.theta.k` "1024";
+SELECT VALUE [ COUNT(DISTINCT v.user_id),
+               abs(approx_count_distinct_theta(v.user_id) - COUNT(DISTINCT v.user_id)) <= COUNT(DISTINCT v.user_id) * 0.1 ]
+FROM visits v;

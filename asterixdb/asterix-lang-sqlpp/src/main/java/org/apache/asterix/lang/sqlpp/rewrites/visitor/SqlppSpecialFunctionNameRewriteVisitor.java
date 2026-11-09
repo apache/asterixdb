@@ -28,6 +28,7 @@ import org.apache.asterix.lang.common.expression.CallExpr;
 import org.apache.asterix.lang.sqlpp.expression.WindowExpression;
 import org.apache.asterix.lang.sqlpp.util.FunctionMapUtil;
 import org.apache.asterix.lang.sqlpp.visitor.base.AbstractSqlppSimpleExpressionVisitor;
+import org.apache.asterix.om.functions.BuiltinFunctions;
 import org.apache.hyracks.algebricks.core.algebra.functions.FunctionIdentifier;
 import org.apache.hyracks.api.exceptions.SourceLocation;
 
@@ -54,14 +55,24 @@ public final class SqlppSpecialFunctionNameRewriteVisitor extends AbstractSqlppS
             return FunctionSignature.newAsterix(coreAggregate.getName(), fs.getArity());
         }
         if (FunctionMapUtil.isSql92AggregateFunction(fs)) {
+            String name = fs.getName();
+            String coreName = FunctionMapUtil.sql92ToCoreAggregateFunction(fs).getName();
+            if (BuiltinFunctions.SCALAR_THETA_SKETCH.equals(fs.createFunctionIdentifier())) {
+                // SqlppApproxFunctionRewriteVisitor renamed the call to an internal function the query cannot call
+                name = userName(BuiltinFunctions.APPROX_COUNT_DISTINCT_THETA);
+                coreName = userName(BuiltinFunctions.ARRAY_APPROX_COUNT_DISTINCT_THETA);
+            }
             throw new CompilationException(ErrorCode.COMPILATION_ERROR, sourceLoc,
-                    fs.getName() + " is a SQL-92 aggregate function. The SQL++ core aggregate function "
-                            + FunctionMapUtil.sql92ToCoreAggregateFunction(fs).getName()
+                    name + " is a SQL-92 aggregate function. The SQL++ core aggregate function " + coreName
                             + " could potentially express the intent.");
         }
         if (FunctionMapUtil.getInternalWindowFunction(fs) != null) {
             throw new CompilationException(ErrorCode.COMPILATION_UNEXPECTED_WINDOW_EXPRESSION, sourceLoc);
         }
         return fs;
+    }
+
+    private static String userName(FunctionIdentifier fi) {
+        return fi.getName().replace('-', '_');
     }
 }

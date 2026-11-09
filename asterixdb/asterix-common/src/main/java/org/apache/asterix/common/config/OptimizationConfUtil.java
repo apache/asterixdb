@@ -161,6 +161,12 @@ public class OptimizationConfUtil {
         physOptConf.setMaxExpressionTreeSize(maxExpressionTreeSize);
         physOptConf.setCommonExpressionLimit(commonExpressionLimitSize);
         physOptConf.setOrderFields(orderFields);
+        // passed on unparsed, so that only a query that builds a theta sketch reads it; the job reserves memory for
+        // each sketch by the K the query runs with
+        Object thetaSketchK = querySpecificConfig.get(CompilerProperties.COMPILER_SKETCH_THETA_K_KEY);
+        if (thetaSketchK != null) {
+            physOptConf.setExtensionProperty(CompilerProperties.COMPILER_SKETCH_THETA_K_KEY, thetaSketchK);
+        }
 
         // We should have already validated the parameter names at this point...
         Set<String> filteredParameterNames = new HashSet<>(parameterNames);
@@ -326,6 +332,41 @@ public class OptimizationConfUtil {
         } catch (IllegalArgumentException e) {
             throw AsterixException.create(ErrorCode.COMPILATION_ERROR, e, sourceLoc, e.getMessage());
         }
+    }
+
+    /** Returns {@code compiler.sketch.theta.k}; a sketch of it must fit in {@code compiler.sketch.memory}. */
+    public static int getThetaSketchK(CompilerProperties compilerProperties, Map<String, Object> querySpecificConfig,
+            SourceLocation sourceLoc) throws AsterixException {
+        String kInQuery = (String) querySpecificConfig.get(CompilerProperties.COMPILER_SKETCH_THETA_K_KEY);
+        String memoryInQuery = (String) querySpecificConfig.get(CompilerProperties.COMPILER_SKETCH_MEMORY_KEY);
+        int k;
+        long memory;
+        try {
+            k = kInQuery == null ? compilerProperties.getSketchThetaK()
+                    : (Integer) CompilerProperties.Option.COMPILER_SKETCH_THETA_K.type().parse(kInQuery);
+            memory = memoryInQuery == null ? compilerProperties.getSketchMemorySize()
+                    : OptionTypes.POSITIVE_LONG_BYTE_UNIT.parse(memoryInQuery);
+        } catch (IllegalArgumentException e) {
+            throw AsterixException.create(ErrorCode.COMPILATION_ERROR, e, sourceLoc, e.getMessage());
+        }
+        long needed = getThetaSketchMemorySize(k);
+        if (needed > memory) {
+            throw AsterixException.create(ErrorCode.SKETCH_THETA_K_EXCEEDS_MEMORY, sourceLoc,
+                    CompilerProperties.COMPILER_SKETCH_THETA_K_KEY, k, needed,
+                    CompilerProperties.COMPILER_SKETCH_MEMORY_KEY, memory);
+        }
+        return k;
+    }
+
+    /**
+     * Returns the most memory, in bytes, a theta sketch asked for {@code k} entries can use: its hash table, and the
+     * compact copy of the sketch written when the aggregate finishes.
+     */
+    public static long getThetaSketchMemorySize(long k) {
+        // the sketch library rounds K up to a power of two; its hash table holds up to 2 * K longs, and the compact
+        // copy up to K longs after a 24-byte header
+        long roundedK = Long.highestOneBit(2 * k - 1);
+        return 16L * roundedK + 8L * roundedK + 24;
     }
 
     private static int getHdfsSplitParellelism(CompilerProperties compilerProperties,

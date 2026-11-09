@@ -58,6 +58,8 @@ public class ConfigConstraintsTest {
         config.put(CompilerProperties.Option.COMPILER_WINDOWMEMORY, 32 * MB);
         config.put(CompilerProperties.Option.COMPILER_TEXTSEARCHMEMORY, 32 * MB);
         config.put(CompilerProperties.Option.COMPILER_CLUSTERBYMEMORY, 32 * MB);
+        config.put(CompilerProperties.Option.COMPILER_SKETCH_MEMORY, 32 * MB);
+        config.put(CompilerProperties.Option.COMPILER_SKETCH_THETA_K, 2048);
         config.put(ActiveProperties.Option.ACTIVE_MEMORY_GLOBAL_BUDGET, 64 * MB);
     }
 
@@ -126,6 +128,15 @@ public class ConfigConstraintsTest {
         assertEquals(1, violations.size());
         assertFalse(violations.get(0).isFatalAtStartup());
         assertTrue(violations.get(0).getMessage().contains("compiler.joinmemory"));
+    }
+
+    @Test
+    public void sketchMemoryTooSmallForKFailsOnlyQueries() {
+        config.put(CompilerProperties.Option.COMPILER_SKETCH_MEMORY, 32 * KB);
+        List<ConfigConstraints.Violation> violations = ConfigConstraints.check(config::get);
+        assertEquals(1, violations.size());
+        assertFalse(violations.get(0).isFatalAtStartup());
+        assertTrue(violations.get(0).getMessage(), violations.get(0).getMessage().contains("compiler.sketch.memory"));
     }
 
     @Test

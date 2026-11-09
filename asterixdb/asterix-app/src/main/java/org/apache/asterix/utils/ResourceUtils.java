@@ -60,7 +60,7 @@ public class ResourceUtils {
         final int frameSize = physicalOptimizationConfig.getFrameSize();
         final List<PlanStage> planStages = getStages(plan);
         return getStageBasedRequiredCapacity(planStages, computationLocations.getLocations().length, frameSize,
-                compilerProperties);
+                compilerProperties, physicalOptimizationConfig);
     }
 
     public static List<PlanStage> getStages(ILogicalPlan plan) throws AlgebricksException {
@@ -73,8 +73,14 @@ public class ResourceUtils {
 
     public static IClusterCapacity getStageBasedRequiredCapacity(List<PlanStage> stages, int computationLocations,
             int frameSize, CompilerProperties compilerProperties) {
-        final OperatorResourcesComputer computer =
-                new OperatorResourcesComputer(computationLocations, frameSize, compilerProperties);
+        return getStageBasedRequiredCapacity(stages, computationLocations, frameSize, compilerProperties, null);
+    }
+
+    public static IClusterCapacity getStageBasedRequiredCapacity(List<PlanStage> stages, int computationLocations,
+            int frameSize, CompilerProperties compilerProperties,
+            PhysicalOptimizationConfig physicalOptimizationConfig) {
+        final OperatorResourcesComputer computer = new OperatorResourcesComputer(computationLocations, frameSize,
+                compilerProperties, physicalOptimizationConfig);
         final IClusterCapacity clusterCapacity = new ClusterCapacity();
         final long maxRequiredMemory = stages.stream().mapToLong(stage -> stage.getRequiredMemory(computer)).max()
                 .orElseThrow(IllegalStateException::new);

@@ -1,0 +1,28 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+/* distributed GROUP BY with fewer than K distinct values per group: the answer must be exact
+   (50 groups of 1,000 distinct values each; counts the groups where approx = COUNT(DISTINCT)) */
+USE test;
+
+SELECT VALUE COUNT(*)
+FROM (SELECT b, approx_count_distinct_theta(l.g) AS a, COUNT(DISTINCT l.g) AS c
+      FROM large_ds l
+      GROUP BY l.g % 50 AS b) AS r
+WHERE r.a = r.c;

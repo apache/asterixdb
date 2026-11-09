@@ -57,6 +57,9 @@ public class AlgebricksConfig {
     public static final int COMMON_EXPRESSION_LIMIT_DEFAULT = 100;
     public static final int HDFS_SPLIT_PARALLEL_DEFAULT = Runtime.getRuntime().availableProcessors();
     public static final boolean QUERY_PLAN_CACHE_DEFAULT = true;
+    // a theta sketch of K can use 16 * K bytes, so the default K's sketch can use one default frame (32 KB), and the
+    // sketch a step sends on (at most 8 * K bytes plus a header) fits in that frame
+    public static final int SKETCH_THETA_K_DEFAULT = 2048;
     /**
      * Ceiling on {@code num_clusters}: the k-means that trains the index holds every centroid in memory,
      * so the cluster count is what bounds the memory a build takes. A backstop rather than a

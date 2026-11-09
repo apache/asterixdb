@@ -95,6 +95,7 @@ import org.apache.asterix.optimizer.rules.RemoveSortInFeedIngestionRule;
 import org.apache.asterix.optimizer.rules.RemoveUnknownCheckForKnownTypeExpressionRule;
 import org.apache.asterix.optimizer.rules.RemoveUnusedOneToOneEquiJoinRule;
 import org.apache.asterix.optimizer.rules.ResolveTimeTravelValueRule;
+import org.apache.asterix.optimizer.rules.ReuseSketchAggregateRule;
 import org.apache.asterix.optimizer.rules.RewriteClusterByToKMeansRule;
 import org.apache.asterix.optimizer.rules.RewriteCountDistinctToHashRule;
 import org.apache.asterix.optimizer.rules.RewriteDistinctAggregateRule;
@@ -327,6 +328,7 @@ public final class RuleCollections {
         consolidation.add(new InlineAssignIntoAggregateRule());
         consolidation.add(new RewriteCountDistinctToHashRule());
         consolidation.add(new RewriteDistinctAggregateRule());
+        consolidation.add(new ReuseSketchAggregateRule());
         if (introduceCombiners) {
             // The following rule should run after RewriteDistinctAggregateRule
             consolidation.add(new AsterixIntroduceGroupByCombinerRule());

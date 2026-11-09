@@ -1,0 +1,43 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+USE test;
+
+INSERT INTO events ([
+  { "id": 1, "user_id": "u1", "country": "FR", "action": "search", "device_id": "d1" },
+  { "id": 2, "user_id": "u2", "country": "FR", "action": "buy",    "device_id": "d2" },
+  { "id": 3, "user_id": "u1", "country": "FR", "action": "buy",    "device_id": "d1" },
+  { "id": 4, "user_id": "u3", "country": "US", "action": "search", "device_id": "d3" },
+  { "id": 5, "user_id": "u4", "country": "US", "action": "search", "device_id": "d4" },
+  { "id": 6, "user_id": "u3", "country": "US", "action": "buy",    "device_id": "d5" },
+  { "id": 7, "user_id": "u5", "country": "DE", "action": "search", "device_id": "d6" },
+  { "id": 8, "user_id": null, "country": "DE", "action": "search", "device_id": "d7" },
+  { "id": 9,                  "country": "DE", "action": "search", "device_id": "d8" }
+]);
+
+UPSERT INTO large_ds
+(FROM range(1, 200000) AS v
+ SELECT v AS id, v % 50000 AS g
+);
+
+/* 200,000 visits by 50,000 distinct users (strings), 12,500 distinct users per country */
+UPSERT INTO visits
+(FROM range(1, 200000) AS v
+ SELECT v AS id, "user_" || to_string(v % 50000) AS user_id, ["FR", "US", "DE", "JP"][v % 4] AS country
+);
