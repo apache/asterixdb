@@ -1,0 +1,14 @@
+distribute result [$$39] [cardinality: 0.0, doc-size: 0.0, op-cost: 0.0, total-cost: 0.0]
+-- DISTRIBUTE_RESULT  |LOCAL|
+  exchange [cardinality: 0.0, doc-size: 0.0, op-cost: 0.0, total-cost: 0.0]
+  -- ONE_TO_ONE_EXCHANGE  |LOCAL|
+    assign [$$39] <- [theta-estimate($$40)] project: [$$39] [cardinality: 0.0, doc-size: 0.0, op-cost: 0.0, total-cost: 0.0]
+    -- ASSIGN  |LOCAL|
+      aggregate [$$40] <- [agg-global-sql-theta-sketch($$41)] [cardinality: 0.0, doc-size: 0.0, op-cost: 0.0, total-cost: 0.0]
+      -- AGGREGATE  |LOCAL|
+        aggregate [$$41] <- [agg-sql-theta-sketch($$v)] [cardinality: 0.0, doc-size: 0.0, op-cost: 0.0, total-cost: 0.0]
+        -- AGGREGATE  |LOCAL|
+          unnest $$v <- scan-collection(array: [ 1, 2, 2, 3 ]) [cardinality: 0.0, doc-size: 0.0, op-cost: 0.0, total-cost: 0.0]
+          -- UNNEST  |UNPARTITIONED|
+            empty-tuple-source [cardinality: 0.0, doc-size: 0.0, op-cost: 0.0, total-cost: 0.0]
+            -- EMPTY_TUPLE_SOURCE  |UNPARTITIONED|

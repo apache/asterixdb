@@ -1,0 +1,24 @@
+distribute result [$$40]
+-- DISTRIBUTE_RESULT  |UNPARTITIONED|
+  exchange
+  -- ONE_TO_ONE_EXCHANGE  |UNPARTITIONED|
+    assign [$$40] <- [theta-estimate($$42)] project: [$$40]
+    -- ASSIGN  |UNPARTITIONED|
+      aggregate [$$42] <- [agg-global-sql-theta-sketch($$44)]
+      -- AGGREGATE  |UNPARTITIONED|
+        exchange
+        -- RANDOM_MERGE_EXCHANGE  |PARTITIONED|
+          aggregate [$$44] <- [agg-sql-theta-sketch($$38)]
+          -- AGGREGATE  |PARTITIONED|
+            assign [$$38] <- [$$e.getField("user_id")] project: [$$38]
+            -- ASSIGN  |PARTITIONED|
+              project ([$$e])
+              -- STREAM_PROJECT  |PARTITIONED|
+                exchange
+                -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+                  data-scan []<-[$$41, $$e] <- test.events
+                  -- DATASOURCE_SCAN  |PARTITIONED|
+                    exchange
+                    -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+                      empty-tuple-source
+                      -- EMPTY_TUPLE_SOURCE  |PARTITIONED|

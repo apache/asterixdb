@@ -1,0 +1,14 @@
+distribute result [$$39]
+-- DISTRIBUTE_RESULT  |LOCAL|
+  exchange
+  -- ONE_TO_ONE_EXCHANGE  |LOCAL|
+    assign [$$39] <- [theta-estimate($$40)] project: [$$39]
+    -- ASSIGN  |LOCAL|
+      aggregate [$$40] <- [agg-global-sql-theta-sketch($$41)]
+      -- AGGREGATE  |LOCAL|
+        aggregate [$$41] <- [agg-sql-theta-sketch($$v)]
+        -- AGGREGATE  |LOCAL|
+          unnest $$v <- scan-collection(array: [ 1, 2, 2, 3 ])
+          -- UNNEST  |UNPARTITIONED|
+            empty-tuple-source
+            -- EMPTY_TUPLE_SOURCE  |UNPARTITIONED|
