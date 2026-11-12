@@ -60,6 +60,8 @@ public class AlgebricksConfig {
     // a theta sketch of K can use 16 * K bytes, so the default K's sketch can use one default frame (32 KB), and the
     // sketch a step sends on (at most 8 * K bytes plus a header) fits in that frame
     public static final int SKETCH_THETA_K_DEFAULT = 2048;
+    // the sketch library's own default: a rank error of about 1.33%, for a sketch of up to about 9 KB
+    public static final int SKETCH_KLL_K_DEFAULT = 200;
     /**
      * Ceiling on {@code num_clusters}: the k-means that trains the index holds every centroid in memory,
      * so the cluster count is what bounds the memory a build takes. A backstop rather than a

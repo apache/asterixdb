@@ -47,8 +47,9 @@ import org.apache.hyracks.algebricks.core.rewriter.base.IAlgebraicRewriteRule;
 
 /**
  * If an aggregate operator builds the same sketch more than once, for example when
- * {@code approx_count_distinct_theta(x)} is used both in SELECT and in HAVING, then builds it once and assigns the
- * other variables from it:
+ * {@code approx_count_distinct_theta(x)} is used both in SELECT and in HAVING, or {@code approx_percentile(x, 0.5)}
+ * and {@code approx_percentile(x, 0.9)} are both asked for, then builds it once and assigns the other variables from
+ * it:
  *
  * <pre>
  * group by ... {
@@ -61,9 +62,11 @@ import org.apache.hyracks.algebricks.core.rewriter.base.IAlgebraicRewriteRule;
  * }
  * </pre>
  *
- * Building a sketch hashes every input value, so building it
- * twice doubles that work, the data sent between the local and global steps, and the memory used. Other aggregate
- * functions are left as they are.
+ * This is not only a saving. A KLL sketch of more than K values is randomized, so two sketches built from the same
+ * values can give different percentiles, and {@code approx_percentile(x, 0.5)} in SELECT could then disagree with the
+ * same call in HAVING; one shared sketch makes every read of it consistent. It also avoids doing the work twice:
+ * building, sending between the local and global steps, and holding the sketch in memory. Other aggregate functions
+ * are left as they are.
  * <p>
  * It applies to the aggregate at the root of a nested plan of an operator, e.g. a group by, window or subplan (the
  * assign is added above that operator), and to an aggregate operator that is the input of another operator (the
@@ -75,11 +78,6 @@ import org.apache.hyracks.algebricks.core.rewriter.base.IAlgebraicRewriteRule;
  * the sketch once too.
  */
 public class ReuseSketchAggregateRule implements IAlgebraicRewriteRule {
-
-    @Override
-    public boolean rewritePre(Mutable<ILogicalOperator> opRef, IOptimizationContext context) {
-        return false;
-    }
 
     @Override
     public boolean rewritePost(Mutable<ILogicalOperator> opRef, IOptimizationContext context)

@@ -22,6 +22,7 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.LongUnaryOperator;
 import java.util.stream.Collectors;
 
 import org.apache.asterix.common.exceptions.AsterixException;
@@ -161,11 +162,15 @@ public class OptimizationConfUtil {
         physOptConf.setMaxExpressionTreeSize(maxExpressionTreeSize);
         physOptConf.setCommonExpressionLimit(commonExpressionLimitSize);
         physOptConf.setOrderFields(orderFields);
-        // passed on unparsed, so that only a query that builds a theta sketch reads it; the job reserves memory for
+        // passed on unparsed, so that only a query that builds that sketch reads it; the job reserves memory for
         // each sketch by the K the query runs with
         Object thetaSketchK = querySpecificConfig.get(CompilerProperties.COMPILER_SKETCH_THETA_K_KEY);
         if (thetaSketchK != null) {
             physOptConf.setExtensionProperty(CompilerProperties.COMPILER_SKETCH_THETA_K_KEY, thetaSketchK);
+        }
+        Object kllSketchK = querySpecificConfig.get(CompilerProperties.COMPILER_SKETCH_KLL_K_KEY);
+        if (kllSketchK != null) {
+            physOptConf.setExtensionProperty(CompilerProperties.COMPILER_SKETCH_KLL_K_KEY, kllSketchK);
         }
 
         // We should have already validated the parameter names at this point...
@@ -337,22 +342,36 @@ public class OptimizationConfUtil {
     /** Returns {@code compiler.sketch.theta.k}; a sketch of it must fit in {@code compiler.sketch.memory}. */
     public static int getThetaSketchK(CompilerProperties compilerProperties, Map<String, Object> querySpecificConfig,
             SourceLocation sourceLoc) throws AsterixException {
-        String kInQuery = (String) querySpecificConfig.get(CompilerProperties.COMPILER_SKETCH_THETA_K_KEY);
+        return getSketchK(compilerProperties, querySpecificConfig, sourceLoc,
+                CompilerProperties.Option.COMPILER_SKETCH_THETA_K, compilerProperties.getSketchThetaK(),
+                OptimizationConfUtil::getThetaSketchMemorySize);
+    }
+
+    /** Returns {@code compiler.sketch.kll.k}; a sketch of it must fit in {@code compiler.sketch.memory}. */
+    public static int getKllSketchK(CompilerProperties compilerProperties, Map<String, Object> querySpecificConfig,
+            SourceLocation sourceLoc) throws AsterixException {
+        return getSketchK(compilerProperties, querySpecificConfig, sourceLoc,
+                CompilerProperties.Option.COMPILER_SKETCH_KLL_K, compilerProperties.getSketchKllK(),
+                OptimizationConfUtil::getKllSketchMemorySize);
+    }
+
+    private static int getSketchK(CompilerProperties compilerProperties, Map<String, Object> querySpecificConfig,
+            SourceLocation sourceLoc, CompilerProperties.Option kOption, int serviceK, LongUnaryOperator memorySize)
+            throws AsterixException {
+        String kInQuery = (String) querySpecificConfig.get(kOption.ini());
         String memoryInQuery = (String) querySpecificConfig.get(CompilerProperties.COMPILER_SKETCH_MEMORY_KEY);
         int k;
         long memory;
         try {
-            k = kInQuery == null ? compilerProperties.getSketchThetaK()
-                    : (Integer) CompilerProperties.Option.COMPILER_SKETCH_THETA_K.type().parse(kInQuery);
+            k = kInQuery == null ? serviceK : (Integer) kOption.type().parse(kInQuery);
             memory = memoryInQuery == null ? compilerProperties.getSketchMemorySize()
                     : OptionTypes.POSITIVE_LONG_BYTE_UNIT.parse(memoryInQuery);
         } catch (IllegalArgumentException e) {
             throw AsterixException.create(ErrorCode.COMPILATION_ERROR, e, sourceLoc, e.getMessage());
         }
-        long needed = getThetaSketchMemorySize(k);
+        long needed = memorySize.applyAsLong(k);
         if (needed > memory) {
-            throw AsterixException.create(ErrorCode.SKETCH_THETA_K_EXCEEDS_MEMORY, sourceLoc,
-                    CompilerProperties.COMPILER_SKETCH_THETA_K_KEY, k, needed,
+            throw AsterixException.create(ErrorCode.SKETCH_K_EXCEEDS_MEMORY, sourceLoc, kOption.ini(), k, needed,
                     CompilerProperties.COMPILER_SKETCH_MEMORY_KEY, memory);
         }
         return k;
@@ -367,6 +386,15 @@ public class OptimizationConfUtil {
         // copy up to K longs after a 24-byte header
         long roundedK = Long.highestOneBit(2 * k - 1);
         return 16L * roundedK + 8L * roundedK + 24;
+    }
+
+    /**
+     * Returns the most memory, in bytes, a KLL sketch of size {@code k} can use: at most {@code 3 * k + 8 * 61}
+     * doubles (level capacities shrink by 2/3 per level, with a floor of 8 items, over at most 61 levels), plus the
+     * level array and a header.
+     */
+    public static long getKllSketchMemorySize(long k) {
+        return Double.BYTES * (3L * k + 8L * 61) + Integer.BYTES * 62L + 64L;
     }
 
     private static int getHdfsSplitParellelism(CompilerProperties compilerProperties,

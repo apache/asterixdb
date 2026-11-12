@@ -22,7 +22,6 @@ import org.apache.asterix.dataflow.data.common.TaggedValueReference;
 import org.apache.asterix.om.types.ATypeTag;
 import org.apache.asterix.om.types.EnumDeserializer;
 import org.apache.asterix.om.types.IAType;
-import org.apache.datasketches.theta.CompactSketch;
 import org.apache.datasketches.theta.UpdateSketch;
 import org.apache.hyracks.algebricks.runtime.base.IScalarEvaluator;
 import org.apache.hyracks.algebricks.runtime.base.IScalarEvaluatorFactory;
@@ -38,7 +37,7 @@ import org.apache.hyracks.dataflow.common.data.accessors.IFrameTupleReference;
  * every other value, of any type, is counted, encoded by {@link SketchValueEncoder} so that values the engine
  * considers equal are counted once.
  */
-public class SqlThetaSketchAggregateFunction extends AbstractThetaSketchAggregateFunction {
+public class SqlThetaSketchAggregateFunction extends AbstractSketchAggregateFunction {
     private final IScalarEvaluator eval;
     private final IAType argType;
     private final IPointable inputVal = new VoidPointable();
@@ -77,7 +76,7 @@ public class SqlThetaSketchAggregateFunction extends AbstractThetaSketchAggregat
     }
 
     @Override
-    protected CompactSketch writeSketch() {
+    protected int writeSketch() {
         // While values are added, the sketch keeps up to about 2 * K hashes before it trims itself, and compact()
         // writes every hash it holds. rebuild() trims the stored hashes (it does not read the input again) to K
         // rounded up to a power of two, so the sketch written here holds at most that many hashes (8 bytes each, plus
@@ -87,6 +86,6 @@ public class SqlThetaSketchAggregateFunction extends AbstractThetaSketchAggregat
         sketch.rebuild();
         // writes the sketch sorted, so the merge step can stop early, straight into the reused buffer;
         // getCompactBytes() is the exact size it needs
-        return sketch.compact(true, buffer(sketch.getCompactBytes()));
+        return sketch.compact(true, buffer(sketch.getCompactBytes())).getCurrentBytes();
     }
 }

@@ -212,7 +212,11 @@ public class CompilerProperties extends AbstractProperties {
         COMPILER_SKETCH_THETA_K(
                 getRangedIntegerType(16, 1 << 26),
                 AlgebricksConfig.SKETCH_THETA_K_DEFAULT,
-                "The number of hashes a theta sketch keeps (K)");
+                "The number of hashes a theta sketch keeps (K)"),
+        COMPILER_SKETCH_KLL_K(
+                getRangedIntegerType(8, 65535),
+                AlgebricksConfig.SKETCH_KLL_K_DEFAULT,
+                "The size of a KLL sketch (K)");
 
         private final IOptionType type;
         private final Object defaultValue;
@@ -327,6 +331,7 @@ public class CompilerProperties extends AbstractProperties {
     public static final String COMPILER_PARQUET_FILESPLITS_KEY = Option.COMPILER_PARQUET_FILESPLITS.ini();
     public static final String COMPILER_HDFS_SPLIT_PARALLELISM_KEY = Option.COMPILER_HDFS_SPLIT_PARALLELISM.ini();
     public static final String COMPILER_SKETCH_THETA_K_KEY = Option.COMPILER_SKETCH_THETA_K.ini();
+    public static final String COMPILER_SKETCH_KLL_K_KEY = Option.COMPILER_SKETCH_KLL_K.ini();
     public static final String COMPILER_SKETCH_MEMORY_KEY = Option.COMPILER_SKETCH_MEMORY.ini();
 
     public CompilerProperties(PropertiesAccessor accessor) {
@@ -529,5 +534,9 @@ public class CompilerProperties extends AbstractProperties {
 
     public int getSketchThetaK() {
         return accessor.getInt(Option.COMPILER_SKETCH_THETA_K);
+    }
+
+    public int getSketchKllK() {
+        return accessor.getInt(Option.COMPILER_SKETCH_KLL_K);
     }
 }

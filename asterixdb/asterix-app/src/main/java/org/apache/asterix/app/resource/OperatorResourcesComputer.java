@@ -140,7 +140,7 @@ public class OperatorResourcesComputer {
                         requiredMemory +=
                                 (compilerProperties.getSortMemorySize() * numCompute(operator.getExecutionMode()));
                     } else if (isSketch(funExpr.getFunctionIdentifier())) {
-                        requiredMemory += OptimizationConfUtil.getThetaSketchMemorySize(getThetaSketchK())
+                        requiredMemory += getSketchMemorySize(funExpr.getFunctionIdentifier())
                                 * numCompute(operator.getExecutionMode());
                     }
                 }
@@ -156,12 +156,24 @@ public class OperatorResourcesComputer {
                     && transform(expression);
         }
 
+        private long getSketchMemorySize(FunctionIdentifier funId) {
+            return isKllSketch(funId) ? OptimizationConfUtil.getKllSketchMemorySize(getKllSketchK())
+                    : OptimizationConfUtil.getThetaSketchMemorySize(getThetaSketchK());
+        }
+
         private int getThetaSketchK() {
             Object k = physicalOptimizationConfig == null ? null
                     : physicalOptimizationConfig.getExtensionProperty(CompilerProperties.COMPILER_SKETCH_THETA_K_KEY);
             // parsed only here, so that a K the query sets is read only when the query builds a sketch
             return k == null ? compilerProperties.getSketchThetaK()
                     : (Integer) CompilerProperties.Option.COMPILER_SKETCH_THETA_K.type().parse(k.toString());
+        }
+
+        private int getKllSketchK() {
+            Object k = physicalOptimizationConfig == null ? null
+                    : physicalOptimizationConfig.getExtensionProperty(CompilerProperties.COMPILER_SKETCH_KLL_K_KEY);
+            return k == null ? compilerProperties.getSketchKllK()
+                    : (Integer) CompilerProperties.Option.COMPILER_SKETCH_KLL_K.type().parse(k.toString());
         }
 
         private int numCompute(AbstractLogicalOperator.ExecutionMode executionMode) {
@@ -175,6 +187,11 @@ public class OperatorResourcesComputer {
 
         private boolean isSketch(FunctionIdentifier funId) {
             return BuiltinFunctions.isSketchAggregateFunction(funId);
+        }
+
+        private boolean isKllSketch(FunctionIdentifier funId) {
+            return BuiltinFunctions.SQL_KLL_SKETCH.equals(funId)
+                    || BuiltinFunctions.GLOBAL_SQL_KLL_SKETCH.equals(funId);
         }
 
         public void reset(ILogicalOperator op) {

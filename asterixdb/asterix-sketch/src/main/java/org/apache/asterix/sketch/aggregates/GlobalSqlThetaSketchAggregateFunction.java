@@ -22,7 +22,6 @@ import org.apache.asterix.om.functions.BuiltinFunctions;
 import org.apache.asterix.om.types.ATypeTag;
 import org.apache.asterix.runtime.exceptions.TypeMismatchException;
 import org.apache.asterix.sketch.evaluators.functions.ThetaSketchUtil;
-import org.apache.datasketches.theta.CompactSketch;
 import org.apache.datasketches.theta.SetOperation;
 import org.apache.datasketches.theta.Union;
 import org.apache.hyracks.algebricks.runtime.base.IScalarEvaluator;
@@ -40,7 +39,7 @@ import org.apache.hyracks.dataflow.common.data.accessors.IFrameTupleReference;
  * MISSING and SYSTEM_NULL inputs are skipped, since they mean "no sketch from this input". The merged sketch keeps at
  * most K entries.
  */
-public class GlobalSqlThetaSketchAggregateFunction extends AbstractThetaSketchAggregateFunction {
+public class GlobalSqlThetaSketchAggregateFunction extends AbstractSketchAggregateFunction {
     private final IScalarEvaluator eval;
     private final IPointable inputVal = new VoidPointable();
     private final ByteArrayPointable sketch = new ByteArrayPointable();
@@ -83,9 +82,9 @@ public class GlobalSqlThetaSketchAggregateFunction extends AbstractThetaSketchAg
     }
 
     @Override
-    protected CompactSketch writeSketch() {
+    protected int writeSketch() {
         // writes the merged sketch, trimmed to K and sorted, into the reused buffer; the union's own size (its hash
         // table) is at least the size of its result
-        return union.getResult(true, buffer(union.getCurrentBytes()));
+        return union.getResult(true, buffer(union.getCurrentBytes())).getCurrentBytes();
     }
 }

@@ -24,6 +24,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.LongUnaryOperator;
 
 import org.apache.hyracks.api.config.IOption;
 import org.apache.hyracks.storage.common.buffercache.IBufferCache;
@@ -246,16 +247,28 @@ public final class ConfigConstraints {
 
     private static void checkSketchMemory(Function<IOption, Object> config, List<Violation> violations) {
         Long memory = longValue(config, CompilerProperties.Option.COMPILER_SKETCH_MEMORY);
-        Long k = longValue(config, CompilerProperties.Option.COMPILER_SKETCH_THETA_K);
-        if (memory == null || k == null) {
+        if (memory == null) {
             return;
         }
-        // OptimizationConfUtil.getThetaSketchK fails every query that asks for a sketch that does not fit
-        long needed = OptimizationConfUtil.getThetaSketchMemorySize(k);
+        // OptimizationConfUtil.getThetaSketchK and getKllSketchK fail every query that asks for a sketch that does
+        // not fit
+        checkSketchMemory(config, violations, memory, "theta", CompilerProperties.Option.COMPILER_SKETCH_THETA_K,
+                OptimizationConfUtil::getThetaSketchMemorySize);
+        checkSketchMemory(config, violations, memory, "KLL", CompilerProperties.Option.COMPILER_SKETCH_KLL_K,
+                OptimizationConfUtil::getKllSketchMemorySize);
+    }
+
+    private static void checkSketchMemory(Function<IOption, Object> config, List<Violation> violations, long memory,
+            String sketchKind, IOption kOption, LongUnaryOperator memorySize) {
+        Long k = longValue(config, kOption);
+        if (k == null) {
+            return;
+        }
+        long needed = memorySize.applyAsLong(k);
         if (needed > memory) {
-            violations.add(new Violation(String.format("%s (%d) must hold a theta sketch of %s (%d), which needs %d",
-                    CompilerProperties.Option.COMPILER_SKETCH_MEMORY.ini(), memory,
-                    CompilerProperties.Option.COMPILER_SKETCH_THETA_K.ini(), k, needed), false));
+            violations.add(new Violation(String.format("%s (%d) must hold a %s sketch of %s (%d), which needs %d",
+                    CompilerProperties.Option.COMPILER_SKETCH_MEMORY.ini(), memory, sketchKind, kOption.ini(), k,
+                    needed), false));
         }
     }
 

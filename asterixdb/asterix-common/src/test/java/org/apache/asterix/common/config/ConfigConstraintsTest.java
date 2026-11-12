@@ -60,6 +60,7 @@ public class ConfigConstraintsTest {
         config.put(CompilerProperties.Option.COMPILER_CLUSTERBYMEMORY, 32 * MB);
         config.put(CompilerProperties.Option.COMPILER_SKETCH_MEMORY, 32 * MB);
         config.put(CompilerProperties.Option.COMPILER_SKETCH_THETA_K, 2048);
+        config.put(CompilerProperties.Option.COMPILER_SKETCH_KLL_K, 200);
         config.put(ActiveProperties.Option.ACTIVE_MEMORY_GLOBAL_BUDGET, 64 * MB);
     }
 

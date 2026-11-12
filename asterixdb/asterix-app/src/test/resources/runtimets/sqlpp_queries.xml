@@ -1696,6 +1696,24 @@
         <expected-error>ASX1079: Compilation error: approx_count_distinct_theta is a SQL-92 aggregate function. The SQL++ core aggregate function array_approx_count_distinct_theta could potentially express the intent.</expected-error>
       </compilation-unit>
     </test-case>
+    <test-case FilePath="aggregate-sql" check-warnings="true">
+      <compilation-unit name="approx_percentile">
+        <output-dir compare="Text">approx_percentile</output-dir>
+        <expected-error>ASX1274: compiler.sketch.kll.k (65535) needs up to 1577056 bytes, more than compiler.sketch.memory (1048576)</expected-error>
+        <expected-error>ASX1081: Cannot find function with signature</expected-error>
+        <expected-error>ASX1081: Cannot find function with signature</expected-error>
+        <expected-error>ASX0043: Value out of range, function asterix:approx-percentile#2 expects its 2nd input parameter value to be between 0 and 1, received -0.1</expected-error>
+        <expected-error>ASX1073: Cannot resolve alias reference for undefined identifier r</expected-error>
+        <expected-error>ASX0043: Value out of range, function asterix:approx-percentile#2 expects its 2nd input parameter value to be between 0 and 1, received 2.0</expected-error>
+        <expected-error>integer value must be between 8-65535 (inclusive)</expected-error>
+        <expected-error>ASX1101: Unexpected ORDER BY clause in window expression</expected-error>
+        <expected-error>ASX1081: Cannot find function with signature</expected-error>
+        <expected-error>ASX1274: compiler.sketch.kll.k (65535) needs up to 1577056 bytes, more than compiler.sketch.memory (1048576)</expected-error>
+        <expected-warn>Type mismatch: function approx-percentile expects its 2nd input parameter to be of type</expected-warn>
+        <expected-warn>ASX0043: Value out of range, function asterix:approx-percentile#2 expects its 2nd input parameter value to be between 0 and 1, received</expected-warn>
+        <expected-warn>Type mismatch: function array-approx-percentile expects its 2nd input parameter to be of type</expected-warn>
+      </compilation-unit>
+    </test-case>
     <test-case FilePath="aggregate-sql">
       <compilation-unit name="median">
         <output-dir compare="Text">median</output-dir>

@@ -391,6 +391,11 @@ public class ConstantFoldingVisitor implements ILogicalExpressionVisitor<Pair<Bo
         if (fid.equals(BuiltinFunctions.SCALAR_SQL_MEDIAN) || fid.equals(BuiltinFunctions.SCALAR_MEDIAN)) {
             return false;
         }
+        // a sketch's K and memory can be set per query, but folding sees only the service's settings
+        if (fid.equals(BuiltinFunctions.SCALAR_SQL_THETA_SKETCH)
+                || fid.equals(BuiltinFunctions.SCALAR_SQL_KLL_SKETCH)) {
+            return false;
+        }
         IAType returnType = (IAType) _emptyTypeEnv.getType(function);
         // skip all functions that would produce records/arrays/multisets (derived types) in their open format
         // this is because constant folding them will make them closed (currently)

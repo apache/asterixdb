@@ -252,6 +252,61 @@ Refer to [OVER Clauses](manual.html#Over_clauses) for details.
 
         3
 
+### array_approx_percentile ###
+* Syntax:
+
+       array_approx_percentile(num_collection, percentile)
+
+* Gets an approximate percentile of the numeric items in the given collection, ignoring null, missing, and
+  non-numeric items. The items go into a KLL sketch, a summary of fixed size, so the function uses little memory
+  however many items there are, at the cost of an approximate answer.
+
+   - The answer is always one of the numeric items, never an average of two: it is the smallest item whose rank
+     (the fraction of items less than or equal to it) is at least `percentile`. So `percentile` 0 gives the smallest
+     item and 1 the largest. With an even number of items, 0.5 gives the lower of the two middle items, where
+     `array_median` gives their mean.
+   - When there are no more items than the sketch size K, the answer is exact. Otherwise its rank is within about
+     1.33% of `percentile` at the default K of 200 (with 99% confidence). K is the `compiler.sketch.kll.k`
+     parameter (8 to 65535), which a query can set with a `SET` statement; a larger K is more accurate and uses
+     more memory. A query whose K needs more memory than `compiler.sketch.memory` fails.
+   - Beyond K items the sketch stays within its size by discarding items at random, so the same query over the
+     same data can return a different answer each time it runs.
+   - Items are read as `double` values, so an integer too large for a `double` to hold exactly (beyond 2^53) is
+     rounded. `NaN` items are ignored; infinite items are counted.
+
+* Note: You cannot use the `DISTINCT` keyword with this function, or with the `approx_percentile` aggregation
+  pseudo-function. The `approx_percentile` aggregation pseudo-function does support the `FILTER` clause.
+  There is no `strict_approx_percentile` function corresponding to this function.
+  In the pseudo-function, `percentile` is evaluated once per group, so it can use group keys and variables defined
+  outside the aggregation, but not the values being aggregated.
+* Arguments:
+   * `num_collection` could be:
+      * an `array` or `multiset` of numbers,
+      * or, a `null` value,
+      * or, a `missing` value.
+   * `percentile`: a number from 0 to 1.
+* Clauses: When used as a window function, this function supports the [Window Partition Clause](manual.html#Window_partition_clause), but not the [Window Order Clause](manual.html#Window_order_clause) or the [Window Frame Clause](manual.html#Window_frame_clause).
+* Return Value:
+   * a `double` value representing the approximate percentile of the numeric items in the given collection,
+   * `null` is returned if the input is `null` or `missing`,
+   * `null` is returned if the given collection does not contain any numeric items,
+   * `null` is returned if the input is not an array or a multiset,
+   * `null` is returned if `percentile` is `null`, and `missing` if it is `missing`,
+   * `null` is returned, with a warning, if `percentile` is not a number or is outside 0 to 1; if it is a constant
+     outside 0 to 1, the query fails instead,
+   * any other non-numeric value in the input collection will be ignored.
+* Example:
+
+      { "v1": array_approx_percentile( [3, 1, "a", 2, null], 0.5 ),
+        "v2": array_approx_percentile( [1, 2, 3, 4], 0.5 ),
+        "v3": array_approx_percentile( [1, 2, 3, 4], 1 ) };
+
+* The expected result is:
+
+      { "v1": 2.0,
+        "v2": 2.0,
+        "v3": 4.0 }
+
 
 ### array_stddev_samp ###
 

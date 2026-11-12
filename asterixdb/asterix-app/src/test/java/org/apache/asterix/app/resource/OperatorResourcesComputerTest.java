@@ -33,6 +33,7 @@ import org.apache.hyracks.algebricks.core.algebra.base.ILogicalExpression;
 import org.apache.hyracks.algebricks.core.algebra.base.LogicalVariable;
 import org.apache.hyracks.algebricks.core.algebra.expressions.AggregateFunctionCallExpression;
 import org.apache.hyracks.algebricks.core.algebra.expressions.ConstantExpression;
+import org.apache.hyracks.algebricks.core.algebra.functions.FunctionIdentifier;
 import org.apache.hyracks.algebricks.core.algebra.operators.logical.AggregateOperator;
 import org.apache.hyracks.algebricks.core.algebra.operators.logical.GroupByOperator;
 import org.apache.hyracks.algebricks.core.algebra.operators.logical.NestedTupleSourceOperator;
@@ -53,14 +54,28 @@ public class OperatorResourcesComputerTest {
         queryConfig.setExtensionProperty(CompilerProperties.COMPILER_SKETCH_THETA_K_KEY, "8192");
         OperatorResourcesComputer computer = new OperatorResourcesComputer(PARALLELISM, FRAME_SIZE, null, queryConfig);
 
-        long withoutSketch = computer.getOperatorRequiredMemory(groupBy(false, queryConfig));
-        long withSketch = computer.getOperatorRequiredMemory(groupBy(true, queryConfig));
+        long withoutSketch = computer.getOperatorRequiredMemory(groupBy(null, queryConfig));
+        long withSketch = computer.getOperatorRequiredMemory(groupBy(BuiltinFunctions.SQL_THETA_SKETCH, queryConfig));
 
         Assert.assertEquals(OptimizationConfUtil.getThetaSketchMemorySize(8192) * PARALLELISM,
                 withSketch - withoutSketch);
     }
 
-    private static GroupByOperator groupBy(boolean withSketch, PhysicalOptimizationConfig config) throws Exception {
+    @Test
+    public void kllSketchInGroupByReservesMemoryForTheQueryK() throws Exception {
+        PhysicalOptimizationConfig queryConfig = new PhysicalOptimizationConfig();
+        queryConfig.setExtensionProperty(CompilerProperties.COMPILER_SKETCH_KLL_K_KEY, "1000");
+        OperatorResourcesComputer computer = new OperatorResourcesComputer(PARALLELISM, FRAME_SIZE, null, queryConfig);
+
+        long withoutSketch = computer.getOperatorRequiredMemory(groupBy(null, queryConfig));
+        long withSketch = computer.getOperatorRequiredMemory(groupBy(BuiltinFunctions.SQL_KLL_SKETCH, queryConfig));
+
+        Assert.assertEquals(OptimizationConfUtil.getKllSketchMemorySize(1000) * PARALLELISM,
+                withSketch - withoutSketch);
+    }
+
+    private static GroupByOperator groupBy(FunctionIdentifier sketch, PhysicalOptimizationConfig config)
+            throws Exception {
         GroupByOperator groupBy = new GroupByOperator();
         groupBy.setExecutionMode(PARTITIONED);
         PreclusteredGroupByPOperator physOp = new PreclusteredGroupByPOperator(Collections.emptyList(), true);
@@ -69,11 +84,11 @@ public class OperatorResourcesComputerTest {
 
         List<LogicalVariable> vars = new ArrayList<>();
         List<Mutable<ILogicalExpression>> aggs = new ArrayList<>();
-        if (withSketch) {
+        if (sketch != null) {
             List<Mutable<ILogicalExpression>> args = new ArrayList<>();
             args.add(new MutableObject<>(ConstantExpression.TRUE));
-            aggs.add(new MutableObject<>(new AggregateFunctionCallExpression(
-                    BuiltinFunctions.getBuiltinFunctionInfo(BuiltinFunctions.SQL_THETA_SKETCH), false, args)));
+            aggs.add(new MutableObject<>(
+                    new AggregateFunctionCallExpression(BuiltinFunctions.getBuiltinFunctionInfo(sketch), false, args)));
             vars.add(new LogicalVariable(1));
         }
         AggregateOperator agg = new AggregateOperator(vars, aggs);

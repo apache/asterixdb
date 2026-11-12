@@ -26,7 +26,6 @@ import org.apache.asterix.om.base.AMutableBinary;
 import org.apache.asterix.om.types.BuiltinType;
 import org.apache.asterix.runtime.aggregates.std.AbstractAggregateFunction;
 import org.apache.datasketches.memory.WritableMemory;
-import org.apache.datasketches.theta.CompactSketch;
 import org.apache.hyracks.api.dataflow.value.ISerializerDeserializer;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.exceptions.SourceLocation;
@@ -34,10 +33,11 @@ import org.apache.hyracks.data.std.api.IPointable;
 import org.apache.hyracks.data.std.util.ArrayBackedValueStorage;
 
 /**
- * Base of the theta sketch aggregate steps: every step returns its sketch as a {@code binary} value, so a partial
- * result and a final result look the same. The sketch is written into a buffer that is reused from group to group.
+ * Base of the sketch aggregate steps (theta, KLL): every step returns its sketch as a {@code binary} value, so a
+ * partial result and a final result look the same. The sketch is written into a buffer that is reused from group to
+ * group.
  */
-public abstract class AbstractThetaSketchAggregateFunction extends AbstractAggregateFunction {
+public abstract class AbstractSketchAggregateFunction extends AbstractAggregateFunction {
     @SuppressWarnings("unchecked")
     private final ISerializerDeserializer<ABinary> binarySerde =
             SerializerDeserializerProvider.INSTANCE.getSerializerDeserializer(BuiltinType.ABINARY);
@@ -46,12 +46,16 @@ public abstract class AbstractThetaSketchAggregateFunction extends AbstractAggre
     private byte[] buffer = new byte[0];
     private WritableMemory bufferMemory;
 
-    protected AbstractThetaSketchAggregateFunction(SourceLocation sourceLoc) {
+    protected AbstractSketchAggregateFunction(SourceLocation sourceLoc) {
         super(sourceLoc);
     }
 
-    /** Writes the sketch of the current group, in compact form, into memory returned by {@link #buffer(int)}. */
-    protected abstract CompactSketch writeSketch();
+    /**
+     * Writes the serialized sketch of the current group into memory returned by {@link #buffer(int)}.
+     *
+     * @return the number of bytes written
+     */
+    protected abstract int writeSketch();
 
     /** Returns memory of at least {@code bytes} bytes to write the sketch into; it is reused by the next group. */
     protected final WritableMemory buffer(int bytes) {
@@ -66,9 +70,8 @@ public abstract class AbstractThetaSketchAggregateFunction extends AbstractAggre
 
     @Override
     public void finish(IPointable result) throws HyracksDataException {
-        // writeSketch() may grow the buffer, so it runs before the buffer is read; getCurrentBytes() is how many
-        // bytes of the buffer the written sketch uses
-        int length = writeSketch().getCurrentBytes();
+        // writeSketch() may grow the buffer, so it runs before the buffer is read
+        int length = writeSketch();
         binary.setValue(buffer, 0, length);
         resultStorage.reset();
         binarySerde.serialize(binary, resultStorage.getDataOutput());

@@ -20,9 +20,13 @@ package org.apache.asterix.sketch.evaluators;
 
 import org.apache.asterix.om.functions.IFunctionCollection;
 import org.apache.asterix.om.functions.IFunctionRegistrant;
+import org.apache.asterix.sketch.aggregates.GlobalSqlKllSketchAggregateDescriptor;
 import org.apache.asterix.sketch.aggregates.GlobalSqlThetaSketchAggregateDescriptor;
+import org.apache.asterix.sketch.aggregates.ScalarSqlKllSketchAggregateDescriptor;
 import org.apache.asterix.sketch.aggregates.ScalarSqlThetaSketchAggregateDescriptor;
+import org.apache.asterix.sketch.aggregates.SqlKllSketchAggregateDescriptor;
 import org.apache.asterix.sketch.aggregates.SqlThetaSketchAggregateDescriptor;
+import org.apache.asterix.sketch.evaluators.functions.KllPercentileDescriptor;
 import org.apache.asterix.sketch.evaluators.functions.ThetaEstimateDescriptor;
 
 public class SketchFunctionRegistrant implements IFunctionRegistrant {
@@ -35,5 +39,10 @@ public class SketchFunctionRegistrant implements IFunctionRegistrant {
         fc.add(GlobalSqlThetaSketchAggregateDescriptor.FACTORY);
         fc.add(ScalarSqlThetaSketchAggregateDescriptor.FACTORY);
         fc.add(ThetaEstimateDescriptor.FACTORY);
+        fc.add(SqlKllSketchAggregateDescriptor.FACTORY);
+        fc.add(GlobalSqlKllSketchAggregateDescriptor.FACTORY);
+        fc.add(ScalarSqlKllSketchAggregateDescriptor.FACTORY);
+        fc.add(KllPercentileDescriptor.FACTORY);
+        fc.add(KllPercentileDescriptor.ARRAY_FACTORY);
     }
 }

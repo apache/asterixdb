@@ -86,6 +86,7 @@
     "compiler\.query\.plan\.cache" : true,
     "compiler.queryplanshape" : "zigzag",
     "compiler.runtime.memory.overhead" : 5,
+    "compiler\.sketch\.kll\.k" : 200,
     "compiler\.sketch\.memory" : 33554432,
     "compiler\.sketch\.theta\.k" : 2048,
     "compiler\.sort\.parallel" : false,

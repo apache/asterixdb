@@ -668,6 +668,21 @@ public class BuiltinFunctions {
     public static final FunctionIdentifier SCALAR_SQL_THETA_SKETCH =
             FunctionConstants.newAsterix("sql-theta-sketch", 1);
     public static final FunctionIdentifier THETA_ESTIMATE = FunctionConstants.newAsterix("theta-estimate", 1);
+    public static final FunctionIdentifier APPROX_PERCENTILE = FunctionConstants.newAsterix("approx-percentile", 2);
+    public static final FunctionIdentifier ARRAY_APPROX_PERCENTILE =
+            FunctionConstants.newAsterix("array-approx-percentile", 2);
+    // KLL_SKETCH and SCALAR_KLL_SKETCH have no runtime, for the same reason as THETA_SKETCH and SCALAR_THETA_SKETCH:
+    // approx_percentile is rewritten into SCALAR_KLL_SKETCH, which the SQL-92 mapping then resolves.
+    public static final FunctionIdentifier KLL_SKETCH = FunctionConstants.newAsterix("agg-kll-sketch", 1);
+    public static final FunctionIdentifier SCALAR_KLL_SKETCH = FunctionConstants.newAsterix("kll-sketch", 1);
+    public static final FunctionIdentifier SQL_KLL_SKETCH = FunctionConstants.newAsterix("agg-sql-kll-sketch", 1);
+    public static final FunctionIdentifier GLOBAL_SQL_KLL_SKETCH =
+            FunctionConstants.newAsterix("agg-global-sql-kll-sketch", 1);
+    public static final FunctionIdentifier SCALAR_SQL_KLL_SKETCH = FunctionConstants.newAsterix("sql-kll-sketch", 1);
+    // the array form has a reader of its own only so that its errors and warnings name array_approx_percentile
+    public static final FunctionIdentifier KLL_PERCENTILE = FunctionConstants.newAsterix("kll-percentile", 2);
+    public static final FunctionIdentifier ARRAY_KLL_PERCENTILE =
+            FunctionConstants.newAsterix("array-kll-percentile", 2);
 
     public static final FunctionIdentifier SQL_STDDEV_SAMP = FunctionConstants.newAsterix("agg-sql-stddev_samp", 1);
     public static final FunctionIdentifier INTERMEDIATE_SQL_STDDEV_SAMP =
@@ -1901,6 +1916,14 @@ public class BuiltinFunctions {
         addPrivateFunction(GLOBAL_SQL_THETA_SKETCH, ABinaryTypeComputer.INSTANCE, true);
         addPrivateFunction(SCALAR_SQL_THETA_SKETCH, ABinaryTypeComputer.INSTANCE, true);
         addPrivateFunction(THETA_ESTIMATE, UnaryBinaryInt64TypeComputer.INSTANCE, true);
+        addFunction(APPROX_PERCENTILE, NullableDoubleTypeComputer.INSTANCE, true);
+        addFunction(ARRAY_APPROX_PERCENTILE, NullableDoubleTypeComputer.INSTANCE, true);
+        addPrivateFunction(SCALAR_KLL_SKETCH, ABinaryTypeComputer.INSTANCE, true);
+        addPrivateFunction(SQL_KLL_SKETCH, ABinaryTypeComputer.INSTANCE, true);
+        addPrivateFunction(GLOBAL_SQL_KLL_SKETCH, ABinaryTypeComputer.INSTANCE, true);
+        addPrivateFunction(SCALAR_SQL_KLL_SKETCH, ABinaryTypeComputer.INSTANCE, true);
+        addPrivateFunction(KLL_PERCENTILE, ADoubleTypeComputer.INSTANCE_NULLABLE, true);
+        addPrivateFunction(ARRAY_KLL_PERCENTILE, ADoubleTypeComputer.INSTANCE_NULLABLE, true);
 
         addPrivateFunction(SERIAL_AVG, NullableDoubleTypeComputer.INSTANCE, true);
         addPrivateFunction(SERIAL_COUNT, AInt64TypeComputer.INSTANCE, true);
@@ -3099,6 +3122,26 @@ public class BuiltinFunctions {
         addScalarAgg(SQL_THETA_SKETCH, SCALAR_SQL_THETA_SKETCH);
 
         registerAggFunctionProperties(SCALAR_SQL_THETA_SKETCH, AggregateFunctionProperty.NO_FRAME_CLAUSE,
+                AggregateFunctionProperty.NO_ORDER_CLAUSE);
+
+        // KLL SKETCH (approx_percentile), wired like the theta sketch
+        addAgg(SQL_KLL_SKETCH);
+        addAgg(GLOBAL_SQL_KLL_SKETCH);
+
+        addLocalAgg(SQL_KLL_SKETCH, SQL_KLL_SKETCH);
+
+        addIntermediateAgg(SQL_KLL_SKETCH, GLOBAL_SQL_KLL_SKETCH);
+        addIntermediateAgg(GLOBAL_SQL_KLL_SKETCH, GLOBAL_SQL_KLL_SKETCH);
+
+        addGlobalAgg(SQL_KLL_SKETCH, GLOBAL_SQL_KLL_SKETCH);
+
+        addSketchAgg(SQL_KLL_SKETCH);
+        addSketchAgg(GLOBAL_SQL_KLL_SKETCH);
+
+        addScalarAgg(KLL_SKETCH, SCALAR_KLL_SKETCH);
+        addScalarAgg(SQL_KLL_SKETCH, SCALAR_SQL_KLL_SKETCH);
+
+        registerAggFunctionProperties(SCALAR_SQL_KLL_SKETCH, AggregateFunctionProperty.NO_FRAME_CLAUSE,
                 AggregateFunctionProperty.NO_ORDER_CLAUSE);
 
         // SPATIAL AGGREGATES
