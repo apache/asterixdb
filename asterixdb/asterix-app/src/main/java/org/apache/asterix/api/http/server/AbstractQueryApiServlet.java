@@ -22,6 +22,7 @@ import static org.apache.asterix.api.http.server.ServletConstants.HYRACKS_CONNEC
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentMap;
 
@@ -231,6 +232,9 @@ public class AbstractQueryApiServlet extends AbstractServlet {
         private ResultStatus resultStatus = ResultStatus.FATAL;
         private HttpResponseStatus httpResponseStatus = HttpResponseStatus.INTERNAL_SERVER_ERROR;
         private List<IStatementExecutor.StatementInfo> statements = Collections.emptyList();
+        private Map<String, String> responseFields = Collections.emptyMap();
+        private Map<String, String> responseMetrics = Collections.emptyMap();
+        private boolean responseFieldsPrintedWithResult;
 
         public void setStatus(ResultStatus resultStatus, HttpResponseStatus httpResponseStatus) {
             this.resultStatus = resultStatus;
@@ -253,6 +257,32 @@ public class AbstractQueryApiServlet extends AbstractServlet {
 
         public void setStatements(List<IStatementExecutor.StatementInfo> statements) {
             this.statements = statements;
+        }
+
+        /** The fields the statement added; see {@link IStatementExecutor.ResultMetadata#getResponseFields()}. */
+        public Map<String, String> getResponseFields() {
+            return responseFields;
+        }
+
+        public void setResponseFields(Map<String, String> responseFields) {
+            this.responseFields = responseFields;
+        }
+
+        /** Whether the fields went out before the result, so that the footers must not print them again. */
+        public boolean isResponseFieldsPrintedWithResult() {
+            return responseFieldsPrintedWithResult;
+        }
+
+        public void setResponseFieldsPrintedWithResult(boolean responseFieldsPrintedWithResult) {
+            this.responseFieldsPrintedWithResult = responseFieldsPrintedWithResult;
+        }
+
+        public Map<String, String> getResponseMetrics() {
+            return responseMetrics;
+        }
+
+        public void setResponseMetrics(Map<String, String> responseMetrics) {
+            this.responseMetrics = responseMetrics;
         }
 
         public HttpResponseStatus getHttpStatus() {

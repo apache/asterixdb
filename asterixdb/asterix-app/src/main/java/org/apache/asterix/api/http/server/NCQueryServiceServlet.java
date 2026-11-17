@@ -35,6 +35,7 @@ import org.apache.asterix.app.message.CancelQueryRequest;
 import org.apache.asterix.app.message.ExecuteStatementRequestMessage;
 import org.apache.asterix.app.message.ExecuteStatementResponseMessage;
 import org.apache.asterix.app.result.ResponsePrinter;
+import org.apache.asterix.app.result.fields.JsonFieldsPrinter;
 import org.apache.asterix.app.result.fields.MetricsPrinter;
 import org.apache.asterix.app.result.fields.NcResultPrinter;
 import org.apache.asterix.app.result.fields.NcStatementsPrinter;
@@ -140,9 +141,28 @@ public class NCQueryServiceServlet extends QueryServiceServlet {
         } finally {
             ncMb.deregisterMessageFuture(responseFuture.getFutureId());
         }
+        handleResponse(request, requestReference, responseMsg, sessionOutput, delivery, statementProperties, stats,
+                param, executionState, responsePrinter, warnings);
+    }
 
+    /**
+     * Takes up the CC's answer to a request: throws the request's error, if it failed, and otherwise queues what the
+     * response prints. Separate from {@link #executeStatement} so that a test can hand it an answer.
+     */
+    protected void handleResponse(IServletRequest request, IRequestReference requestReference,
+            ExecuteStatementResponseMessage responseMsg, SessionOutput sessionOutput,
+            IStatementExecutor.ResultDelivery delivery, IStatementExecutor.StatementProperties statementProperties,
+            IStatementExecutor.Stats stats, QueryServiceRequestParameters param, RequestExecutionState executionState,
+            ResponsePrinter responsePrinter, List<Warning> warnings) throws Exception {
         updatePropertiesFromCC(statementProperties, responseMsg);
         boolean perStatement = useMultiStatementResponse(responseMsg);
+        IStatementExecutor.ResultMetadata metadata = responseMsg.getMetadata();
+        if (metadata != null) {
+            // kept before an error is thrown, so that a failed request reports them too, as does one reported
+            // statement by statement: they belong to the request, whose footers print them
+            executionState.setResponseFields(metadata.getResponseFields());
+            executionState.setResponseMetrics(metadata.getResponseMetrics());
+        }
         Throwable err = responseMsg.getError();
         // reported one by one, a failure belongs to its statement, so long as another statement did run
         if (err != null && (!perStatement || !anyStatementSucceeded(responseMsg))) {
@@ -168,6 +188,11 @@ public class NCQueryServiceServlet extends QueryServiceServlet {
             // kept for the footers, which report what belongs to the request rather than to a statement
             executionState.setStatements(statementsOf(responseMsg));
         } else {
+            if (hasResult(responseMsg) && !executionState.getResponseFields().isEmpty()) {
+                // ahead of a result that may be long, rather than after it in the footers
+                responsePrinter.addResultPrinter(new JsonFieldsPrinter(executionState.getResponseFields()));
+                executionState.setResponseFieldsPrintedWithResult(true);
+            }
             if (param.isSignature() && delivery != IStatementExecutor.ResultDelivery.ASYNC && !param.isParseOnly()) {
                 responsePrinter.addResultPrinter(SignaturePrinter.newInstance(responseMsg.getExecutionPlans()));
             }

@@ -22,13 +22,16 @@ import java.io.PrintWriter;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import org.apache.asterix.api.http.server.ResultUtil;
 import org.apache.asterix.app.result.ResponseMetrics;
 import org.apache.asterix.common.api.Duration;
 import org.apache.asterix.common.api.IResponseFieldPrinter;
+import org.apache.hyracks.util.JSONUtil;
 
 public class MetricsPrinter implements IResponseFieldPrinter {
 
@@ -64,15 +67,26 @@ public class MetricsPrinter implements IResponseFieldPrinter {
     private final ResponseMetrics metrics;
     private final Charset resultCharset;
     private final Set<Metrics> selectedMetrics;
+    private final Map<String, String> extraMetrics;
 
     public MetricsPrinter(ResponseMetrics metrics, Charset resultCharset) {
         this(metrics, resultCharset, null);
     }
 
     public MetricsPrinter(ResponseMetrics metrics, Charset resultCharset, Set<Metrics> selectedMetrics) {
+        this(metrics, resultCharset, selectedMetrics, Map.of());
+    }
+
+    /**
+     * @param extraMetrics
+     *            printed after the standard metrics, by name; each value already in JSON
+     */
+    public MetricsPrinter(ResponseMetrics metrics, Charset resultCharset, Set<Metrics> selectedMetrics,
+            Map<String, String> extraMetrics) {
         this.metrics = metrics;
         this.resultCharset = resultCharset;
         this.selectedMetrics = selectedMetrics == null ? ALL_METRICS : selectedMetrics;
+        this.extraMetrics = extraMetrics;
     }
 
     @Override
@@ -177,10 +191,15 @@ public class MetricsPrinter implements IResponseFieldPrinter {
         pw.print("\": {\n");
         for (int i = 0; i < entries.size(); i++) {
             Entry e = entries.get(i);
-            boolean hasMore = i < entries.size() - 1;
+            boolean hasMore = i < entries.size() - 1 || !extraMetrics.isEmpty();
             pw.print("\t");
             e.print(pw, hasMore);
             pw.print("\n");
+        }
+        for (Iterator<Map.Entry<String, String>> it = extraMetrics.entrySet().iterator(); it.hasNext();) {
+            Map.Entry<String, String> extra = it.next();
+            pw.append("\t\t").append(JSONUtil.quoteAndEscape(extra.getKey())).append(": ").append(extra.getValue());
+            pw.print(it.hasNext() ? ",\n" : "\n");
         }
         pw.print("\t}");
     }

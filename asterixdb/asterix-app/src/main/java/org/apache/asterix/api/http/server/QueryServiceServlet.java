@@ -40,6 +40,7 @@ import org.apache.asterix.app.result.ResponseMetrics;
 import org.apache.asterix.app.result.ResponsePrinter;
 import org.apache.asterix.app.result.fields.CachedPlanPrinter;
 import org.apache.asterix.app.result.fields.ClientContextIdPrinter;
+import org.apache.asterix.app.result.fields.JsonFieldsPrinter;
 import org.apache.asterix.app.result.fields.MetricsPrinter;
 import org.apache.asterix.app.result.fields.ParseOnlyResultPrinter;
 import org.apache.asterix.app.result.fields.PlansPrinter;
@@ -358,8 +359,11 @@ public class QueryServiceServlet extends AbstractQueryApiServlet {
         responsePrinter.addFooterPrinter(new CachedPlanPrinter(stats.isCachedPlan()));
         if (ResultDelivery.ASYNC != delivery) {
             responsePrinter.addFooterPrinter(new StatusPrinter(executionState.getResultStatus()));
-            responsePrinter
-                    .addFooterPrinter(new MetricsPrinter(metrics, resultCharset, requestMetrics(executionState)));
+            if (!executionState.getResponseFields().isEmpty() && !executionState.isResponseFieldsPrintedWithResult()) {
+                responsePrinter.addFooterPrinter(new JsonFieldsPrinter(executionState.getResponseFields()));
+            }
+            responsePrinter.addFooterPrinter(new MetricsPrinter(metrics, resultCharset, requestMetrics(executionState),
+                    executionState.getResponseMetrics()));
         } else {
             // in case of ASYNC mode and compilation/parsing error, we need to print the status
             responsePrinter.addFooterPrinter(new StatusPrinter(getAsyncResultStatus(executionState.getResultStatus())));

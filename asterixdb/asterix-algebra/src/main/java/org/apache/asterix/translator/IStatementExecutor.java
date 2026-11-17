@@ -27,6 +27,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -100,6 +101,10 @@ public interface IStatementExecutor {
 
         private final List<StatementInfo> statements = new ArrayList<>();
 
+        /** Null when sent by a node that predates them, which adds none. */
+        private LinkedHashMap<String, String> responseFields;
+        private LinkedHashMap<String, String> responseMetrics;
+
         public List<ResultSetInfo> getResultSets() {
             return resultSets;
         }
@@ -107,6 +112,31 @@ public interface IStatementExecutor {
         /** One entry per statement that ran, in execution order, including statements with no result. */
         public List<StatementInfo> getStatements() {
             return statements;
+        }
+
+        /**
+         * Top-level fields an extension statement adds to the response, by name, each value already in JSON. They
+         * belong to the request, even one reported statement by statement. They come before the signature when the
+         * request has a result and is not reported statement by statement, and after the status otherwise,
+         * including when the request fails. As a failed request reports them too, a statement adds only what holds
+         * whether or not the request goes on to fail.
+         */
+        public Map<String, String> getResponseFields() {
+            if (responseFields == null) {
+                responseFields = new LinkedHashMap<>();
+            }
+            return responseFields;
+        }
+
+        /**
+         * Metrics an extension statement adds, printed after the standard ones; each value already in JSON. Reported
+         * when the request fails too, as the fields are.
+         */
+        public Map<String, String> getResponseMetrics() {
+            if (responseMetrics == null) {
+                responseMetrics = new LinkedHashMap<>();
+            }
+            return responseMetrics;
         }
     }
 
