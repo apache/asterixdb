@@ -48,6 +48,16 @@ public class AvroLogicalTypesExampleGenerator {
 
     private static final String AVRO_GEN_BASEDIR = "target/generated_avro_files";
     private static final String FILE_NAME = "avro_logical_type.avro";
+    private static final String PRE_EPOCH_FILE_NAME = "avro_pre_epoch.avro";
+    private static final String PRE_EPOCH_SCHEMA_STRING = "{ \"type\": \"record\", \"name\": \"PreEpochRecord\", "
+            + "\"namespace\": \"com.example\", \"fields\": [ { \"name\": \"id\", \"type\": \"long\" }, "
+            + "{ \"name\": \"ts\", \"type\": { \"type\": \"long\", \"logicalType\": \"timestamp-micros\" } }, "
+            + "{ \"name\": \"tsn\", \"type\": { \"type\": \"long\", \"logicalType\": \"local-timestamp-micros\" } } ] }";
+    /**
+     * Epoch microseconds around 1970, indexed by id - 1: a modern sub-millisecond control, then +456us, -500us,
+     * -1500us, -1876544us, exactly -1000us and the epoch.
+     */
+    private static final long[] PRE_EPOCH_MICROS = { 1773565200123456L, 456L, -500L, -1500L, -1876544L, -1000L, 0L };
 
     public static void writeLogicalTypesExample() throws IOException {
         Schema schema = new Schema.Parser().parse(SCHEMA_STRING);
@@ -82,8 +92,26 @@ public class AvroLogicalTypesExampleGenerator {
         }
     }
 
+    public static void writePreEpochExample() throws IOException {
+        Schema schema = new Schema.Parser().parse(PRE_EPOCH_SCHEMA_STRING);
+        File destPath = new File(AVRO_GEN_BASEDIR);
+        destPath.mkdirs();
+        DatumWriter<GenericRecord> datumWriter = new SpecificDatumWriter<>(schema);
+        try (DataFileWriter<GenericRecord> dataFileWriter = new DataFileWriter<>(datumWriter)) {
+            dataFileWriter.create(schema, new File(destPath, PRE_EPOCH_FILE_NAME));
+            for (int i = 0; i < PRE_EPOCH_MICROS.length; i++) {
+                GenericRecord record = new GenericData.Record(schema);
+                record.put("id", i + 1L);
+                record.put("ts", PRE_EPOCH_MICROS[i]);
+                record.put("tsn", PRE_EPOCH_MICROS[i]);
+                dataFileWriter.append(record);
+            }
+        }
+    }
+
     @Test
     public void main() throws IOException {
         writeLogicalTypesExample();
+        writePreEpochExample();
     }
 }

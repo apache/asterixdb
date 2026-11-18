@@ -39,6 +39,7 @@ import org.apache.asterix.external.api.IRecordDataParser;
 import org.apache.asterix.external.input.filter.embedder.IExternalFilterValueEmbedder;
 import org.apache.asterix.external.input.record.reader.stream.AvroConverterContext;
 import org.apache.asterix.external.util.ExternalDataConstants;
+import org.apache.asterix.external.util.MillisecondChronon;
 import org.apache.asterix.external.util.TimestampZoneProjector;
 import org.apache.asterix.om.base.ABoolean;
 import org.apache.asterix.om.base.ANull;
@@ -307,7 +308,7 @@ public class AvroDataParser extends AbstractDataParser implements IRecordDataPar
             }
         } else if (logicalType instanceof LogicalTypes.TimestampMicros) {
             long timeStampInMicros = ((Number) value).longValue();
-            long timeStampInMillis = TimeUnit.MICROSECONDS.toMillis(timeStampInMicros);
+            long timeStampInMillis = MillisecondChronon.narrow(timeStampInMicros, TimeUnit.MICROSECONDS);
             serializeTimestampMillis(timeStampInMillis, true, out);
         } else if (logicalType instanceof LogicalTypes.TimestampMillis) {
             long timeStampInMillis = ((Number) value).longValue();
@@ -316,7 +317,7 @@ public class AvroDataParser extends AbstractDataParser implements IRecordDataPar
             // local-timestamp-micros is already wall-clock time with no associated timezone;
             // unlike timestamp-micros (a UTC instant), it must not be shifted by the configured offset.
             long timeStampInMicros = ((Number) value).longValue();
-            long timeStampInMillis = TimeUnit.MICROSECONDS.toMillis(timeStampInMicros);
+            long timeStampInMillis = MillisecondChronon.narrow(timeStampInMicros, TimeUnit.MICROSECONDS);
             serializeTimestampMillis(timeStampInMillis, false, out);
         } else if (logicalType instanceof LogicalTypes.LocalTimestampMillis) {
             // local-timestamp-millis is already wall-clock time with no associated timezone;

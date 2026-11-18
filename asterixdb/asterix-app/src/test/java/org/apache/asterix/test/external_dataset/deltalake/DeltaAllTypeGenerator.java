@@ -47,8 +47,10 @@ import io.delta.kernel.types.DateType;
 import io.delta.kernel.types.DecimalType;
 import io.delta.kernel.types.DoubleType;
 import io.delta.kernel.types.IntegerType;
+import io.delta.kernel.types.LongType;
 import io.delta.kernel.types.StringType;
 import io.delta.kernel.types.StructType;
+import io.delta.kernel.types.TimestampNTZType;
 import io.delta.kernel.types.TimestampType;
 import io.delta.kernel.utils.CloseableIterable;
 import io.delta.kernel.utils.CloseableIterator;
@@ -61,6 +63,13 @@ public class DeltaAllTypeGenerator {
             .add("timestamp_type", TimestampType.TIMESTAMP).add("date_type", DateType.DATE);
     public static final String DELTA_ALL_TYPE_TABLE_PATH =
             "target" + File.separatorChar + "generated_delta_files" + File.separatorChar + "delta_all_type";
+    public static final String DELTA_PRE_EPOCH_TABLE_PATH =
+            "target" + File.separatorChar + "generated_delta_files" + File.separatorChar + "delta_pre_epoch";
+    /**
+     * Epoch microseconds around 1970, one row (and so one file) each, indexed by id - 1: a modern sub-millisecond
+     * control, then +456us, -500us, -1500us, -1876544us, exactly -1000us and the epoch.
+     */
+    private static final long[] PRE_EPOCH_MICROS = { 1773565200123456L, 456L, -500L, -1500L, -1876544L, -1000L, 0L };
 
     public static void createTableInsertData(Configuration conf) throws IOException {
         Engine engine = DefaultEngine.create(conf);
@@ -92,6 +101,74 @@ public class DeltaAllTypeGenerator {
         CloseableIterable<Row> dataActionsIterable = CloseableIterable.inMemoryIterable(dataActions);
         txn.commit(engine, dataActionsIterable);
 
+    }
+
+    /**
+     * Writes {@link #PRE_EPOCH_MICROS} to {@link #DELTA_PRE_EPOCH_TABLE_PATH} as {@code ts} (UTC-adjusted) and
+     * {@code tsn} (local), one row per commit so every row is alone in its file.
+     * <p>
+     * The table is written without file statistics: Delta Kernel's {@code DataFileStatistics} truncates the seconds
+     * of a negative value toward zero, so it records -500us as 1970-01-01T00:00:00.999 and data skipping would drop
+     * rows on its own.
+     */
+    public static void createPreEpochTables(Configuration conf) throws IOException {
+        Engine engine = DefaultEngine.create(conf);
+        StructType preEpochSchema = new StructType().add("id", LongType.LONG).add("ts", TimestampType.TIMESTAMP)
+                .add("tsn", TimestampNTZType.TIMESTAMP_NTZ);
+        for (int i = 0; i < PRE_EPOCH_MICROS.length; i++) {
+            long micros = PRE_EPOCH_MICROS[i];
+            ColumnVector[] vectors = new ColumnVector[] { longVector(LongType.LONG, i + 1L),
+                    longVector(TimestampType.TIMESTAMP, micros), longVector(TimestampNTZType.TIMESTAMP_NTZ, micros) };
+            commitOneRow(engine, DELTA_PRE_EPOCH_TABLE_PATH, preEpochSchema, vectors, i == 0);
+        }
+    }
+
+    private static void commitOneRow(Engine engine, String path, StructType schema, ColumnVector[] vectors,
+            boolean create) throws IOException {
+        Table table = Table.forPath(engine, path);
+        TransactionBuilder txnBuilder = create
+                ? table.createTransactionBuilder(engine, "Examples", Operation.CREATE_TABLE).withSchema(engine, schema)
+                : table.createTransactionBuilder(engine, "Examples", Operation.WRITE);
+        Transaction txn = txnBuilder.build(engine);
+        Row txnState = txn.getTransactionState(engine);
+        ColumnarBatch batch = new DefaultColumnarBatch(1, schema, vectors);
+        CloseableIterator<FilteredColumnarBatch> physicalData = Transaction.transformLogicalData(engine, txnState,
+                toCloseableIterator(List.of(new FilteredColumnarBatch(batch, Optional.empty())).iterator()),
+                Collections.emptyMap());
+        DataWriteContext writeContext = Transaction.getWriteContext(engine, txnState, Collections.emptyMap());
+        CloseableIterator<DataFileStatus> dataFiles = engine.getParquetHandler()
+                .writeParquetFiles(writeContext.getTargetDirectory(), physicalData, Collections.emptyList());
+        CloseableIterator<Row> dataActions =
+                Transaction.generateAppendActions(engine, txnState, dataFiles, writeContext);
+        txn.commit(engine, CloseableIterable.inMemoryIterable(dataActions));
+    }
+
+    private static ColumnVector longVector(DataType type, long value) {
+        return new ColumnVector() {
+            @Override
+            public DataType getDataType() {
+                return type;
+            }
+
+            @Override
+            public int getSize() {
+                return 1;
+            }
+
+            @Override
+            public void close() {
+            }
+
+            @Override
+            public boolean isNullAt(int rowId) {
+                return false;
+            }
+
+            @Override
+            public long getLong(int rowId) {
+                return value;
+            }
+        };
     }
 
     static ColumnVector stringVector(List<String> data) {

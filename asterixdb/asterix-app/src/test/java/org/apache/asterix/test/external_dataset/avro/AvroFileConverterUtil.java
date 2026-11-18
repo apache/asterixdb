@@ -108,5 +108,6 @@ public class AvroFileConverterUtil {
         }
         AvroFileExampleGeneratorUtil.writeExample();
         AvroLogicalTypesExampleGenerator.writeLogicalTypesExample();
+        AvroLogicalTypesExampleGenerator.writePreEpochExample();
     }
 }

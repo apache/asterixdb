@@ -46,6 +46,7 @@ import io.delta.standalone.actions.AddFile;
 import io.delta.standalone.actions.Metadata;
 import io.delta.standalone.actions.RemoveFile;
 import io.delta.standalone.types.IntegerType;
+import io.delta.standalone.types.LongType;
 import io.delta.standalone.types.StringType;
 import io.delta.standalone.types.StructField;
 import io.delta.standalone.types.StructType;
@@ -67,6 +68,8 @@ public class DeltaTableGenerator {
             "target" + File.separatorChar + "generated_delta_files" + File.separatorChar + "partitioned_delta_table";
     public static final String DELTA_TIMESTAMP_PARTITIONED_TABLE = "target" + File.separatorChar
             + "generated_delta_files" + File.separatorChar + "timestamp_partitioned_delta_table";
+    public static final String DELTA_SUB_MS_PARTITIONED_TABLE =
+            "target" + File.separatorChar + "generated_delta_files" + File.separatorChar + "delta_sub_ms_partitioned";
 
     public static void prepareDeltaTableContainer(Configuration conf) {
         File basePath = new File(".");
@@ -78,6 +81,7 @@ public class DeltaTableGenerator {
         prepareFileSizeNine(conf);
         preparePartitionedTable(conf);
         prepareTimestampPartitionedTable(conf);
+        prepareSubMsPartitionedTable(conf);
     }
 
     public static void cleanBinaryDirectory(File localDataRoot, String binaryFilesPath) {
@@ -629,6 +633,49 @@ public class DeltaTableGenerator {
                     true, null, null));
             txn.commit(actions, new Operation(Operation.Name.WRITE), "deltalake-table-create");
 
+        } catch (IOException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    /**
+     * Writes a table partitioned by a timestamp whose values have sub-millisecond parts, one row per file, indexed by
+     * id - 1: the epoch, +456us, +999us, +1000us and 2026-03-15T09:00:00.123456.
+     * <p>
+     * The files sit at the table root and the partition values are written by hand, as in
+     * {@link #prepareTimestampPartitionedTable}. Delta Kernel would put each file under a directory named after the
+     * URL-encoded value, and the S3 mock answers 404 when such a key is deleted, which breaks every later test that
+     * recreates the bucket.
+     */
+    public static void prepareSubMsPartitionedTable(Configuration conf) {
+        String[] partitionValues = { "1970-01-01 00:00:00", "1970-01-01 00:00:00.000456", "1970-01-01 00:00:00.000999",
+                "1970-01-01 00:00:00.001", "2026-03-15 09:00:00.123456" };
+        Schema schema = SchemaBuilder.record("SubMsRecord").fields().requiredLong("id").endRecord();
+        try {
+            FileSystem fs = FileSystem.getLocal(conf);
+            DeltaLog log = DeltaLog.forTable(conf, DELTA_SUB_MS_PARTITIONED_TABLE);
+            for (int i = 0; i < partitionValues.length; i++) {
+                String fileName = "part" + (i + 1) + ".parquet";
+                Path path = new Path(DELTA_SUB_MS_PARTITIONED_TABLE, fileName);
+                try (ParquetWriter<GenericData.Record> writer = AvroParquetWriter.<GenericData.Record> builder(path)
+                        .withConf(conf).withSchema(schema).build()) {
+                    GenericData.Record record = new GenericData.Record(schema);
+                    record.put("id", i + 1L);
+                    writer.write(record);
+                }
+                OptimisticTransaction txn = log.startTransaction();
+                List<Action> actions = List.of(new AddFile(fileName, Map.of("ts", partitionValues[i]),
+                        fs.getFileStatus(path).getLen(), System.currentTimeMillis(), true, null, null));
+                if (i == 0) {
+                    txn.updateMetadata(txn.metadata().copyBuilder().partitionColumns(List.of("ts"))
+                            .schema(new StructType().add(new StructField("id", new LongType(), true))
+                                    .add(new StructField("ts", new TimestampType(), true)))
+                            .build());
+                    txn.commit(actions, new Operation(Operation.Name.CREATE_TABLE), "deltalake-table-create");
+                } else {
+                    txn.commit(actions, new Operation(Operation.Name.WRITE), "deltalake-table-create");
+                }
+            }
         } catch (IOException e) {
             throw new RuntimeException(e);
         }

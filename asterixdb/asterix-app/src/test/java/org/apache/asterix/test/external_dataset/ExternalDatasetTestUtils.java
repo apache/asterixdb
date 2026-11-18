@@ -163,6 +163,7 @@ public class ExternalDatasetTestUtils {
         BinaryFileConverterUtil.cleanBinaryDirectory(basePath, DELTA_GEN_BASEDIR);
         DeltaTableGenerator.prepareDeltaTableContainer(new Configuration());
         DeltaAllTypeGenerator.createTableInsertData(new Configuration());
+        DeltaAllTypeGenerator.createPreEpochTables(new Configuration());
     }
 
     /**
@@ -569,6 +570,7 @@ public class ExternalDatasetTestUtils {
         loadData(generatedDataBasePath, "", "partition_heterogeneous.avro", definition, definitionSegment, false,
                 false);
         loadData(generatedDataBasePath, "", "avro_logical_type.avro", definition, definitionSegment, false, false);
+        loadData(generatedDataBasePath, "", "avro_pre_epoch.avro", "avro-data/pre-epoch/", "", false, false);
 
         Collection<File> files =
                 IoUtil.getMatchingFiles(Paths.get(generatedDataBasePath + "/external-filter"), AVRO_FILTER);
@@ -589,6 +591,10 @@ public class ExternalDatasetTestUtils {
         loadDeltaDirectory(generatedDataBasePath, "/multiple_file_delta_table/_delta_log", JSON_FILTER, "delta-data/");
         loadDeltaDirectory(generatedDataBasePath, "/delta_all_type/_delta_log", JSON_FILTER, "delta-data/");
         loadDeltaDirectory(generatedDataBasePath, "/delta_all_type", PARQUET_FILTER, "delta-data/");
+        loadDeltaDirectory(generatedDataBasePath, "/delta_pre_epoch/_delta_log", JSON_FILTER, "delta-data/");
+        loadDeltaDirectory(generatedDataBasePath, "/delta_pre_epoch", PARQUET_FILTER, "delta-data/");
+        loadDeltaDirectory(generatedDataBasePath, "/delta_sub_ms_partitioned/_delta_log", JSON_FILTER, "delta-data/");
+        loadDeltaDirectory(generatedDataBasePath, "/delta_sub_ms_partitioned", PARQUET_FILTER, "delta-data/");
         loadDeltaDirectory(generatedDataBasePath, "/delta_file_size_nine/_delta_log", JSON_FILTER, "delta-data/");
         loadDeltaDirectory(generatedDataBasePath, "/delta_file_size_nine", PARQUET_FILTER, "delta-data/");
         loadDeltaDirectory(generatedDataBasePath, "/delta_file_size_one/_delta_log", JSON_FILTER, "delta-data/");

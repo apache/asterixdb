@@ -24,6 +24,7 @@ import java.util.concurrent.TimeUnit;
 
 import org.apache.asterix.common.external.IExternalFilterEvaluatorFactory;
 import org.apache.asterix.external.input.filter.DeltaTableFilterEvaluatorFactory;
+import org.apache.asterix.external.util.MillisecondChronon;
 import org.apache.asterix.om.base.ADate;
 import org.apache.asterix.om.base.ADateTime;
 import org.apache.asterix.om.base.ADouble;
@@ -148,6 +149,12 @@ public class DeltaTableFilterBuilder extends AbstractFilterBuilder {
             return createAndOrPredicate("AND", args, 0);
         } else if (fid.equals(AlgebricksBuiltinFunctions.OR)) {
             return createAndOrPredicate("OR", args, 0);
+        }
+        int datetimeIndex = getDatetimeLiteralIndex(funcExpr);
+        if (datetimeIndex >= 0) {
+            FunctionIdentifier columnFirst = datetimeIndex == 1 ? fid : flipComparison(fid);
+            return createMillisecondComparison(columnFirst, args.get(1 - datetimeIndex),
+                    getDatetimeMillis(funcExpr, datetimeIndex));
         } else if (fid.equals(AlgebricksBuiltinFunctions.EQ)) {
             return new Predicate("=", args);
         } else if (fid.equals(AlgebricksBuiltinFunctions.GE)) {
@@ -161,6 +168,67 @@ public class DeltaTableFilterBuilder extends AbstractFilterBuilder {
         } else {
             throw new RuntimeException("Unsupported function: " + funcExpr);
         }
+    }
+
+    /**
+     * Compares a timestamp column against a datetime literal {@code L} in the way the reader will. The reader narrows
+     * each stored microsecond value to its millisecond with {@link MillisecondChronon#narrow}, so every stored value
+     * in {@code [L, L + 1ms)} reads back as {@code L}. Pushing the exact instant instead would let {@code = L} and
+     * {@code <= L} prune a timestamp partition holding {@code L + 500us}, whose row the engine matches: partition
+     * values keep every microsecond, unlike file statistics, which Delta truncates to the millisecond.
+     *
+     * @param fid    the comparison, with the column as its left operand
+     * @param column the column operand
+     * @param millis the literal, in epoch milliseconds
+     * @throws ArithmeticException when the window overflows a long; {@link #build()} then pushes nothing
+     */
+    private static Predicate createMillisecondComparison(FunctionIdentifier fid, Expression column, long millis) {
+        long start = Math.multiplyExact(millis, MillisecondChronon.MICROS_PER_MILLI);
+        long end = Math.addExact(start, MillisecondChronon.MICROS_PER_MILLI);
+        if (fid.equals(AlgebricksBuiltinFunctions.EQ)) {
+            return new Predicate("AND", new Predicate(">=", column, Literal.ofTimestamp(start)),
+                    new Predicate("<", column, Literal.ofTimestamp(end)));
+        } else if (fid.equals(AlgebricksBuiltinFunctions.LT)) {
+            return new Predicate("<", column, Literal.ofTimestamp(start));
+        } else if (fid.equals(AlgebricksBuiltinFunctions.LE)) {
+            return new Predicate("<", column, Literal.ofTimestamp(end));
+        } else if (fid.equals(AlgebricksBuiltinFunctions.GT)) {
+            return new Predicate(">=", column, Literal.ofTimestamp(end));
+        } else if (fid.equals(AlgebricksBuiltinFunctions.GE)) {
+            return new Predicate(">=", column, Literal.ofTimestamp(start));
+        }
+        throw new RuntimeException("Unsupported datetime comparison: " + fid);
+    }
+
+    private static int getDatetimeLiteralIndex(AbstractFunctionCallExpression funcExpr) {
+        List<Mutable<ILogicalExpression>> args = funcExpr.getArguments();
+        for (int i = 0; i < args.size(); i++) {
+            ILogicalExpression arg = args.get(i).getValue();
+            if (arg.getExpressionTag() == LogicalExpressionTag.CONSTANT
+                    && ((ConstantExpression) arg).getValue() instanceof AsterixConstantValue constant
+                    && constant.getObject().getType().getTypeTag() == ATypeTag.DATETIME) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static long getDatetimeMillis(AbstractFunctionCallExpression funcExpr, int index) {
+        ConstantExpression constant = (ConstantExpression) funcExpr.getArguments().get(index).getValue();
+        return ((ADateTime) ((AsterixConstantValue) constant.getValue()).getObject()).getChrononTime();
+    }
+
+    private static FunctionIdentifier flipComparison(FunctionIdentifier fid) {
+        if (fid.equals(AlgebricksBuiltinFunctions.LT)) {
+            return AlgebricksBuiltinFunctions.GT;
+        } else if (fid.equals(AlgebricksBuiltinFunctions.LE)) {
+            return AlgebricksBuiltinFunctions.GE;
+        } else if (fid.equals(AlgebricksBuiltinFunctions.GT)) {
+            return AlgebricksBuiltinFunctions.LT;
+        } else if (fid.equals(AlgebricksBuiltinFunctions.GE)) {
+            return AlgebricksBuiltinFunctions.LE;
+        }
+        return fid;
     }
 
     private List<Expression> handleArgs(AbstractFunctionCallExpression funcExpr) throws AlgebricksException {

@@ -69,3 +69,23 @@ CREATE EXTERNAL DATASET AvroDataset3(AvroType) USING %adapter%
   ("timezone"="PST"),
   ("format" = "avro")
 );
+
+// id: 1 = 2026-03-15T09:00:00.123456, 2 = +456us, 3 = -500us, 4 = -1500us, 5 = -1876544us, 6 = -1000us, 7 = 0.
+// Each value is narrowed to the millisecond that CONTAINS it, so -500us is 1969-12-31T23:59:59.999.
+CREATE EXTERNAL DATASET AvroPreEpoch(AvroType) USING %adapter%
+(
+  %template%,
+  ("container"="playground"),
+  ("definition"="avro-data/pre-epoch"),
+  ("timestamp-to-long"="false"),
+  ("format" = "avro")
+);
+
+CREATE EXTERNAL DATASET AvroPreEpochLong(AvroType) USING %adapter%
+(
+  %template%,
+  ("container"="playground"),
+  ("definition"="avro-data/pre-epoch"),
+  ("timestamp-to-long"="true"),
+  ("format" = "avro")
+);

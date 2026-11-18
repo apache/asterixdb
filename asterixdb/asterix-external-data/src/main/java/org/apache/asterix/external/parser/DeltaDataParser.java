@@ -38,6 +38,7 @@ import org.apache.asterix.external.api.IRecordDataParser;
 import org.apache.asterix.external.input.filter.embedder.IExternalFilterValueEmbedder;
 import org.apache.asterix.external.input.record.reader.delta.converter.DeltaConverterContext;
 import org.apache.asterix.external.util.ExternalDataConstants;
+import org.apache.asterix.external.util.MillisecondChronon;
 import org.apache.asterix.external.util.TimestampZoneProjector;
 import org.apache.asterix.om.base.ABoolean;
 import org.apache.asterix.om.base.ANull;
@@ -225,10 +226,10 @@ public class DeltaDataParser extends AbstractDataParser implements IRecordDataPa
                 parserContext.serializeDate(row.getInt(index), out);
             }
         } else if (schema instanceof TimestampType) {
-            long timeStampInMillis = TimeUnit.MICROSECONDS.toMillis(row.getLong(index));
+            long timeStampInMillis = MillisecondChronon.narrow(row.getLong(index), TimeUnit.MICROSECONDS);
             serializeTimestampMillis(timeStampInMillis, true, out);
         } else if (schema instanceof TimestampNTZType) {
-            long timeStampInMillis = TimeUnit.MICROSECONDS.toMillis(row.getLong(index));
+            long timeStampInMillis = MillisecondChronon.narrow(row.getLong(index), TimeUnit.MICROSECONDS);
             serializeTimestampMillis(timeStampInMillis, false, out);
         } else if (schema instanceof StructType) {
             parseObject(row.getStruct(index), out);
@@ -267,10 +268,10 @@ public class DeltaDataParser extends AbstractDataParser implements IRecordDataPa
                 parserContext.serializeDate(column.getInt(index), out);
             }
         } else if (schema instanceof TimestampType) {
-            long timeStampInMillis = TimeUnit.MICROSECONDS.toMillis(column.getLong(index));
+            long timeStampInMillis = MillisecondChronon.narrow(column.getLong(index), TimeUnit.MICROSECONDS);
             serializeTimestampMillis(timeStampInMillis, true, out);
         } else if (schema instanceof TimestampNTZType) {
-            long timeStampInMillis = TimeUnit.MICROSECONDS.toMillis(column.getLong(index));
+            long timeStampInMillis = MillisecondChronon.narrow(column.getLong(index), TimeUnit.MICROSECONDS);
             serializeTimestampMillis(timeStampInMillis, false, out);
         } else if (schema instanceof ArrayType) {
             parseArray((ArrayType) schema, column.getArray(index), out);
