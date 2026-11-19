@@ -229,6 +229,53 @@ public class IcebergEqualityDeleteKeyTypesTest {
         }
     }
 
+    /**
+     * The delete file built into one set shared by every reader, as a large one is. A key inside a struct is never
+     * shared, as its loaded rows are not safe to share.
+     */
+    @Test
+    public void throughSharedSet() throws Exception {
+        IcebergDeleteCache cache = sharedSetCache();
+        Set<Integer> uncached = readAll(null);
+        Assert.assertEquals(uncached, readAll(cache));
+        Assert.assertEquals("a reader served from the shared set", uncached, readAll(cache));
+        Assert.assertEquals("one build per data file per read, one reader at a time", nested ? 0 : 2 * tasks.size(),
+                cache.sharedSetBuilds());
+        Assert.assertEquals(0, cache.sharedSets());
+    }
+
+    @Test
+    public void concurrentlyThroughSharedSet() throws Exception {
+        Set<Integer> uncached = readAll(null);
+        ExecutorService pool = Executors.newFixedThreadPool(READERS);
+        try {
+            for (int round = 0; round < ROUNDS; round++) {
+                IcebergDeleteCache cache = sharedSetCache();
+                CountDownLatch start = new CountDownLatch(1);
+                List<Future<Set<Integer>>> results = new ArrayList<>();
+                for (int r = 0; r < READERS; r++) {
+                    Callable<Set<Integer>> reader = () -> {
+                        start.await();
+                        return readAll(cache);
+                    };
+                    results.add(pool.submit(reader));
+                }
+                start.countDown();
+                for (Future<Set<Integer>> result : results) {
+                    Assert.assertEquals("round " + round, uncached, result.get());
+                }
+                Assert.assertEquals("round " + round, nested, cache.sharedSetBuilds() == 0);
+                Assert.assertEquals("round " + round + ": nothing left held", 0, cache.sharedSets());
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    private static IcebergDeleteCache sharedSetCache() {
+        return new IcebergDeleteCache(IcebergDeleteCache.MAX_ENTRY_SIZE, IcebergDeleteCache.MAX_TOTAL_SIZE, 1);
+    }
+
     private Set<Integer> readAll(IcebergDeleteCache cache) throws Exception {
         Set<Integer> ids = new TreeSet<>();
         for (FileScanTask task : tasks) {

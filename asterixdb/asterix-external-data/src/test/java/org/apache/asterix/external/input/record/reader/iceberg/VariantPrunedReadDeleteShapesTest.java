@@ -559,8 +559,13 @@ public class VariantPrunedReadDeleteShapesTest {
         int readers = 16;
         ExecutorService pool = Executors.newFixedThreadPool(readers);
         try {
-            for (int round = 0; round < 10; round++) {
-                IcebergDeleteCache cache = new IcebergDeleteCache();
+            // the default cache keeps both deletes' rows; the others build the top-level delete into one shared set,
+            // kept or, too large to keep, dropped once its readers are done
+            for (int round = 0; round < 30; round++) {
+                int variant = round % 3;
+                IcebergDeleteCache cache = variant == 0 ? new IcebergDeleteCache()
+                        : new IcebergDeleteCache(variant == 1 ? IcebergDeleteCache.MAX_ENTRY_SIZE : 1,
+                                IcebergDeleteCache.MAX_TOTAL_SIZE, 1);
                 CountDownLatch start = new CountDownLatch(1);
                 List<Future<List<List<Integer>>>> results = new ArrayList<>();
                 for (int r = 0; r < readers; r++) {
@@ -585,6 +590,11 @@ public class VariantPrunedReadDeleteShapesTest {
                 start.countDown();
                 for (Future<List<List<Integer>>> result : results) {
                     Assert.assertEquals("round " + round, expected, result.get());
+                }
+                if (variant != 0) {
+                    Assert.assertTrue("round " + round + ": the top-level delete is shared",
+                            cache.sharedSetBuilds() > 0);
+                    Assert.assertEquals("round " + round + ": nothing left held", 0, cache.sharedSets());
                 }
             }
         } finally {

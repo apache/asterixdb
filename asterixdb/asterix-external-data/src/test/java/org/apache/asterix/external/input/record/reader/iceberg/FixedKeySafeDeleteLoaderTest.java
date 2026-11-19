@@ -108,7 +108,7 @@ public class FixedKeySafeDeleteLoaderTest {
             StructLikeSet deleted = cache.newLoader(file -> {
                 opens.incrementAndGet();
                 return open(file);
-            }).loadEqualityDeletes(task.deletes(), KEY);
+            }, new SharedEqualityDeletes()).loadEqualityDeletes(task.deletes(), KEY);
             Assert.assertEquals(DELETED_KEYS, deleted.size());
         }
         Assert.assertEquals("the second reader must be served from the cache", 1, opens.get());

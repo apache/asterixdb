@@ -484,11 +484,13 @@ public class IcebergFileRecordReader implements IRecordReader<Record> {
             // CloseableIterable.filter adds the reader as a closeable of the wrapper, so closing the returned iterable
             // closes the reader underneath it. eqDeletedRowFilter() loads the equality set right here, after the
             // decision to prune has been made — and before any row is produced.
-            return deleteFilter.hasEqDeletes()
-                    ? CloseableIterable.filter(prunedReader, deleteFilter.eqDeletedRowFilter()) : prunedReader;
+            return deleteFilter.hasEqDeletes() ? deleteFilter.releasingSharedDeletes(
+                    CloseableIterable.filter(prunedReader, deleteFilter.eqDeletedRowFilter())) : prunedReader;
         } catch (RuntimeException | IOException e) {
-            // A delete file that cannot be loaded must not leak the open reader; the caller falls back and the
-            // standard path reports whatever is wrong with the delete file itself.
+            // A delete file that cannot be loaded must not leak the open reader, nor keep the shared delete sets
+            // already taken; the caller falls back and the standard path reports whatever is wrong with the delete
+            // file itself.
+            deleteFilter.releaseSharedDeletes();
             CleanupUtils.closeSilently(prunedReader, null);
             throw e;
         }
@@ -496,11 +498,14 @@ public class IcebergFileRecordReader implements IRecordReader<Record> {
 
     /**
      * Iceberg's delete filter, opening delete files with the length their manifest records and loading them through
-     * {@code deleteCache} when one is given.
+     * {@code deleteCache} when one is given, in which case the rows it returns hold the cache's shared delete sets
+     * until they are closed.
      */
     static GenericDeleteFilter newDeleteFilter(FileIO io, FileScanTask task, Schema tableSchema, Schema requestedSchema,
             IcebergDeleteCache deleteCache) {
         return new GenericDeleteFilter(io, task, tableSchema, requestedSchema) {
+            private final SharedEqualityDeletes shared = new SharedEqualityDeletes();
+
             @Override
             protected InputFile loadInputFile(DeleteFile deleteFile) {
                 return io.newInputFile(deleteFile.location(), deleteFile.fileSizeInBytes());
@@ -508,8 +513,22 @@ public class IcebergFileRecordReader implements IRecordReader<Record> {
 
             @Override
             protected DeleteLoader newDeleteLoader() {
-                return deleteCache != null ? deleteCache.newLoader(this::loadInputFile)
+                return deleteCache != null ? deleteCache.newLoader(this::loadInputFile, shared)
                         : new FixedKeySafeDeleteLoader(this::loadInputFile);
+            }
+
+            // Iceberg loads every delete set inside filter(), so the shared ones are all taken by the time it returns.
+            @Override
+            public CloseableIterable<Record> filter(CloseableIterable<Record> records) {
+                shared.checkNotFailed();
+                CloseableIterable<Record> filtered;
+                try {
+                    filtered = super.filter(records);
+                } catch (RuntimeException | Error e) {
+                    shared.closeAfterFailure();
+                    throw e;
+                }
+                return shared.applyTo(filtered, requiredSchema(), this::asStructLike);
             }
         };
     }

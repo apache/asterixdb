@@ -18,6 +18,8 @@
  */
 package org.apache.asterix.external.input.record.reader.iceberg;
 
+import java.util.function.Predicate;
+
 import org.apache.iceberg.DeleteFile;
 import org.apache.iceberg.FileScanTask;
 import org.apache.iceberg.Schema;
@@ -26,6 +28,7 @@ import org.apache.iceberg.data.DeleteLoader;
 import org.apache.iceberg.data.InternalRecordWrapper;
 import org.apache.iceberg.data.Record;
 import org.apache.iceberg.deletes.DeleteCounter;
+import org.apache.iceberg.io.CloseableIterable;
 import org.apache.iceberg.io.FileIO;
 import org.apache.iceberg.io.InputFile;
 
@@ -54,6 +57,8 @@ final class PositionlessGenericDeleteFilter extends org.apache.iceberg.data.Dele
     private final FileIO io;
     private final InternalRecordWrapper asStructLike;
     private final IcebergDeleteCache deleteCache;
+    private final SharedEqualityDeletes shared = new SharedEqualityDeletes();
+    private Predicate<Record> eqDeletedRows;
 
     PositionlessGenericDeleteFilter(FileIO io, FileScanTask task, Schema tableSchema, Schema requestedSchema) {
         this(io, task, tableSchema, requestedSchema, null);
@@ -93,7 +98,50 @@ final class PositionlessGenericDeleteFilter extends org.apache.iceberg.data.Dele
 
     @Override
     protected DeleteLoader newDeleteLoader() {
-        return deleteCache != null ? deleteCache.newLoader(this::loadInputFile)
+        return deleteCache != null ? deleteCache.newLoader(this::loadInputFile, shared)
                 : new FixedKeySafeDeleteLoader(this::loadInputFile);
+    }
+
+    /**
+     * Iceberg's check of the equality deletes, plus the cache's shared sets, which this takes on the first call and
+     * holds until {@link #releaseSharedDeletes()}.
+     */
+    @Override
+    public Predicate<Record> eqDeletedRowFilter() {
+        if (eqDeletedRows == null) {
+            shared.checkNotFailed();
+            Predicate<Record> iceberg;
+            try {
+                iceberg = super.eqDeletedRowFilter();
+            } catch (RuntimeException | Error e) {
+                shared.closeAfterFailure();
+                throw e;
+            }
+            if (shared.isEmpty()) {
+                eqDeletedRows = iceberg;
+            } else {
+                Predicate<StructLike> deleted = shared.isDeleted(requiredSchema());
+                eqDeletedRows = iceberg.and(record -> !deleted.test(asStructLike(record)));
+            }
+        }
+        return eqDeletedRows;
+    }
+
+    /** @return {@code rows}, giving the shared delete sets back when it is closed */
+    <T> CloseableIterable<T> releasingSharedDeletes(CloseableIterable<T> rows) {
+        if (shared.isEmpty()) {
+            return rows;
+        }
+        return CloseableIterable.combine(rows, () -> {
+            try {
+                rows.close();
+            } finally {
+                shared.close();
+            }
+        });
+    }
+
+    void releaseSharedDeletes() {
+        shared.close();
     }
 }
