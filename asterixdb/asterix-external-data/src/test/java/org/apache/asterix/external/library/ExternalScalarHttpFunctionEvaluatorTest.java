@@ -26,6 +26,8 @@ import static org.junit.Assert.fail;
 import java.util.Map;
 
 import org.apache.asterix.common.exceptions.ErrorCode;
+import org.apache.asterix.common.exceptions.RuntimeDataException;
+import org.apache.asterix.common.functions.HttpFunctionStats.Counter;
 import org.apache.http.Header;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.junit.Test;
@@ -62,5 +64,30 @@ public class ExternalScalarHttpFunctionEvaluatorTest {
             assertFalse(e.getMessage(), e.getMessage().contains(SECRET));
             assertNull(e.getCause());
         }
+    }
+
+    @Test
+    public void failuresAreCountedByKind() {
+        assertEquals(Counter.FAILED_STATUS, ExternalScalarHttpFunctionEvaluator
+                .getFailureCounter(new RuntimeDataException(ErrorCode.EXTERNAL_HTTP_FUNCTION_HTTP_ERROR, "u", 500)));
+        assertEquals(Counter.FAILED_TIMEOUT, ExternalScalarHttpFunctionEvaluator
+                .getFailureCounter(new RuntimeDataException(ErrorCode.EXTERNAL_HTTP_FUNCTION_TIMEOUT, "u", 5)));
+        assertEquals(Counter.FAILED_OTHER, ExternalScalarHttpFunctionEvaluator.getFailureCounter(
+                new RuntimeDataException(ErrorCode.EXTERNAL_HTTP_FUNCTION_INVALID_OPTION, "o", "v")));
+        assertEquals(Counter.FAILED_OTHER, ExternalScalarHttpFunctionEvaluator.getFailureCounter(
+                new RuntimeDataException(ErrorCode.EXTERNAL_HTTP_FUNCTION_REQUEST_FAILED, "u", "e")));
+        // a code no kind maps, as an endpoint resolver can raise, is not taken for a refusal
+        assertEquals(Counter.FAILED_OTHER, ExternalScalarHttpFunctionEvaluator
+                .getFailureCounter(new RuntimeDataException(ErrorCode.ILLEGAL_STATE, "unresolved")));
+        // the egress policy's refusal counts as one whatever its code, even one of the call's own
+        assertEquals(Counter.FAILED_BLOCKED, ExternalScalarHttpFunctionEvaluator.getFailureCounter(
+                HttpFunctionConnectionManager.markRefusal(new RuntimeDataException(ErrorCode.ILLEGAL_STATE, "no"))));
+        assertEquals(Counter.FAILED_BLOCKED,
+                ExternalScalarHttpFunctionEvaluator.getFailureCounter(HttpFunctionConnectionManager
+                        .markRefusal(new RuntimeDataException(ErrorCode.EXTERNAL_HTTP_FUNCTION_HTTP_ERROR, "u", 403))));
+        assertEquals(Counter.FAILED_OTHER,
+                ExternalScalarHttpFunctionEvaluator.getFailureCounter(HyracksDataException.create(new Exception())));
+        assertEquals(Counter.FAILED_OTHER,
+                ExternalScalarHttpFunctionEvaluator.getFailureCounter(new IllegalStateException()));
     }
 }

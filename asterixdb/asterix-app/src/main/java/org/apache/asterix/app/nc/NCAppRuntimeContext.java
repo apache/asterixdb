@@ -65,6 +65,7 @@ import org.apache.asterix.common.context.GlobalVirtualBufferCache;
 import org.apache.asterix.common.context.IStorageComponentProvider;
 import org.apache.asterix.common.external.IExternalStatsTracker;
 import org.apache.asterix.common.functions.HttpFunctionRateLimiter;
+import org.apache.asterix.common.functions.HttpFunctionStats;
 import org.apache.asterix.common.functions.IHttpEgressPolicy;
 import org.apache.asterix.common.functions.IHttpEndpointResolver;
 import org.apache.asterix.common.library.ILibraryManager;
@@ -190,6 +191,7 @@ public class NCAppRuntimeContext implements INcApplicationContext {
     private volatile ResultSet resultSet;
     private volatile CloseableHttpClient httpFunctionClient;
     private final HttpFunctionRateLimiter httpFunctionRateLimiter;
+    private final HttpFunctionStats httpFunctionStats = new HttpFunctionStats();
     private IIndexCheckpointManagerProvider indexCheckpointManagerProvider;
     private IReplicaManager replicaManager;
     private IReceptionist receptionist;
@@ -808,6 +810,11 @@ public class NCAppRuntimeContext implements INcApplicationContext {
     @Override
     public HttpFunctionRateLimiter getHttpFunctionRateLimiter() {
         return httpFunctionRateLimiter;
+    }
+
+    @Override
+    public HttpFunctionStats getHttpFunctionStats() {
+        return httpFunctionStats;
     }
 
     /**

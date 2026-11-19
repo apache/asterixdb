@@ -144,13 +144,13 @@ public final class HttpFunctionConnectionManager {
         try {
             return client.execute(request, handler, context);
         } catch (EgressRefusedException e) {
-            throw e.getRefusal();
+            throw markRefusal(e.getRefusal());
         } catch (HyracksDataException e) {
             // an error the response raised, already in its final form
             throw e;
         } catch (IOException e) {
             if (e instanceof ClientProtocolException && e.getCause() instanceof RequestRefusedException refused) {
-                throw refused.getRefusal();
+                throw markRefusal(refused.getRefusal());
             }
             if (caller.isInterrupted()) {
                 // the interrupt stays set, so that the job is reported as cancelled rather than as failed
@@ -329,6 +329,40 @@ public final class HttpFunctionConnectionManager {
         private static SSLConnectionSocketFactory select(HttpContext context) {
             Object factory = context.getAttribute(SOCKET_FACTORY_ATTRIBUTE);
             return factory == null ? DEFAULT : (SSLConnectionSocketFactory) factory;
+        }
+    }
+
+    /**
+     * @return whether {@code e} is a refusal of the egress policy that {@link #execute} raised. A refusal reaches the
+     *         caller as the policy raised it, whatever its error code, so it is told apart by a mark rather than by
+     *         its code.
+     */
+    static boolean isEgressRefusal(Throwable e) {
+        for (Throwable suppressed : e.getSuppressed()) {
+            if (suppressed instanceof EgressRefusal) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // a policy may raise the same exception each time, which is marked once
+    static HyracksDataException markRefusal(HyracksDataException refusal) {
+        synchronized (refusal) {
+            if (!isEgressRefusal(refusal)) {
+                refusal.addSuppressed(new EgressRefusal());
+            }
+        }
+        return refusal;
+    }
+
+    /** The mark of a refusal of the egress policy, which {@link #isEgressRefusal(Throwable)} looks for. */
+    private static final class EgressRefusal extends Exception {
+
+        private static final long serialVersionUID = 1L;
+
+        private EgressRefusal() {
+            super("refused by the egress policy", null, false, false);
         }
     }
 

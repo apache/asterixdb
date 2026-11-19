@@ -53,6 +53,9 @@ import org.apache.asterix.common.functions.HttpFunctionConstants;
 import org.apache.asterix.common.functions.HttpFunctionMethod;
 import org.apache.asterix.common.functions.HttpFunctionOnError;
 import org.apache.asterix.common.functions.HttpFunctionRateLimiter;
+import org.apache.asterix.common.functions.HttpFunctionStats;
+import org.apache.asterix.common.functions.HttpFunctionStats.Counter;
+import org.apache.asterix.common.functions.HttpFunctionStats.Counters;
 import org.apache.asterix.dataflow.data.nontagged.printers.json.clean.AObjectPrinterFactory;
 import org.apache.asterix.external.parser.JSONDataParser;
 import org.apache.asterix.external.parser.factory.JSONDataParserFactory;
@@ -150,6 +153,10 @@ class ExternalScalarHttpFunctionEvaluator extends ExternalScalarFunctionEvaluato
     private static final Set<IError> NULL_ON_ERRORS = Set.of(ErrorCode.EXTERNAL_HTTP_FUNCTION_REQUEST_FAILED,
             ErrorCode.EXTERNAL_HTTP_FUNCTION_SIZE_LIMIT_EXCEEDED, ErrorCode.EXTERNAL_HTTP_FUNCTION_HTTP_ERROR,
             ErrorCode.EXTERNAL_HTTP_FUNCTION_TIMEOUT, ErrorCode.EXTERNAL_HTTP_FUNCTION_RATE_LIMITED);
+    // the failures with a kind of their own; any other error, with or without a code, is FAILED_OTHER
+    private static final Map<IError, Counter> FAILURE_COUNTERS = Map.of(ErrorCode.EXTERNAL_HTTP_FUNCTION_HTTP_ERROR,
+            Counter.FAILED_STATUS, ErrorCode.EXTERNAL_HTTP_FUNCTION_TIMEOUT, Counter.FAILED_TIMEOUT,
+            ErrorCode.EXTERNAL_HTTP_FUNCTION_RATE_LIMITED, Counter.FAILED_RATE_LIMITED);
 
     private final INcApplicationContext appCtx;
     private final SourceLocation sourceLoc;
@@ -158,6 +165,8 @@ class ExternalScalarHttpFunctionEvaluator extends ExternalScalarFunctionEvaluato
     private final boolean nullOnError;
     private final IWarningCollector warningCollector;
     private final HttpFunctionRateLimiter rateLimiter;
+    private final HttpFunctionStats stats;
+    private Counters counters;
     private final HttpFunctionMethod method;
     private final HttpFunctionBodyFormat argumentFormat;
     private final ContentType bodyContentType;
@@ -198,6 +207,8 @@ class ExternalScalarHttpFunctionEvaluator extends ExternalScalarFunctionEvaluato
     private long deadlineNanos;
     private int throttledStatus;
     private long retryAfterNanos;
+    // the size of the request being sent, which each attempt to send it adds to the bytes sent
+    private long requestSize;
 
     // resolved by the first call that sends a request
     private CloseableHttpClient client;
@@ -221,6 +232,7 @@ class ExternalScalarHttpFunctionEvaluator extends ExternalScalarFunctionEvaluato
                 == HttpFunctionOnError.NULL;
         warningCollector = ctx.getWarningCollector();
         rateLimiter = appCtx.getHttpFunctionRateLimiter();
+        stats = appCtx.getHttpFunctionStats();
         method = HttpFunctionMethod.valueOf(resources.get(HttpFunctionConstants.OPTION_METHOD));
         urlencode = Boolean.parseBoolean(resources.get(HttpFunctionConstants.OPTION_URLENCODE));
         String timeout = resources.get(HttpFunctionConstants.OPTION_TIMEOUT);
@@ -285,14 +297,25 @@ class ExternalScalarHttpFunctionEvaluator extends ExternalScalarFunctionEvaluato
             PointableHelper.setNull(result);
             return;
         }
-        if (client == null) {
-            resolveEndpoint();
-        }
-        deadlineNanos = System.nanoTime() + timeoutNanos;
-        String token = tokenSource == null ? null : tokenSource.getToken(deadlineNanos, null);
-        if (!send(token, token != null)) {
-            // a token can be revoked before it expires, so a rejected one is worth replacing once
-            send(tokenSource.getToken(deadlineNanos, token), false);
+        long startNanos = System.nanoTime();
+        deadlineNanos = startNanos + timeoutNanos;
+        counters = stats.getFunctionCounters(finfo.getFunctionIdentifier());
+        counters.increment(Counter.CALLS);
+        try {
+            // counted as a call, so that an endpoint that cannot be resolved or an invalid option counts as a failure
+            if (client == null) {
+                resolveEndpoint();
+            }
+            String token = tokenSource == null ? null : tokenSource.getToken(deadlineNanos, null);
+            if (!send(token, token != null)) {
+                // a token can be revoked before it expires, so a rejected one is worth replacing once
+                send(tokenSource.getToken(deadlineNanos, token), false);
+            }
+        } catch (HyracksDataException | RuntimeException e) {
+            countFailure(e);
+            throw e;
+        } finally {
+            counters.addCallNanos(System.nanoTime() - startNanos);
         }
         result.set(resultStorage);
     }
@@ -359,7 +382,8 @@ class ExternalScalarHttpFunctionEvaluator extends ExternalScalarFunctionEvaluato
             requestHeadersSize += getHeaderSize(HttpHeaders.AUTHORIZATION, authorization);
         }
         // the whole request, whatever its method: its URL, its headers and its body
-        checkRequestSize((long) urlBuilder.length() + requestHeadersSize + bodySize);
+        requestSize = (long) urlBuilder.length() + requestHeadersSize + bodySize;
+        checkRequestSize(requestSize);
         return request;
     }
 
@@ -499,17 +523,20 @@ class ExternalScalarHttpFunctionEvaluator extends ExternalScalarFunctionEvaluato
             for (int retries = 0;; retries++) {
                 retryOnThrottled = retries < maxRetries;
                 waitForRateLimiter();
+                counters.add(Counter.BYTES_SENT, requestSize);
                 Outcome outcome = HttpFunctionConnectionManager.execute(client, request, context, deadlineNanos,
                         responseHandler, sourceLoc, urlTemplate.getDisplayUrl(), timeoutSeconds);
                 if (outcome != Outcome.THROTTLED) {
                     return outcome == Outcome.RESULT;
                 }
                 waitToRetry(retries);
+                counters.increment(Counter.RETRIES);
             }
         } catch (HyracksDataException e) {
             if (!nullOnError || tokenRejected || !isNullOnError(e)) {
                 throw e;
             }
+            countFailure(e);
             warnNull(e);
             resultStorage.assign(PointableHelper.NULL_REF);
             return true;
@@ -520,6 +547,9 @@ class ExternalScalarHttpFunctionEvaluator extends ExternalScalarFunctionEvaluato
     // fails a call, or makes it NULL; cancelling the query still interrupts it
     private void waitForRateLimiter() throws HyracksDataException {
         long waitNanos = rateLimiter.reserve(System.nanoTime());
+        if (waitNanos != 0) {
+            counters.increment(Counter.RATE_LIMITED);
+        }
         sleep(waitNanos);
         deadlineNanos += waitNanos;
     }
@@ -559,6 +589,23 @@ class ExternalScalarHttpFunctionEvaluator extends ExternalScalarFunctionEvaluato
         return !Thread.currentThread().isInterrupted() && e.getError().filter(NULL_ON_ERRORS::contains).isPresent()
                 && ExceptionUtils.indexOfType(e, CertificateException.class) < 0
                 && ExceptionUtils.indexOfType(e, SSLPeerUnverifiedException.class) < 0;
+    }
+
+    // a cancelled call has not failed
+    private void countFailure(Exception e) {
+        if (!Thread.currentThread().isInterrupted()) {
+            counters.increment(getFailureCounter(e));
+        }
+    }
+
+    // the egress policy's refusal reaches the call as the policy raised it, whatever its code, so it is told by its mark
+    static Counter getFailureCounter(Exception e) {
+        if (HttpFunctionConnectionManager.isEgressRefusal(e)) {
+            return Counter.FAILED_BLOCKED;
+        }
+        Counter counter = e instanceof HyracksDataException hde ? hde.getError().map(FAILURE_COUNTERS::get).orElse(null)
+                : null;
+        return counter == null ? Counter.FAILED_OTHER : counter;
     }
 
     private void warnNull(HyracksDataException e) {
@@ -643,6 +690,7 @@ class ExternalScalarHttpFunctionEvaluator extends ExternalScalarFunctionEvaluato
     // releases the connection at the end of the body, and closes it otherwise.
     private void readBody(InputStream content) throws IOException {
         for (int read = content.read(readBuffer); read >= 0; read = content.read(readBuffer)) {
+            counters.add(Counter.BYTES_RECEIVED, read);
             if (read > maxResponseSize - responseBuffer.size()) {
                 throw new RuntimeDataException(ErrorCode.EXTERNAL_HTTP_FUNCTION_SIZE_LIMIT_EXCEEDED, sourceLoc,
                         RESPONSE, urlTemplate.getDisplayUrl(), maxResponseSize);

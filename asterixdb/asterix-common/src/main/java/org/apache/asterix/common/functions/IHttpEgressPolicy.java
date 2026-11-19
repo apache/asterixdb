@@ -30,6 +30,9 @@ import org.apache.hyracks.api.exceptions.HyracksDataException;
  * a host is judged by where it points now rather than when the function was created. A request sent through the
  * proxy of {@link #getProxy()} is resolved by the proxy, so only its host name is judged here; the proxy itself is
  * not judged.
+ * <p>
+ * A refusal is a {@link HyracksDataException}, which reaches the query as the policy raised it. The call statistics
+ * count it as a refusal whatever its error code.
  */
 @FunctionalInterface
 public interface IHttpEgressPolicy {

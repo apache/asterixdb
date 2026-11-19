@@ -402,6 +402,14 @@ public final class HttpFunctionMockServer {
         respond(exchange, HTTP_OK, APPLICATION_JSON, OBJECT_MAPPER.writeValueAsBytes(response));
     }
 
+    /**
+     * Issues a token to {@code clientId} as its token endpoint would, so that the token issued to it before is no
+     * longer accepted.
+     */
+    public void revokeToken(String clientId) {
+        issueToken(clientId, null);
+    }
+
     private synchronized String issueToken(String clientId, String scope) {
         String token = clientId + TOKEN_PART_SEPARATOR + issuedTokenCounts.merge(clientId, 1, Integer::sum);
         if (scope != null) {

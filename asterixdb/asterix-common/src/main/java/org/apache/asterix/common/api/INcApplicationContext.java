@@ -25,6 +25,7 @@ import java.util.concurrent.Executor;
 import org.apache.asterix.common.cloud.IPartitionBootstrapper;
 import org.apache.asterix.common.context.IStorageComponentProvider;
 import org.apache.asterix.common.functions.HttpFunctionRateLimiter;
+import org.apache.asterix.common.functions.HttpFunctionStats;
 import org.apache.asterix.common.functions.IHttpEndpointResolver;
 import org.apache.asterix.common.library.ILibraryManager;
 import org.apache.asterix.common.replication.IReplicationChannel;
@@ -180,4 +181,9 @@ public interface INcApplicationContext extends IApplicationContext {
      * @return the limiter of the rate at which external HTTP functions send requests from this node
      */
     HttpFunctionRateLimiter getHttpFunctionRateLimiter();
+
+    /**
+     * @return the counts of the calls of external HTTP functions on this node
+     */
+    HttpFunctionStats getHttpFunctionStats();
 }

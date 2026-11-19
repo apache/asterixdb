@@ -238,7 +238,9 @@ public class HttpFunctionConnectionManagerTest {
             fail("expected the policy to refuse the request");
         } catch (HyracksDataException e) {
             assertSame(refusal, e);
+            assertTrue(HttpFunctionConnectionManager.isEgressRefusal(e));
         }
+        assertFalse(HttpFunctionConnectionManager.isEgressRefusal(new HyracksDataException("failed")));
         assertEquals(List.of("127.0.0.1 via null"), policy.checked);
         assertEquals(0, connections.get());
     }
@@ -249,10 +251,17 @@ public class HttpFunctionConnectionManagerTest {
         // the hanging server stands in for the proxy
         ProxyPolicy policy = new ProxyPolicy(URI.create("http://127.0.0.1:" + server.getLocalPort()), refusal);
         try (CloseableHttpClient refusing = HttpFunctionConnectionManager.createClient(policy)) {
-            execute(refusing, new HttpGet("http://target.invalid/x"), LONG_TIMEOUT_MILLIS, response -> null);
-            fail("expected the policy to refuse the request");
-        } catch (HyracksDataException e) {
-            assertSame(refusal, e);
+            // the policy raises the same exception each time, which is marked once
+            for (int i = 0; i < 2; i++) {
+                try {
+                    execute(refusing, new HttpGet("http://target.invalid/x"), LONG_TIMEOUT_MILLIS, response -> null);
+                    fail("expected the policy to refuse the request");
+                } catch (HyracksDataException e) {
+                    assertSame(refusal, e);
+                    assertTrue(HttpFunctionConnectionManager.isEgressRefusal(e));
+                    assertEquals(1, e.getSuppressed().length);
+                }
+            }
         }
         assertEquals(0, connections.get());
     }
