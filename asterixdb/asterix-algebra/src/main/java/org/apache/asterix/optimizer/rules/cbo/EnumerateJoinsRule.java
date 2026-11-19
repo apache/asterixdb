@@ -240,6 +240,12 @@ public class EnumerateJoinsRule implements IAlgebraicRewriteRule {
             return cleanUp();
         }
 
+        // the sample queries would see MISSING for the result of an external call, which an unnest or a key turns into
+        // a wrong estimate, such as an unnested side of about no rows
+        if (AnalysisUtil.externalCallReachesKey(op)) {
+            return fallBackToRbo(context, RboReason.OTHER);
+        }
+
         if (LOGGER.isTraceEnabled()) {
             viewInPlan = new ALogicalPlanImpl(opRef).toString(); //useful when debugging
         }

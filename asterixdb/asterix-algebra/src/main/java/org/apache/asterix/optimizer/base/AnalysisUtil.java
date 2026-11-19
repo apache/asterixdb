@@ -22,7 +22,12 @@ import java.io.DataInputStream;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import org.apache.asterix.common.dataflow.ICcApplicationContext;
 import org.apache.asterix.common.exceptions.CompilationException;
@@ -55,15 +60,26 @@ import org.apache.hyracks.algebricks.core.algebra.base.LogicalExpressionTag;
 import org.apache.hyracks.algebricks.core.algebra.base.LogicalOperatorTag;
 import org.apache.hyracks.algebricks.core.algebra.base.LogicalVariable;
 import org.apache.hyracks.algebricks.core.algebra.expressions.AbstractFunctionCallExpression;
+import org.apache.hyracks.algebricks.core.algebra.expressions.ConstantExpression;
 import org.apache.hyracks.algebricks.core.algebra.expressions.IVariableTypeEnvironment;
 import org.apache.hyracks.algebricks.core.algebra.expressions.VariableReferenceExpression;
 import org.apache.hyracks.algebricks.core.algebra.functions.FunctionIdentifier;
+import org.apache.hyracks.algebricks.core.algebra.operators.logical.AbstractAssignOperator;
+import org.apache.hyracks.algebricks.core.algebra.operators.logical.AbstractBinaryJoinOperator;
 import org.apache.hyracks.algebricks.core.algebra.operators.logical.AbstractLogicalOperator;
+import org.apache.hyracks.algebricks.core.algebra.operators.logical.AbstractOperatorWithNestedPlans;
+import org.apache.hyracks.algebricks.core.algebra.operators.logical.AbstractUnnestOperator;
+import org.apache.hyracks.algebricks.core.algebra.operators.logical.DistinctOperator;
 import org.apache.hyracks.algebricks.core.algebra.operators.logical.DistributeResultOperator;
+import org.apache.hyracks.algebricks.core.algebra.operators.logical.GroupByOperator;
 import org.apache.hyracks.algebricks.core.algebra.operators.logical.OrderOperator;
+import org.apache.hyracks.algebricks.core.algebra.operators.logical.SelectOperator;
+import org.apache.hyracks.algebricks.core.algebra.operators.logical.UnionAllOperator;
 import org.apache.hyracks.algebricks.core.algebra.operators.logical.UnnestMapOperator;
 import org.apache.hyracks.algebricks.core.algebra.operators.logical.WindowOperator;
+import org.apache.hyracks.algebricks.core.algebra.operators.logical.visitors.VariableUtilities;
 import org.apache.hyracks.algebricks.core.algebra.plan.ALogicalPlanImpl;
+import org.apache.hyracks.algebricks.core.algebra.util.OperatorPropertiesUtil;
 import org.apache.hyracks.algebricks.core.rewriter.base.IRuleSetKind;
 import org.apache.hyracks.api.comm.IFrame;
 import org.apache.hyracks.api.comm.VSizeFrame;
@@ -240,9 +256,16 @@ public class AnalysisUtil {
         return true;
     }
 
+    /**
+     * Runs {@code topOp}, a copy the caller no longer needs, while compiling another query. External function calls
+     * are removed from it first (see {@link #removeExternalFunctionCalls}).
+     */
     public static List<List<IAObject>> runQuery(Mutable<ILogicalOperator> topOp, List<LogicalVariable> resultVars,
             IOptimizationContext queryOptCtx, IRuleSetKind ruleSetKind) throws AlgebricksException {
 
+        if (removeExternalFunctionCalls(topOp.getValue(), new HashSet<>(), true)) {
+            OperatorPropertiesUtil.typeOpRec(topOp, queryOptCtx);
+        }
         MetadataProvider metadataProvider = (MetadataProvider) queryOptCtx.getMetadataProvider();
         ICcApplicationContext appCtx = metadataProvider.getApplicationContext();
         TxnId mainTxnId = metadataProvider.getTxnId();
@@ -321,5 +344,178 @@ public class AnalysisUtil {
         } finally {
             metadataProvider.setTxnId(mainTxnId);
         }
+    }
+
+    /**
+     * @return whether the value of any of {@code vars} depends on an external function call in {@code op} or an
+     *         operator below it. {@link #runQuery} replaces such a value by MISSING, so a caller that reads the values
+     *         themselves, rather than how many there are, gets wrong ones.
+     */
+    public static boolean dependsOnExternalCall(ILogicalOperator op, Collection<LogicalVariable> vars)
+            throws AlgebricksException {
+        Set<LogicalVariable> tainted = new HashSet<>();
+        removeExternalFunctionCalls(op, tainted, false);
+        return vars.stream().anyMatch(tainted::contains);
+    }
+
+    /**
+     * @return whether the result of an external function call in {@code op} or an operator below it reaches an unnest,
+     *         a join condition, or a group or distinct key. {@link #runQuery} replaces that result by MISSING, which
+     *         there gives a wrong estimate rather than an approximate one: an unnest of MISSING produces no tuples,
+     *         and MISSING keys are all one value.
+     */
+    public static boolean externalCallReachesKey(ILogicalOperator op) throws AlgebricksException {
+        Set<LogicalVariable> tainted = new HashSet<>();
+        removeExternalFunctionCalls(op, tainted, false);
+        return reachesKey(op, tainted);
+    }
+
+    private static boolean reachesKey(ILogicalOperator op, Set<LogicalVariable> tainted) {
+        boolean reaches = false;
+        if (op instanceof AbstractUnnestOperator unnest) {
+            reaches = dependsOnExternalCall(unnest.getExpressionRef().getValue(), tainted);
+        } else if (op instanceof AbstractBinaryJoinOperator join) {
+            reaches = dependsOnExternalCall(join.getCondition().getValue(), tainted);
+        } else if (op instanceof GroupByOperator groupBy) {
+            reaches = groupBy.getGroupByList().stream()
+                    .anyMatch(key -> dependsOnExternalCall(key.getRight().getValue(), tainted));
+        } else if (op instanceof DistinctOperator distinct) {
+            reaches = distinct.getExpressions().stream().anyMatch(key -> dependsOnExternalCall(key.getValue(), tainted));
+        }
+        if (reaches) {
+            return true;
+        }
+        if (op instanceof AbstractOperatorWithNestedPlans nestedPlansOp) {
+            for (ILogicalPlan plan : nestedPlansOp.getNestedPlans()) {
+                for (Mutable<ILogicalOperator> root : plan.getRoots()) {
+                    if (reachesKey(root.getValue(), tainted)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        for (Mutable<ILogicalOperator> input : op.getInputs()) {
+            if (reachesKey(input.getValue(), tainted)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Keeps a query run while compiling another, e.g. on a sample, from calling external functions, which may be slow,
+     * cost money or act on the world. A filter conjunct that depends on one is dropped, which gives it selectivity
+     * 1.0; any other call is replaced by MISSING. That is approximate only where the sample query carries the value
+     * along: a plan whose external results reach an unnest, a join condition or a group key is left to the rule-based
+     * optimizer and gets no static range map (see {@link #externalCallReachesKey}), and neither does a sort key that
+     * depends on one (see {@link #dependsOnExternalCall(ILogicalOperator, Collection)}).
+     *
+     * @param tainted the variables whose values depend on external calls, which this adds to
+     * @param remove {@code false} to only find {@code tainted}, changing nothing
+     * @return whether {@code op} or an operator below it changed
+     */
+    private static boolean removeExternalFunctionCalls(ILogicalOperator op, Set<LogicalVariable> tainted,
+            boolean remove) throws AlgebricksException {
+        boolean changed = false;
+        for (Mutable<ILogicalOperator> input : op.getInputs()) {
+            changed |= removeExternalFunctionCalls(input.getValue(), tainted, remove);
+        }
+        if (op instanceof AbstractOperatorWithNestedPlans nestedPlansOp) {
+            for (ILogicalPlan plan : nestedPlansOp.getNestedPlans()) {
+                for (Mutable<ILogicalOperator> root : plan.getRoots()) {
+                    changed |= removeExternalFunctionCalls(root.getValue(), tainted, remove);
+                }
+            }
+        }
+        if (op instanceof SelectOperator || op instanceof AbstractBinaryJoinOperator) {
+            Mutable<ILogicalExpression> condition = op instanceof SelectOperator select ? select.getCondition()
+                    : ((AbstractBinaryJoinOperator) op).getCondition();
+            List<Mutable<ILogicalExpression>> conjuncts = new ArrayList<>();
+            if (!condition.getValue().splitIntoConjuncts(conjuncts)) {
+                conjuncts.add(condition);
+            }
+            for (Mutable<ILogicalExpression> conjunct : conjuncts) {
+                if (remove && dependsOnExternalCall(conjunct.getValue(), tainted)) {
+                    conjunct.setValue(ConstantExpression.TRUE);
+                    changed = true;
+                }
+            }
+        } else if (op instanceof UnionAllOperator union) {
+            // a union has no expressions; each output carries the values of its inputs
+            for (Triple<LogicalVariable, LogicalVariable, LogicalVariable> mapping : union.getVariableMappings()) {
+                if (tainted.contains(mapping.first) || tainted.contains(mapping.second)) {
+                    tainted.add(mapping.third);
+                }
+            }
+        } else {
+            List<Mutable<ILogicalExpression>> dependent = new ArrayList<>();
+            op.acceptExpressionTransform(expr -> {
+                if (dependsOnExternalCall(expr.getValue(), tainted)) {
+                    dependent.add(expr);
+                }
+                return false;
+            });
+            if (!dependent.isEmpty()) {
+                // an output computed by its own expression depends on the call only if that expression does; any other
+                // expression, such as an unnest's, a group key or a window's partitioning, shapes every output
+                Map<Mutable<ILogicalExpression>, LogicalVariable> outputs = getOutputsByExpression(op);
+                if (outputs.keySet().containsAll(dependent)) {
+                    dependent.forEach(expr -> tainted.add(outputs.get(expr)));
+                } else {
+                    VariableUtilities.getProducedVariables(op, tainted);
+                }
+                for (Mutable<ILogicalExpression> expr : dependent) {
+                    if (remove) {
+                        changed |= replaceExternalCalls(expr);
+                    }
+                }
+            }
+        }
+        return changed;
+    }
+
+    // the outputs of op that each come from an expression of their own, by that expression, compared by identity
+    private static Map<Mutable<ILogicalExpression>, LogicalVariable> getOutputsByExpression(ILogicalOperator op) {
+        Map<Mutable<ILogicalExpression>, LogicalVariable> outputs = new IdentityHashMap<>();
+        if (op instanceof AbstractAssignOperator assign) {
+            for (int i = 0; i < assign.getExpressions().size(); i++) {
+                outputs.put(assign.getExpressions().get(i), assign.getVariables().get(i));
+            }
+        } else if (op instanceof WindowOperator window) {
+            for (int i = 0; i < window.getExpressions().size(); i++) {
+                outputs.put(window.getExpressions().get(i), window.getVariables().get(i));
+            }
+        } else if (op instanceof GroupByOperator groupBy) {
+            for (Pair<LogicalVariable, Mutable<ILogicalExpression>> decor : groupBy.getDecorList()) {
+                outputs.put(decor.getRight(), decor.getLeft());
+            }
+        }
+        return outputs;
+    }
+
+    private static boolean dependsOnExternalCall(ILogicalExpression expr, Set<LogicalVariable> tainted) {
+        return switch (expr.getExpressionTag()) {
+            case VARIABLE -> tainted.contains(((VariableReferenceExpression) expr).getVariableReference());
+            case FUNCTION_CALL -> ((AbstractFunctionCallExpression) expr).getFunctionInfo().isExternal()
+                    || ((AbstractFunctionCallExpression) expr).getArguments().stream()
+                            .anyMatch(arg -> dependsOnExternalCall(arg.getValue(), tainted));
+            default -> false;
+        };
+    }
+
+    private static boolean replaceExternalCalls(Mutable<ILogicalExpression> exprRef) {
+        if (exprRef.getValue().getExpressionTag() != LogicalExpressionTag.FUNCTION_CALL) {
+            return false;
+        }
+        AbstractFunctionCallExpression call = (AbstractFunctionCallExpression) exprRef.getValue();
+        if (call.getFunctionInfo().isExternal()) {
+            exprRef.setValue(ConstantExpression.MISSING);
+            return true;
+        }
+        boolean changed = false;
+        for (Mutable<ILogicalExpression> arg : call.getArguments()) {
+            changed |= replaceExternalCalls(arg);
+        }
+        return changed;
     }
 }

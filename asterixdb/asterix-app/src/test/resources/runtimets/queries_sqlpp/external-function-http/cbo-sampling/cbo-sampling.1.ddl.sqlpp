@@ -1,0 +1,30 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+DROP DATAVERSE test IF EXISTS;
+CREATE DATAVERSE test;
+USE test;
+
+CREATE TYPE IdType AS { id: int };
+CREATE DATASET Orders(IdType) PRIMARY KEY id;
+CREATE DATASET Customers(IdType) PRIMARY KEY id;
+
+-- /throttled counts the requests for its key, which no other test uses, and answers with that count
+CREATE EXTERNAL FUNCTION counted(id) AT 'http://127.0.0.1:19371/throttled/200/0/cbo-sampling';
+-- /echo answers a POST with its JSON body, so items(a).body.a is a again
+CREATE EXTERNAL FUNCTION items(a) AT 'http://127.0.0.1:19371/echo' WITH { "method": "post" };

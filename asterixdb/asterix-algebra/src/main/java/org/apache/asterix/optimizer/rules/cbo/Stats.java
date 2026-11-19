@@ -85,6 +85,8 @@ import org.apache.logging.log4j.Logger;
 
 public class Stats {
     private static final Logger LOGGER = LogManager.getLogger();
+    // bytes assumed for a variable whose size cannot be sampled, as JoinNode does when the sample has no rows
+    private static final long EXTERNAL_RESULT_SIZE = 100;
     private final IOptimizationContext optCtx;
     private final JoinEnum joinEnum;
 
@@ -1110,7 +1112,9 @@ public class Stats {
             vars2.add(new MutableObject<>(varRefExpr));
             ScalarFunctionCallExpression func = new ScalarFunctionCallExpression(
                     FunctionUtil.getFunctionInfo(BuiltinFunctions.SERIALIZED_SIZE), vars2);
-            exprs.add(new MutableObject<>(func));
+            // the sample query sees MISSING, of 1 byte, for an external call's result
+            exprs.add(new MutableObject<>(AnalysisUtil.dependsOnExternalCall(logOp, List.of(lv))
+                    ? new ConstantExpression(new AsterixConstantValue(new AInt64(EXTERNAL_RESULT_SIZE))) : func));
             newVar = newCtx.newVar();
             newVars.add(newVar);
         }

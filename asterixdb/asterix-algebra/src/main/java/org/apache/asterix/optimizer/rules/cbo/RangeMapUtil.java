@@ -215,6 +215,17 @@ public final class RangeMapUtil {
                 partitioningColumns.add(new OrderColumn(v, p.getLeft().getKind()));
             }
         }
+        // the sample query would see MISSING for a key that depends on an external call, and every split point would be
+        // MISSING: all the real keys would sort above them, onto one partition. Nor are the sampled rows right if such a
+        // result reaches an unnest or a join condition.
+        List<LogicalVariable> partitioningVars = new ArrayList<>(partitioningColumns.size());
+        for (OrderColumn column : partitioningColumns) {
+            partitioningVars.add(column.getColumn());
+        }
+        ILogicalOperator input = rootOrd.getInputs().get(0).getValue();
+        if (AnalysisUtil.dependsOnExternalCall(input, partitioningVars) || AnalysisUtil.externalCallReachesKey(input)) {
+            return false;
+        }
         RangeMap rm = RangeMapUtil.rangeSplitHelperFunction(optCtx, rootOrd.getInputs().get(0).getValue(),
                 partitioningColumns);
         if (rm != null) {
