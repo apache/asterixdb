@@ -42,7 +42,7 @@ spec:
     spec:
       containers:
         - name: cc
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          image: {{ include "asterixdb.image" . | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: [ "/opt/apache-asterixdb/bin/asterixcc" ]
           args: [ "-config-file", "/etc/asterixdb/cc.conf", "-address", "$(POD_IP)" ]
@@ -74,7 +74,7 @@ spec:
             - name: config
               mountPath: /etc/asterixdb/
         - name: log
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          image: {{ include "asterixdb.image" . | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: [ "tail", "-n", "+1", "-F", "/var/lib/asterix/logs/cc.log" ]
           volumeMounts:

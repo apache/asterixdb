@@ -68,7 +68,7 @@ spec:
                 name: {{ .Release.Name }}-s3-credentials
       containers:
         - name: nc
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          image: {{ include "asterixdb.image" . | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: [ "/opt/apache-asterixdb/bin/asterixnc" ]
           args: [ "-config-file", "/etc/asterixdb/cc.conf", "-node-id", "$(POD_NAME)", "-address", "$(POD_IP)",
@@ -97,7 +97,7 @@ spec:
             - name: config
               mountPath: /etc/asterixdb/
         - name: log
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          image: {{ include "asterixdb.image" . | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: [ "tail", "-n", "+1", "-F", "/var/lib/asterix/logs/nc-$(POD_NAME).log" ]
           env:

@@ -27,10 +27,11 @@ storagePartitions: 8
 
 logLevel: INFO
 
-# Image built by the podman.img profile of asterix-podman.
+# Image built by the podman.img profile of asterix-podman. An empty tag uses
+# the chart's appVersion, i.e. the AsterixDB release the chart was packaged with.
 image:
   repository: docker.io/apache/asterixdb
-  tag: latest
+  tag: ""
   pullPolicy: IfNotPresent
 
 # HTTP basic auth for the CC and NC APIs. An empty password generates one,

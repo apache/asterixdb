@@ -89,3 +89,10 @@ Name of the Secret holding the API credential file
 {{- define "asterixdb.authSecretName" -}}
 {{- default (printf "%s-auth" .Release.Name) .Values.auth.existingSecret }}
 {{- end }}
+
+{{/*
+AsterixDB image; the tag defaults to the chart's appVersion, so a released chart deploys its own release's image.
+*/}}
+{{- define "asterixdb.image" -}}
+{{- printf "%s:%s" .Values.image.repository (.Values.image.tag | default .Chart.AppVersion) }}
+{{- end }}

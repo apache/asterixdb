@@ -200,6 +200,7 @@
                         <configuration>
                             <chartDirectory>${project.basedir}/../asterix-helm/src/main</chartDirectory>
                             <appVersion>${project.version}</appVersion>
+                            <chartVersion>${project.version}</chartVersion>
                             <helmVersion>4.3.1</helmVersion>
                             <autoDetectLocalHelmBinary>false</autoDetectLocalHelmBinary>
                         </configuration>
