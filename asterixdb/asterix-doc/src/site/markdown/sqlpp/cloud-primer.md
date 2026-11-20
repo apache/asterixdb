@@ -49,30 +49,31 @@ an external Iceberg lakehouse are different storage lifecycles.
 
 ## Prerequisites
 
-Install Git, Maven 3.3.9 or newer, JDK 21, and either Docker Compose or Podman Compose. This source revision
-compiles with Java 21 and the generated container uses a Java 21 runtime; the startup log warns for untested JRE
-versions. The commands below are written for Docker; every one of them has a Podman equivalent, and where the two
-differ by more than the executable name the Podman form is given alongside.
+Install Git and either Docker Compose or Podman Compose. The commands below are written for Docker; every one of
+them has a Podman equivalent, and where the two differ by more than the executable name the Podman form is given
+alongside. The Iceberg section also compiles a small seeder program, which needs Maven 3.3.9 or newer and
+JDK 21.
 
-Clone and build the current source tree:
+Clone the source tree for the example files, and pull the AsterixDB image:
 
 ```shell
 git clone https://github.com/apache/asterixdb.git
 cd asterixdb
-mvn clean install -DskipTests -Ppodman.img -Dpodman.skip
+docker pull apache/asterixdb:latest
 ```
 
-That produces the server assembly the container image is built from, and installs the modules into the local Maven
-repository for the Iceberg seeder to compile against later. The `podman.img` profile also copies the assembly and the
-container entrypoint into `asterixdb/asterix-podman/target/`, where the `Containerfile` expects them; `-Dpodman.skip`
-leaves the image build itself to the next step. Build the `apache/asterixdb:latest` image from that
-module directory:
+The compose file runs `apache/asterixdb:latest`. To run another published image instead, such as a specific release,
+set `ASTERIX_IMAGE` to it before `docker compose up`, for example `export ASTERIX_IMAGE=apache/asterixdb:1.0.0`.
+
+To try your own changes instead, build the image from the source tree. The `podman.img` profile copies the server
+assembly and the container entrypoint into `asterixdb/asterix-podman/target/`, where the `Containerfile` expects them;
+`-Dpodman.skip` leaves the image build itself to the second step:
 
 ```shell
+mvn clean install -DskipTests -Ppodman.img -Dpodman.skip
 cd asterixdb/asterix-podman
 docker build -t apache/asterixdb:latest -f src/main/resources/Containerfile .
-# or, identically, with Podman:
-podman build -t apache/asterixdb:latest -f src/main/resources/Containerfile .
+cd ../..
 ```
 
 The complete, versioned example is under `src/site/resources/cloud-mode`. Its principal files are:
@@ -90,7 +91,7 @@ paste them from a file.
 Start the services from the example directory; the remaining `docker compose` commands also run from there:
 
 ```shell
-cd ../asterix-doc/src/site/resources/cloud-mode
+cd asterixdb/asterix-doc/src/site/resources/cloud-mode
 docker compose up -d
 docker compose ps
 ```
@@ -544,10 +545,13 @@ The compose stack includes the two additional pieces an Iceberg demonstration ne
   first snapshot, writes three more rows, and commits the second snapshot.
 
 The seeder runs on the host against this checkout's Iceberg dependencies. With the stack up, compile and run it from
-the repository root; the subshell leaves you in the example directory afterwards:
+the repository root; the subshell leaves you in the example directory afterwards. The first `mvn` command installs the
+modules the seeder compiles against into your local Maven repository, and can be skipped if you built the image from
+source above:
 
 ```shell
 (cd "$(git rev-parse --show-toplevel)"
+mvn -q clean install -DskipTests
 app=asterixdb/asterix-app
 mvn -q -pl $app -DskipTests test-compile dependency:build-classpath \
   -Dmdep.includeScope=test -Dmdep.outputFile="$PWD/$app/target/test-classpath.txt"

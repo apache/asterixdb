@@ -19,7 +19,7 @@ name: asterixdb-cloud-primer
 
 services:
   asterix:
-    image: apache/asterixdb:latest
+    image: ${ASTERIX_IMAGE:-apache/asterixdb:latest}
     environment:
       # Without this the JVM sizes its heap from the container's share of host memory, which on a
       # small Docker/Podman VM can leave the node below what the final cross-collection query needs,
