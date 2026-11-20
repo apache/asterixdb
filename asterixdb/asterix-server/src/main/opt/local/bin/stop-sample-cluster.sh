@@ -106,13 +106,15 @@ if [ -z "$JAVACMD" ] ; then
   fi
 fi
 
-export JAVA_VERSION=$($JAVACMD -version 2>&1 | head -1 | awk '{ print $3 }' | tr -d '"')
-
-case $JAVA_VERSION in
-  1.[0-7]*)
-  echo JAVA_HOME must be at version 1.8 or later, but is: $JAVA_VERSION
+# Not exported: the generated launch scripts echo JAVA_VERSION on macOS when it is set, which would end up in output
+# captured from the helper.
+java_version=$("$JAVACMD" -version 2>&1 | grep ' version ' | head -1 | awk '{ print $3 }' | tr -d '"')
+# Leading digits only, so legacy (1.8.0_391), GA (21.0.2) and early-access (26-ea) versions all parse
+java_major=$(echo "$java_version" | sed -e 's/^1\.//' -e 's/[^0-9].*//')
+if ! [ "$java_major" -ge 21 ] 2>/dev/null; then
+  echo "ERROR: Java 21 or later is required, but $JAVACMD is version: ${java_version:-unknown}"
   exit 2
-esac
+fi
 
 DIRNAME=$(dirname "$0")
 [ $(echo $DIRNAME | wc -l) -ne 1 ] && {
@@ -126,6 +128,8 @@ INSTALLDIR=$(cd "$CLUSTERDIR/../.."; echo $PWD)
 ADMIN_PASSWORD_FILE="$CLUSTERDIR/conf/.admin_password"
 if [ -z "$password" ] && [ -f "$ADMIN_PASSWORD_FILE" ]; then
   read -r password < "$ADMIN_PASSWORD_FILE"
+fi
+if [ -n "$password" ]; then
   username=${username:-admin}
 fi
 CRED_ARGS=()
