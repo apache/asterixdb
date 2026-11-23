@@ -1,0 +1,57 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+// requestedFieldsVariant holds the same nine variant shapes in four files: serialized (ids 1-9), fully shredded
+// (11-19), shredding only a and n (21-29), shredding only b and arr (31-39). rfOn converts only the sub-fields a
+// query reads; rfOff has variant projection pushdown off, so it reads and converts every variant whole. Each query
+// below runs on both, and both must return what the whole-value read returned before requested-field conversion.
+DROP COLLECTION rfOn IF EXISTS;
+DROP TYPE rfOn IF EXISTS;
+
+CREATE TYPE rfOn AS open {};
+CREATE EXTERNAL COLLECTION rfOn(rfOn)
+USING S3
+(
+    ("table-format"="iceberg"),
+    ("namespace"="my_namespace"),
+    ("tableName"="requestedFieldsVariant"),
+    ("region"="custom-region"),
+    ("serviceEndpoint"="%DOCKER_S3_CONTAINER%"),
+    ("pathStyleAddressing"="true"),
+    ("catalogName"="myNessieCatalog"),
+    ("format"="parquet")
+);
+
+DROP COLLECTION rfOff IF EXISTS;
+DROP TYPE rfOff IF EXISTS;
+
+CREATE TYPE rfOff AS open {};
+CREATE EXTERNAL COLLECTION rfOff(rfOff)
+USING S3
+(
+    ("table-format"="iceberg"),
+    ("namespace"="my_namespace"),
+    ("tableName"="requestedFieldsVariant"),
+    ("region"="custom-region"),
+    ("serviceEndpoint"="%DOCKER_S3_CONTAINER%"),
+    ("pathStyleAddressing"="true"),
+    ("catalogName"="myNessieCatalog"),
+    ("format"="parquet"),
+    ("variantProjectionPushdown"="false")
+);

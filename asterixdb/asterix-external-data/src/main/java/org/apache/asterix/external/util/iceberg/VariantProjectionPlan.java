@@ -18,14 +18,18 @@
  */
 package org.apache.asterix.external.util.iceberg;
 
+import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.Collections;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import org.apache.asterix.external.util.ExternalDataConstants;
+import org.apache.asterix.external.util.ExternalDataUtils;
 import org.apache.asterix.om.types.ARecordType;
 import org.apache.iceberg.Schema;
 import org.apache.iceberg.types.Type;
@@ -55,14 +59,19 @@ import org.apache.iceberg.types.Types.NestedField;
  */
 public final class VariantProjectionPlan {
 
-    private static final VariantProjectionPlan EMPTY = new VariantProjectionPlan(Collections.emptyMap());
+    private static final VariantProjectionPlan EMPTY =
+            new VariantProjectionPlan(Collections.emptyMap(), Collections.emptyMap());
 
     /** Variant column name -> requested sub-paths; only columns that are variants AND actually narrowed. */
     /** Keyed by the variant's unjoined path: ["variant_field"], or ["st", "v"] when nested in a struct. */
     private final Map<List<String>, RequestedVariantPaths> byColumn;
+    /** The same entries keyed by the variant's Iceberg field id, for consumers that walk the schema by field. */
+    private final Map<Integer, RequestedVariantPaths> byFieldId;
 
-    private VariantProjectionPlan(Map<List<String>, RequestedVariantPaths> byColumn) {
+    private VariantProjectionPlan(Map<List<String>, RequestedVariantPaths> byColumn,
+            Map<Integer, RequestedVariantPaths> byFieldId) {
         this.byColumn = byColumn;
+        this.byFieldId = byFieldId;
     }
 
     /** The empty plan: nothing to prune, reader stays on its normal path. */
@@ -83,8 +92,32 @@ public final class VariantProjectionPlan {
             return EMPTY;
         }
         Map<List<String>, RequestedVariantPaths> byColumn = new LinkedHashMap<>();
-        collectVariants(projectedSchema.asStruct(), new ArrayDeque<>(), projectedType, byColumn);
-        return byColumn.isEmpty() ? EMPTY : new VariantProjectionPlan(Collections.unmodifiableMap(byColumn));
+        Map<Integer, RequestedVariantPaths> byFieldId = new HashMap<>();
+        collectVariants(projectedSchema.asStruct(), new ArrayDeque<>(), projectedType, byColumn, byFieldId);
+        return byColumn.isEmpty() ? EMPTY
+                : new VariantProjectionPlan(Collections.unmodifiableMap(byColumn),
+                        Collections.unmodifiableMap(byFieldId));
+    }
+
+    /**
+     * Builds the plan from a scan's configuration: the {@code variantProjectionPushdown} flag and the optimizer's
+     * requested-fields type ({@link ExternalDataConstants#KEY_REQUESTED_FIELDS}). The reader, which clips the Parquet
+     * columns, and the parser, which converts only the requested sub-fields, both call this, so the two narrow on the
+     * same paths and switch off together.
+     *
+     * @throws IOException if the requested-fields type cannot be decoded
+     */
+    public static VariantProjectionPlan from(Schema projectedSchema, Map<String, String> configuration)
+            throws IOException {
+        boolean enabled = Boolean.parseBoolean(
+                configuration.getOrDefault(ExternalDataConstants.IcebergOptions.VARIANT_PROJECTION_PUSHDOWN,
+                        Boolean.toString(ExternalDataConstants.IcebergOptions.DEFAULT_VARIANT_PROJECTION_PUSHDOWN)));
+        if (!enabled) {
+            return EMPTY;
+        }
+        ARecordType projectedType =
+                ExternalDataUtils.getExpectedType(configuration.get(ExternalDataConstants.KEY_REQUESTED_FIELDS));
+        return from(projectedSchema, projectedType, true);
     }
 
     /**
@@ -96,7 +129,7 @@ public final class VariantProjectionPlan {
      * those.
      */
     private static void collectVariants(Types.StructType struct, Deque<String> path, ARecordType projectedType,
-            Map<List<String>, RequestedVariantPaths> byColumn) {
+            Map<List<String>, RequestedVariantPaths> byColumn, Map<Integer, RequestedVariantPaths> byFieldId) {
         for (NestedField field : struct.fields()) {
             path.addLast(field.name());
             if (field.type().typeId() == Type.TypeID.VARIANT) {
@@ -104,9 +137,10 @@ public final class VariantProjectionPlan {
                 RequestedVariantPaths paths = RequestedVariantPaths.fromProjectedType(projectedType, columnPath);
                 if (!paths.isAll()) {
                     byColumn.put(columnPath, paths); // whole variant requested -> nothing to prune, so skip it
+                    byFieldId.put(field.fieldId(), paths);
                 }
             } else if (field.type().isStructType()) {
-                collectVariants(field.type().asStructType(), path, projectedType, byColumn);
+                collectVariants(field.type().asStructType(), path, projectedType, byColumn, byFieldId);
             }
             path.removeLast();
         }
@@ -120,6 +154,14 @@ public final class VariantProjectionPlan {
     /** @return the requested sub-paths for a variant column, or {@code null} if that column is not in the plan. */
     public RequestedVariantPaths get(List<String> columnPath) {
         return byColumn.get(columnPath);
+    }
+
+    /**
+     * @return the requested sub-paths for the variant with Iceberg field id {@code fieldId}, or {@code null} if that
+     *         variant is not in the plan (requested whole, not a variant, or not reachable through structs)
+     */
+    public RequestedVariantPaths getByFieldId(int fieldId) {
+        return byFieldId.get(fieldId);
     }
 
     /** @return the variant column names covered by this plan. */

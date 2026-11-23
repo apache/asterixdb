@@ -30,12 +30,10 @@ import org.apache.asterix.external.api.IRecordReader;
 import org.apache.asterix.external.dataflow.AbstractFeedDataFlowController;
 import org.apache.asterix.external.input.record.GenericRecord;
 import org.apache.asterix.external.util.ExternalDataConstants;
-import org.apache.asterix.external.util.ExternalDataUtils;
 import org.apache.asterix.external.util.IFeedLogManager;
 import org.apache.asterix.external.util.iceberg.IcebergConstants;
 import org.apache.asterix.external.util.iceberg.IcebergUtils;
 import org.apache.asterix.external.util.iceberg.VariantProjectionPlan;
-import org.apache.asterix.om.types.ARecordType;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.exceptions.IWarningCollector;
 import org.apache.hyracks.api.exceptions.Warning;
@@ -127,15 +125,7 @@ public class IcebergFileRecordReader implements IRecordReader<Record> {
     // never fails the reader — it is only an optimization.
     private VariantProjectionPlan buildVariantProjectionPlan() {
         try {
-            boolean enabled = Boolean.parseBoolean(originalConfiguration.getOrDefault(
-                    ExternalDataConstants.IcebergOptions.VARIANT_PROJECTION_PUSHDOWN,
-                    Boolean.toString(ExternalDataConstants.IcebergOptions.DEFAULT_VARIANT_PROJECTION_PUSHDOWN)));
-            if (!enabled) {
-                return VariantProjectionPlan.none();
-            }
-            ARecordType projectedType = ExternalDataUtils
-                    .getExpectedType(originalConfiguration.get(ExternalDataConstants.KEY_REQUESTED_FIELDS));
-            return VariantProjectionPlan.from(projectedSchema, projectedType, true);
+            return VariantProjectionPlan.from(projectedSchema, originalConfiguration);
         } catch (Exception e) {
             warnProjectionNotPushed(e);
             return VariantProjectionPlan.none();

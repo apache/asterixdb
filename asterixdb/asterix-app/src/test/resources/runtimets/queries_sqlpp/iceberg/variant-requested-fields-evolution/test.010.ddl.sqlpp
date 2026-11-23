@@ -1,0 +1,89 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+// requestedFieldsEvolved renames v to v_old, adds a new variant v and a struct st with two variants s1 and s2, and
+// deletes id 2. evOn narrows; evOff (variantProjectionPushdown=false) converts whole; both must agree with the data.
+
+DROP COLLECTION evOn IF EXISTS;
+DROP TYPE evOn IF EXISTS;
+CREATE TYPE evOn AS open {};
+CREATE EXTERNAL COLLECTION evOn(evOn)
+USING S3
+(
+    ("table-format"="iceberg"),
+    ("namespace"="my_namespace"),
+    ("tableName"="requestedFieldsEvolved"),
+    ("region"="custom-region"),
+    ("serviceEndpoint"="%DOCKER_S3_CONTAINER%"),
+    ("pathStyleAddressing"="true"),
+    ("catalogName"="myNessieCatalog"),
+    ("format"="parquet")
+);
+
+DROP COLLECTION evOff IF EXISTS;
+DROP TYPE evOff IF EXISTS;
+CREATE TYPE evOff AS open {};
+CREATE EXTERNAL COLLECTION evOff(evOff)
+USING S3
+(
+    ("table-format"="iceberg"),
+    ("namespace"="my_namespace"),
+    ("tableName"="requestedFieldsEvolved"),
+    ("region"="custom-region"),
+    ("serviceEndpoint"="%DOCKER_S3_CONTAINER%"),
+    ("pathStyleAddressing"="true"),
+    ("catalogName"="myNessieCatalog"),
+    ("format"="parquet"),
+    ("variantProjectionPushdown"="false")
+);
+
+DROP COLLECTION rfDecTrue IF EXISTS;
+DROP TYPE rfDecTrue IF EXISTS;
+CREATE TYPE rfDecTrue AS open {};
+CREATE EXTERNAL COLLECTION rfDecTrue(rfDecTrue)
+USING S3
+(
+    ("table-format"="iceberg"),
+    ("namespace"="my_namespace"),
+    ("tableName"="requestedFieldsDecimal"),
+    ("region"="custom-region"),
+    ("serviceEndpoint"="%DOCKER_S3_CONTAINER%"),
+    ("pathStyleAddressing"="true"),
+    ("catalogName"="myNessieCatalog"),
+    ("format"="parquet"),
+    ("variantProjectionPushdown"="TRUE")
+);
+
+DROP COLLECTION rfDecFalse IF EXISTS;
+DROP TYPE rfDecFalse IF EXISTS;
+CREATE TYPE rfDecFalse AS open {};
+CREATE EXTERNAL COLLECTION rfDecFalse(rfDecFalse)
+USING S3
+(
+    ("table-format"="iceberg"),
+    ("namespace"="my_namespace"),
+    ("tableName"="requestedFieldsDecimal"),
+    ("region"="custom-region"),
+    ("serviceEndpoint"="%DOCKER_S3_CONTAINER%"),
+    ("pathStyleAddressing"="true"),
+    ("catalogName"="myNessieCatalog"),
+    ("format"="parquet"),
+    ("variantProjectionPushdown"="FALSE")
+);
+

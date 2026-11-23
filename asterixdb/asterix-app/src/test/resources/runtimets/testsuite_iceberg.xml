@@ -185,6 +185,23 @@
         <output-dir compare="Text">variant-temporal-pruning-options</output-dir>
       </compilation-unit>
     </test-case>
+    <test-case FilePath="iceberg">
+      <compilation-unit name="variant-requested-fields">
+        <placeholder name="adapter" value="S3" />
+        <output-dir compare="Text">variant-requested-fields</output-dir>
+        <expected-error>ASX0079: VARIANT value contains a decimal of type 'DECIMAL4', which is not supported by default. To enable type conversion, recreate the external dataset with the option 'decimal-to-double' enabled</expected-error>
+        <expected-error>ASX0079: VARIANT value contains a decimal of type 'DECIMAL4', which is not supported by default. To enable type conversion, recreate the external dataset with the option 'decimal-to-double' enabled</expected-error>
+        <expected-error>ASX1108: External source error. Variant nesting depth exceeds the maximum supported depth of 1</expected-error>
+      </compilation-unit>
+    </test-case>
+    <test-case FilePath="iceberg">
+      <compilation-unit name="variant-requested-fields-evolution">
+        <placeholder name="adapter" value="S3" />
+        <output-dir compare="Text">variant-requested-fields-evolution</output-dir>
+        <expected-error>ASX0079: VARIANT value contains a decimal of type 'DECIMAL4', which is not supported by default. To enable type conversion, recreate the external dataset with the option 'decimal-to-double' enabled</expected-error>
+        <expected-error>ASX0047: Invalid value for parameter 'variantProjectionPushdown': yes</expected-error>
+      </compilation-unit>
+    </test-case>
   </test-group>
   <test-group name="negative">
     <test-case FilePath="iceberg/negative">
@@ -288,7 +305,7 @@
         <placeholder name="adapter" value="S3" />
         <output-dir compare="Text">variant-negative</output-dir>
         <expected-error>ASX0079: VARIANT value contains a decimal of type 'DECIMAL16', which is not supported by default. To enable type conversion, recreate the external dataset with the option 'decimal-to-double' enabled</expected-error>
-        <expected-error>ASX0079: VARIANT value contains a decimal of type 'DECIMAL16', which is not supported by default. To enable type conversion, recreate the external dataset with the option 'decimal-to-double' enabled</expected-error>
+        <expected-error>ASX0079: VARIANT value contains a decimal of type 'DECIMAL4', which is not supported by default. To enable type conversion, recreate the external dataset with the option 'decimal-to-double' enabled</expected-error>
         <expected-error>ASX1108: External source error. Variant nesting depth exceeds the maximum supported depth of 1</expected-error>
         <expected-error>ASX0047: Invalid value for parameter 'variantDepth': 0</expected-error>
         <expected-error>ASX0047: Invalid value for parameter 'variantDepth': 1001</expected-error>

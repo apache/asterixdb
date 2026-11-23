@@ -188,6 +188,10 @@ public class IcebergTest {
     private static final TableIdentifier TEMPORAL_VARIANT_TABLE_ID = TableIdentifier.of(NAMESPACE, "temporalVariant");
     private static final TableIdentifier STALE_BOUNDS_TEMPORAL_VARIANT_TABLE_ID =
             TableIdentifier.of(NAMESPACE, "temporalVariantStaleBounds");
+    private static final TableIdentifier REQUESTED_FIELDS_VARIANT_TABLE_ID =
+            TableIdentifier.of(NAMESPACE, "requestedFieldsVariant");
+    private static final TableIdentifier REQUESTED_FIELDS_DECIMAL_TABLE_ID =
+            TableIdentifier.of(NAMESPACE, "requestedFieldsDecimal");
     /** Files whose variant is fully shredded; the rest shred only "name", so their "bucket" has no bounds. */
     private static final int MIXED_SHREDDING_SHREDDED_FILES = 3;
     private static final int MIXED_SHREDDING_FILE_COUNT = 6;
@@ -349,6 +353,9 @@ public class IcebergTest {
             writeRenamedVariantTable(catalog);
             writeTemporalVariantTable(catalog);
             writeStaleBoundsTemporalVariantTable(catalog);
+            writeRequestedFieldsVariantTable(catalog);
+            writeRequestedFieldsDecimalTable(catalog);
+            writeRequestedFieldsEvolvedTable(catalog);
         }
     }
 
@@ -808,6 +815,199 @@ public class IcebergTest {
      * bounds must still prune, or the test would pass for the trivial reason that nothing prunes at all. The two
      * queries in the suite assert both halves of that.
      */
+    /**
+     * The same nine variant shapes written four times, once per encoding, so a query that reads only some sub-fields
+     * can be checked against the whole-value read on every encoding. Ids 1-9 are serialized, 11-19 fully shredded,
+     * 21-29 shred only {@code a} and {@code n}, 31-39 shred only {@code b} and {@code arr}. Rows 7 and 9 do not match
+     * the shredded types (n is a string, a is an object), so those values land in the per-field residual.
+     * <p>
+     * {@code w} is a second variant column and {@code st.sv} a variant inside a struct, both partly requested by the
+     * suite, so the parser has to find each requested variant by field id rather than assume one top-level column.
+     */
+    private static void writeRequestedFieldsVariantTable(NessieCatalog catalog) throws Exception {
+        Schema schema = new Schema(required(1, "id", Types.IntegerType.get()),
+                Types.NestedField.optional(2, "v", Types.VariantType.get()),
+                Types.NestedField.optional(3, "w", Types.VariantType.get()),
+                Types.NestedField.optional(4, "st",
+                        Types.StructType.of(Types.NestedField.optional(5, "sv", Types.VariantType.get()),
+                                Types.NestedField.optional(6, "label", Types.StringType.get()))));
+        Table table = createTable(catalog, REQUESTED_FIELDS_VARIANT_TABLE_ID, schema, PartitionSpec.unpartitioned());
+        LOGGER.info("[TABLE] name={} location={}", table.name(), table.location());
+        VariantMetadata meta = Variants.metadata("a", "b", "n", "x", "y", "z", "arr", "w", "nul", "dot.ted", "sp ace",
+                "naïve", "t", "d", "f", "bo", "bin", "u", "inner", "code", "score", "label");
+        List<Variant> rows = requestedFieldsRows(meta);
+        GroupType full = toParquetTypedValue(rows.get(0)).asGroupType();
+        Type wTyped = toParquetTypedValue(requestedFieldsW(meta, 0));
+        Type svTyped = toParquetTypedValue(requestedFieldsSv(meta, 0));
+        Map<String, Set<String>> encodings = new java.util.LinkedHashMap<>();
+        encodings.put("serialized", null);
+        encodings.put("full", Set.of());
+        encodings.put("an", Set.of("a", "n"));
+        encodings.put("barr", Set.of("b", "arr"));
+        GenericRecord template = GenericRecord.create(table.schema());
+        GenericRecord structTemplate = GenericRecord.create(table.schema().findField("st").type().asStructType());
+        AppendFiles append = table.newAppend();
+        int base = 0;
+        for (Map.Entry<String, Set<String>> encoding : encodings.entrySet()) {
+            String path = table.location() + "/data/requested_fields_" + encoding.getKey() + ".parquet";
+            OutputFile out = table.io().newOutputFile(path);
+            Parquet.WriteBuilder builder =
+                    Parquet.write(out).schema(table.schema()).createWriterFunc(GenericParquetWriter::create);
+            if (encoding.getValue() != null) {
+                Type vTyped = encoding.getValue().isEmpty() ? full : keepFields(full, encoding.getValue());
+                builder = builder.variantShreddingFunc(
+                        (fieldId, name) -> fieldId == 2 ? vTyped : fieldId == 3 ? wTyped : svTyped);
+            }
+            try (FileAppender<Record> writer = builder.build()) {
+                for (int i = 0; i < rows.size(); i++) {
+                    int id = base + i + 1;
+                    Record struct = structTemplate.copy();
+                    struct.setField("sv", requestedFieldsSv(meta, id));
+                    struct.setField("label", "L" + id);
+                    Record row = template.copy();
+                    row.setField("id", id);
+                    row.setField("v", rows.get(i));
+                    row.setField("w", requestedFieldsW(meta, id));
+                    row.setField("st", struct);
+                    writer.add(row);
+                }
+            }
+            long bytes = out.toInputFile().getLength();
+            Metrics metrics = ParquetUtil.fileMetrics(table.io().newInputFile(path), MetricsConfig.forTable(table));
+            append.appendFile(DataFiles.builder(table.spec()).withPath(path).withFormat(FileFormat.PARQUET)
+                    .withFileSizeInBytes(bytes).withMetrics(metrics).build());
+            base += 10;
+        }
+        append.commit();
+        LOGGER.info("[WRITE] requestedFieldsVariant committed: {} rows in each of {}", rows.size(), encodings.keySet());
+    }
+
+    /**
+     * Every row an object holding a DECIMAL beside an int, once serialized (ids 1-3) and once fully shredded (ids
+     * 11-13), so whether a DECIMAL that a query does not read is converted is visible as an error, on every row.
+     */
+    private static void writeRequestedFieldsDecimalTable(NessieCatalog catalog) throws Exception {
+        Table table = createTable(catalog, REQUESTED_FIELDS_DECIMAL_TABLE_ID, buildAllTypesVariantSchema(),
+                PartitionSpec.unpartitioned());
+        LOGGER.info("[TABLE] name={} location={}", table.name(), table.location());
+        VariantMetadata meta = Variants.metadata("a", "dec");
+        List<Variant> rows = new ArrayList<>();
+        for (int i = 1; i <= 3; i++) {
+            ShreddedObject object = Variants.object(meta);
+            object.put("a", Variants.of(i));
+            object.put("dec", Variants.of(new BigDecimal(i + ".25")));
+            rows.add(Variant.of(meta, object));
+        }
+        AppendFiles append = table.newAppend();
+        append.appendFile(
+                writeVariantEncodingFile(table, "requested_fields_decimal_serialized.parquet", 1, rows, null, null));
+        append.appendFile(writeVariantEncodingFile(table, "requested_fields_decimal_shredded.parquet", 11, rows,
+                shreddingFunc(rows.get(0), null), Set.of("a", "dec")));
+        append.commit();
+        LOGGER.info("[WRITE] requestedFieldsDecimal committed: {} rows serialized and {} shredded", rows.size(),
+                rows.size());
+    }
+
+    private static GroupType keepFields(GroupType typedValue, Set<String> keep) {
+        org.apache.parquet.schema.Types.GroupBuilder<GroupType> builder =
+                org.apache.parquet.schema.Types.buildGroup(typedValue.getRepetition());
+        for (Type field : typedValue.getFields()) {
+            if (keep.contains(field.getName())) {
+                builder.addField(field);
+            }
+        }
+        return builder.named(typedValue.getName());
+    }
+
+    private static List<Variant> requestedFieldsRows(VariantMetadata meta) {
+        List<Variant> rows = new ArrayList<>();
+        ShreddedObject y = Variants.object(meta);
+        y.put("z", Variants.of("zz"));
+        org.apache.iceberg.variants.ValueArray nArr = Variants.array();
+        nArr.add(Variants.of(1));
+        ShreddedObject wObj = Variants.object(meta);
+        wObj.put("w", Variants.of(2));
+        nArr.add(wObj);
+        ShreddedObject n = Variants.object(meta);
+        n.put("x", Variants.of(7));
+        n.put("y", y);
+        n.put("arr", nArr);
+        org.apache.iceberg.variants.ValueArray arr = Variants.array();
+        for (int w : new int[] { 10, 20 }) {
+            ShreddedObject e = Variants.object(meta);
+            e.put("w", Variants.of(w));
+            arr.add(e);
+        }
+        // 1: every field
+        ShreddedObject r1 = Variants.object(meta);
+        r1.put("a", Variants.of(3));
+        r1.put("b", Variants.of("bee"));
+        r1.put("n", n);
+        r1.put("arr", arr);
+        r1.put("nul", Variants.ofNull());
+        r1.put("dot.ted", Variants.of("dotted"));
+        r1.put("sp ace", Variants.of("spaced"));
+        r1.put("naïve", Variants.of("accented"));
+        r1.put("t", Variants.ofTimestamptz(1_700_000_000_123_456L));
+        r1.put("d", Variants.ofDate(19_000));
+        r1.put("f", Variants.of(2.5d));
+        r1.put("bo", Variants.of(true));
+        r1.put("bin", Variants.of(ByteBuffer.wrap(new byte[] { 1, 2, 3 })));
+        r1.put("u", Variants.ofUUID("f24f9b64-81fa-49d1-b74e-8c09a6e31c56"));
+        rows.add(Variant.of(meta, r1));
+        // 2: a and n absent, nul present
+        ShreddedObject r2 = Variants.object(meta);
+        r2.put("b", Variants.of("only b"));
+        r2.put("nul", Variants.ofNull());
+        rows.add(Variant.of(meta, r2));
+        // 3-6: not an object at all
+        rows.add(Variant.of(Variants.emptyMetadata(), Variants.of(42)));
+        org.apache.iceberg.variants.ValueArray top = Variants.array();
+        top.add(Variants.of(1));
+        top.add(Variants.of("two"));
+        rows.add(Variant.of(Variants.emptyMetadata(), top));
+        rows.add(Variant.of(Variants.emptyMetadata(), Variants.ofNull()));
+        rows.add(null);
+        // 7: n is a string, a is a string, so a request for n.x reaches a scalar
+        ShreddedObject r7 = Variants.object(meta);
+        r7.put("a", Variants.of("str"));
+        r7.put("n", Variants.of("notobj"));
+        rows.add(Variant.of(meta, r7));
+        // 8: n without y, an empty array
+        ShreddedObject n8 = Variants.object(meta);
+        n8.put("x", Variants.of(5));
+        ShreddedObject r8 = Variants.object(meta);
+        r8.put("a", Variants.of(0));
+        r8.put("n", n8);
+        r8.put("arr", Variants.array());
+        rows.add(Variant.of(meta, r8));
+        // 9: a is an object and b an array, against the shredded int and string
+        ShreddedObject inner = Variants.object(meta);
+        inner.put("inner", Variants.of(1));
+        org.apache.iceberg.variants.ValueArray bArr = Variants.array();
+        bArr.add(Variants.of("p"));
+        bArr.add(Variants.of("q"));
+        ShreddedObject r9 = Variants.object(meta);
+        r9.put("a", inner);
+        r9.put("b", bArr);
+        rows.add(Variant.of(meta, r9));
+        return rows;
+    }
+
+    private static Variant requestedFieldsW(VariantMetadata meta, int id) {
+        ShreddedObject w = Variants.object(meta);
+        w.put("code", Variants.of("c" + id));
+        w.put("score", Variants.of(id * 2));
+        return Variant.of(meta, w);
+    }
+
+    private static Variant requestedFieldsSv(VariantMetadata meta, int id) {
+        ShreddedObject sv = Variants.object(meta);
+        sv.put("a", Variants.of(id));
+        sv.put("label", Variants.of("sv" + id));
+        return Variant.of(meta, sv);
+    }
+
     private static void writeMixedShreddingVariantTable(NessieCatalog catalog) throws Exception {
         Table table = createTable(catalog, MIXED_SHREDDING_VARIANT_TABLE_ID, buildAllTypesVariantSchema(),
                 PartitionSpec.unpartitioned());
@@ -1055,6 +1255,89 @@ public class IcebergTest {
         delta.commit();
         LOGGER.info("[WRITE] deletesVariant committed with {} single-row shredded files; deleted buckets={}",
                 DELETES_VARIANT_FILE_COUNT, Arrays.toString(DELETES_VARIANT_DELETED_BUCKETS));
+    }
+
+    /**
+     * Schema evolution around variants. Snapshot 1: {id, v} with one serialized file (ids 1, 2). Then v is renamed to
+     * v_old, a new variant v is added (a new field id with the old name), and a struct st with two variants s1 and s2;
+     * a second file (ids 3, 4) is written with that schema, and an equality delete removes id 2 from both files.
+     */
+    private static void writeRequestedFieldsEvolvedTable(NessieCatalog catalog) throws Exception {
+        Schema schema = new Schema(required(1, "id", Types.IntegerType.get()),
+                Types.NestedField.optional(2, "v", Types.VariantType.get()));
+        Table table = createTable(catalog, TableIdentifier.of(NAMESPACE, "requestedFieldsEvolved"), schema,
+                PartitionSpec.unpartitioned());
+        VariantMetadata meta = Variants.metadata("a", "b", "c", "d", "z");
+        List<Map<String, Object>> first = new ArrayList<>();
+        first.add(Map.of("id", 1, "v", evolvedVariant(meta, 1, 10, "x", 5)));
+        first.add(Map.of("id", 2, "v", evolvedVariant(meta, 2, 20, null, null)));
+        table.newAppend().appendFile(writeEvolvedVariantFile(table, "ev_first.parquet", first)).commit();
+        TestConstants.Iceberg.requestedFieldsEvolvedSnapshot1IdValue = table.currentSnapshot().snapshotId();
+
+        table.updateSchema().renameColumn("v", "v_old").commit();
+        table.updateSchema().addColumn("v", Types.VariantType.get())
+                .addColumn("st", Types.StructType.of(Types.NestedField.optional(100, "s1", Types.VariantType.get()),
+                        Types.NestedField.optional(101, "s2", Types.VariantType.get())))
+                .commit();
+        Types.StructType st = table.schema().findField("st").type().asStructType();
+        List<Map<String, Object>> second = new ArrayList<>();
+        second.add(Map.of("id", 3, "v_old", evolvedVariant(meta, 3, 30, null, null), "v",
+                evolvedVariant(meta, 300, 3000, null, null), "st", evolvedStruct(st,
+                        evolvedVariant(meta, 31, null, null, null), evolvedVariant(meta, 32, 33, null, null))));
+        second.add(Map.of("id", 4, "v_old", evolvedVariant(meta, 4, null, null, null), "v",
+                evolvedVariant(meta, 400, null, null, null), "st", evolvedStruct(st,
+                        evolvedVariant(meta, null, 41, null, null), evolvedVariant(meta, 42, null, null, null))));
+        table.newAppend().appendFile(writeEvolvedVariantFile(table, "ev_second.parquet", second)).commit();
+        table.newRowDelta().addDeletes(writeUnpartitionedEqualityDelete(table, 2)).commit();
+        LOGGER.info("[WRITE] requestedFieldsEvolved: schema {} snapshot1 {}", table.schema(),
+                TestConstants.Iceberg.requestedFieldsEvolvedSnapshot1IdValue);
+    }
+
+    /** {a: a, b: {c: bc, d: bd}, z: z}, leaving out every null part. */
+    private static Variant evolvedVariant(VariantMetadata meta, Integer a, Integer bc, String bd, Integer z) {
+        ShreddedObject object = Variants.object(meta);
+        if (a != null) {
+            object.put("a", Variants.of(a));
+        }
+        if (bc != null || bd != null) {
+            ShreddedObject b = Variants.object(meta);
+            if (bc != null) {
+                b.put("c", Variants.of(bc));
+            }
+            if (bd != null) {
+                b.put("d", Variants.of(bd));
+            }
+            object.put("b", b);
+        }
+        if (z != null) {
+            object.put("z", Variants.of(z));
+        }
+        return Variant.of(meta, object);
+    }
+
+    private static Record evolvedStruct(Types.StructType st, Variant s1, Variant s2) {
+        GenericRecord record = GenericRecord.create(st);
+        record.setField("s1", s1);
+        record.setField("s2", s2);
+        return record;
+    }
+
+    private static DataFile writeEvolvedVariantFile(Table table, String name, List<Map<String, Object>> rows)
+            throws Exception {
+        String path = table.location() + "/data/" + name;
+        OutputFile out = table.io().newOutputFile(path);
+        GenericRecord template = GenericRecord.create(table.schema());
+        try (FileAppender<Record> writer =
+                Parquet.write(out).schema(table.schema()).createWriterFunc(GenericParquetWriter::create).build()) {
+            for (Map<String, Object> row : rows) {
+                Record record = template.copy();
+                row.forEach(record::setField);
+                writer.add(record);
+            }
+        }
+        Metrics metrics = ParquetUtil.fileMetrics(table.io().newInputFile(path), MetricsConfig.forTable(table));
+        return DataFiles.builder(table.spec()).withPath(path).withFormat(FileFormat.PARQUET)
+                .withFileSizeInBytes(out.toInputFile().getLength()).withMetrics(metrics).build();
     }
 
     /**

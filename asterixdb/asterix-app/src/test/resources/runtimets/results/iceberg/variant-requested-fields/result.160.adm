@@ -1,0 +1,36 @@
+{ "id": 1, "v": { "a": 3, "arr": [ { "w": 10 }, { "w": 20 } ], "b": "bee", "bin": hex("010203"), "bo": true, "d": date("2022-01-08"), "dot.ted": "dotted", "f": 2.5, "n": { "arr": [ 1, { "w": 2 } ], "x": 7, "y": { "z": "zz" } }, "naïve": "accented", "nul": null, "sp ace": "spaced", "t": datetime("2023-11-14T22:13:20.123"), "u": uuid("f24f9b64-81fa-49d1-b74e-8c09a6e31c56") }, "w": { "code": "c1", "score": 2 }, "st": { "sv": { "a": 1, "label": "sv1" }, "label": "L1" } }
+{ "id": 2, "v": { "b": "only b", "nul": null }, "w": { "code": "c2", "score": 4 }, "st": { "sv": { "a": 2, "label": "sv2" }, "label": "L2" } }
+{ "id": 3, "v": 42, "w": { "code": "c3", "score": 6 }, "st": { "sv": { "a": 3, "label": "sv3" }, "label": "L3" } }
+{ "id": 4, "v": [ 1, "two" ], "w": { "code": "c4", "score": 8 }, "st": { "sv": { "a": 4, "label": "sv4" }, "label": "L4" } }
+{ "id": 5, "v": null, "w": { "code": "c5", "score": 10 }, "st": { "sv": { "a": 5, "label": "sv5" }, "label": "L5" } }
+{ "id": 6, "v": null, "w": { "code": "c6", "score": 12 }, "st": { "sv": { "a": 6, "label": "sv6" }, "label": "L6" } }
+{ "id": 7, "v": { "a": "str", "n": "notobj" }, "w": { "code": "c7", "score": 14 }, "st": { "sv": { "a": 7, "label": "sv7" }, "label": "L7" } }
+{ "id": 8, "v": { "a": 0, "arr": [  ], "n": { "x": 5 } }, "w": { "code": "c8", "score": 16 }, "st": { "sv": { "a": 8, "label": "sv8" }, "label": "L8" } }
+{ "id": 9, "v": { "a": { "inner": 1 }, "b": [ "p", "q" ] }, "w": { "code": "c9", "score": 18 }, "st": { "sv": { "a": 9, "label": "sv9" }, "label": "L9" } }
+{ "id": 11, "v": { "a": 3, "arr": [ { "w": 10 }, { "w": 20 } ], "b": "bee", "bin": hex("010203"), "bo": true, "d": date("2022-01-08"), "dot.ted": "dotted", "f": 2.5, "n": { "arr": [ 1, { "w": 2 } ], "x": 7, "y": { "z": "zz" } }, "naïve": "accented", "nul": null, "sp ace": "spaced", "t": datetime("2023-11-14T22:13:20.123"), "u": uuid("f24f9b64-81fa-49d1-b74e-8c09a6e31c56") }, "w": { "code": "c11", "score": 22 }, "st": { "sv": { "a": 11, "label": "sv11" }, "label": "L11" } }
+{ "id": 12, "v": { "b": "only b", "nul": null }, "w": { "code": "c12", "score": 24 }, "st": { "sv": { "a": 12, "label": "sv12" }, "label": "L12" } }
+{ "id": 13, "v": 42, "w": { "code": "c13", "score": 26 }, "st": { "sv": { "a": 13, "label": "sv13" }, "label": "L13" } }
+{ "id": 14, "v": [ 1, "two" ], "w": { "code": "c14", "score": 28 }, "st": { "sv": { "a": 14, "label": "sv14" }, "label": "L14" } }
+{ "id": 15, "v": null, "w": { "code": "c15", "score": 30 }, "st": { "sv": { "a": 15, "label": "sv15" }, "label": "L15" } }
+{ "id": 16, "v": null, "w": { "code": "c16", "score": 32 }, "st": { "sv": { "a": 16, "label": "sv16" }, "label": "L16" } }
+{ "id": 17, "v": { "a": "str", "n": "notobj" }, "w": { "code": "c17", "score": 34 }, "st": { "sv": { "a": 17, "label": "sv17" }, "label": "L17" } }
+{ "id": 18, "v": { "a": 0, "arr": [  ], "n": { "x": 5 } }, "w": { "code": "c18", "score": 36 }, "st": { "sv": { "a": 18, "label": "sv18" }, "label": "L18" } }
+{ "id": 19, "v": { "a": { "inner": 1 }, "b": [ "p", "q" ] }, "w": { "code": "c19", "score": 38 }, "st": { "sv": { "a": 19, "label": "sv19" }, "label": "L19" } }
+{ "id": 21, "v": { "a": 3, "arr": [ { "w": 10 }, { "w": 20 } ], "b": "bee", "bin": hex("010203"), "bo": true, "d": date("2022-01-08"), "dot.ted": "dotted", "f": 2.5, "n": { "arr": [ 1, { "w": 2 } ], "x": 7, "y": { "z": "zz" } }, "naïve": "accented", "nul": null, "sp ace": "spaced", "t": datetime("2023-11-14T22:13:20.123"), "u": uuid("f24f9b64-81fa-49d1-b74e-8c09a6e31c56") }, "w": { "code": "c21", "score": 42 }, "st": { "sv": { "a": 21, "label": "sv21" }, "label": "L21" } }
+{ "id": 22, "v": { "b": "only b", "nul": null }, "w": { "code": "c22", "score": 44 }, "st": { "sv": { "a": 22, "label": "sv22" }, "label": "L22" } }
+{ "id": 23, "v": 42, "w": { "code": "c23", "score": 46 }, "st": { "sv": { "a": 23, "label": "sv23" }, "label": "L23" } }
+{ "id": 24, "v": [ 1, "two" ], "w": { "code": "c24", "score": 48 }, "st": { "sv": { "a": 24, "label": "sv24" }, "label": "L24" } }
+{ "id": 25, "v": null, "w": { "code": "c25", "score": 50 }, "st": { "sv": { "a": 25, "label": "sv25" }, "label": "L25" } }
+{ "id": 26, "v": null, "w": { "code": "c26", "score": 52 }, "st": { "sv": { "a": 26, "label": "sv26" }, "label": "L26" } }
+{ "id": 27, "v": { "a": "str", "n": "notobj" }, "w": { "code": "c27", "score": 54 }, "st": { "sv": { "a": 27, "label": "sv27" }, "label": "L27" } }
+{ "id": 28, "v": { "a": 0, "arr": [  ], "n": { "x": 5 } }, "w": { "code": "c28", "score": 56 }, "st": { "sv": { "a": 28, "label": "sv28" }, "label": "L28" } }
+{ "id": 29, "v": { "a": { "inner": 1 }, "b": [ "p", "q" ] }, "w": { "code": "c29", "score": 58 }, "st": { "sv": { "a": 29, "label": "sv29" }, "label": "L29" } }
+{ "id": 31, "v": { "a": 3, "arr": [ { "w": 10 }, { "w": 20 } ], "b": "bee", "bin": hex("010203"), "bo": true, "d": date("2022-01-08"), "dot.ted": "dotted", "f": 2.5, "n": { "arr": [ 1, { "w": 2 } ], "x": 7, "y": { "z": "zz" } }, "naïve": "accented", "nul": null, "sp ace": "spaced", "t": datetime("2023-11-14T22:13:20.123"), "u": uuid("f24f9b64-81fa-49d1-b74e-8c09a6e31c56") }, "w": { "code": "c31", "score": 62 }, "st": { "sv": { "a": 31, "label": "sv31" }, "label": "L31" } }
+{ "id": 32, "v": { "b": "only b", "nul": null }, "w": { "code": "c32", "score": 64 }, "st": { "sv": { "a": 32, "label": "sv32" }, "label": "L32" } }
+{ "id": 33, "v": 42, "w": { "code": "c33", "score": 66 }, "st": { "sv": { "a": 33, "label": "sv33" }, "label": "L33" } }
+{ "id": 34, "v": [ 1, "two" ], "w": { "code": "c34", "score": 68 }, "st": { "sv": { "a": 34, "label": "sv34" }, "label": "L34" } }
+{ "id": 35, "v": null, "w": { "code": "c35", "score": 70 }, "st": { "sv": { "a": 35, "label": "sv35" }, "label": "L35" } }
+{ "id": 36, "v": null, "w": { "code": "c36", "score": 72 }, "st": { "sv": { "a": 36, "label": "sv36" }, "label": "L36" } }
+{ "id": 37, "v": { "a": "str", "n": "notobj" }, "w": { "code": "c37", "score": 74 }, "st": { "sv": { "a": 37, "label": "sv37" }, "label": "L37" } }
+{ "id": 38, "v": { "a": 0, "arr": [  ], "n": { "x": 5 } }, "w": { "code": "c38", "score": 76 }, "st": { "sv": { "a": 38, "label": "sv38" }, "label": "L38" } }
+{ "id": 39, "v": { "a": { "inner": 1 }, "b": [ "p", "q" ] }, "w": { "code": "c39", "score": 78 }, "st": { "sv": { "a": 39, "label": "sv39" }, "label": "L39" } }
