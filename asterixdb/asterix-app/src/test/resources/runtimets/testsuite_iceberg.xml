@@ -172,6 +172,19 @@
         <output-dir compare="Text">variant-renamed-column</output-dir>
       </compilation-unit>
     </test-case>
+    <test-case FilePath="iceberg">
+      <compilation-unit name="variant-temporal-pruning">
+        <placeholder name="adapter" value="S3" />
+        <output-dir compare="Text">variant-temporal-pruning</output-dir>
+        <expected-error>ASX0047: Invalid value for parameter 'variantTemporalStatsPushdown': ture</expected-error>
+      </compilation-unit>
+    </test-case>
+    <test-case FilePath="iceberg">
+      <compilation-unit name="variant-temporal-pruning-options">
+        <placeholder name="adapter" value="S3" />
+        <output-dir compare="Text">variant-temporal-pruning-options</output-dir>
+      </compilation-unit>
+    </test-case>
   </test-group>
   <test-group name="negative">
     <test-case FilePath="iceberg/negative">

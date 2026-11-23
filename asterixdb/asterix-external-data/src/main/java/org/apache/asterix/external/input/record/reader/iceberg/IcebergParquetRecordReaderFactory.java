@@ -46,6 +46,7 @@ import org.apache.asterix.external.api.IExternalDataRuntimeContext;
 import org.apache.asterix.external.api.IIcebergRecordReaderFactory;
 import org.apache.asterix.external.api.IRecordReader;
 import org.apache.asterix.external.input.filter.IcebergTableFilterEvaluatorFactory;
+import org.apache.asterix.external.input.record.reader.iceberg.converter.IcebergConverterContext;
 import org.apache.asterix.external.parser.IcebergParquetDataParser;
 import org.apache.asterix.external.util.ExternalDataConstants;
 import org.apache.asterix.external.util.ExternalDataUtils;
@@ -53,6 +54,7 @@ import org.apache.asterix.external.util.iceberg.IcebergConstants;
 import org.apache.asterix.external.util.iceberg.IcebergSnapshotUtils;
 import org.apache.asterix.external.util.iceberg.IcebergUtils;
 import org.apache.asterix.external.util.iceberg.NumericLiteralPredicateRewriter;
+import org.apache.asterix.external.util.iceberg.TemporalReadOptions;
 import org.apache.asterix.external.util.iceberg.TimestampZonePredicateRewriter;
 import org.apache.asterix.external.util.iceberg.VariantBoundsEvaluator;
 import org.apache.asterix.external.util.iceberg.VariantPredicateRewriter;
@@ -190,8 +192,7 @@ public class IcebergParquetRecordReaderFactory implements IIcebergRecordReaderFa
     }
 
     private boolean isTimestampAsLong() {
-        return Boolean.parseBoolean(originalConfiguration
-                .getOrDefault(ExternalDataConstants.IcebergOptions.TIMESTAMP_AS_LONG, ExternalDataConstants.FALSE));
+        return IcebergConverterContext.isTimestampAsLong(originalConfiguration);
     }
 
     /**
@@ -293,6 +294,7 @@ public class IcebergParquetRecordReaderFactory implements IIcebergRecordReaderFa
             Expression filterExpression =
                     ((IcebergTableFilterEvaluatorFactory) filterEvaluatorFactory).getFilterExpression();
             Expression variantFilter = null;
+            TemporalReadOptions temporalOptions = null;
             if (filterExpression != null) {
                 // A configured timezone makes the read path shift every UTC-adjusted timestamp, so the value the
                 // engine compares is not the value the manifest holds. Convert the pushed literals back into the
@@ -302,6 +304,14 @@ public class IcebergParquetRecordReaderFactory implements IIcebergRecordReaderFa
                         configuration.get(ExternalDataConstants.KEY_TIMEZONE), warningCollector::warn);
                 filterExpression = TimestampZonePredicateRewriter.rewrite(filterExpression, schemaAtSnapshot,
                         timeZone == null ? null : timeZone.toZoneId(), isTimestampAsLong());
+                temporalOptions = new TemporalReadOptions(
+                        Boolean.parseBoolean(originalConfiguration.getOrDefault(
+                                ExternalDataConstants.IcebergOptions.VARIANT_TEMPORAL_STATS_PUSHDOWN,
+                                Boolean.toString(
+                                        ExternalDataConstants.IcebergOptions.DEFAULT_VARIANT_TEMPORAL_STATS_PUSHDOWN))),
+                        isTimestampAsLong(), IcebergConverterContext.isDateAsInt(originalConfiguration),
+                        IcebergConverterContext.isTimeAsInt(originalConfiguration),
+                        timeZone == null ? null : timeZone.toZoneId());
                 // Binding rounds a literal to a float or decimal column's type, while the engine compares against the
                 // literal as written, so a rounded literal can skip a file holding a matching row.
                 filterExpression = NumericLiteralPredicateRewriter.rewrite(filterExpression, schemaAtSnapshot);
@@ -313,8 +323,10 @@ public class IcebergParquetRecordReaderFactory implements IIcebergRecordReaderFa
                 // Skipped when the flag is off, so that path does not depend on the rewriter at all: the guard below
                 // then strips every variant sub-field predicate and the scan keeps only the ordinary-column filter.
                 if (isVariantStatsPushdownEnabled()) {
+                    IcebergTableFilterEvaluatorFactory icebergFilter =
+                            (IcebergTableFilterEvaluatorFactory) filterEvaluatorFactory;
                     filterExpression = VariantPredicateRewriter.rewrite(filterExpression, schemaAtSnapshot,
-                            ((IcebergTableFilterEvaluatorFactory) filterEvaluatorFactory).getFilterPathSegments());
+                            icebergFilter.getFilterPathSegments(), icebergFilter.getLiteralKinds(), temporalOptions);
                 }
                 // TODO(iceberg-15384): remove this whole extract/non-extract split, the includeColumnStats call and
                 // the per-task evaluation loop below, and simply do scan.filter(filterExpression), once
@@ -356,7 +368,7 @@ public class IcebergParquetRecordReaderFactory implements IIcebergRecordReaderFa
             // InclusiveMetricsEvaluator cannot be used here: on 1.11.0 it throws reading variant bounds from a
             // manifest (wrong byte order; apache/iceberg PR #15384).
             VariantBoundsEvaluator variantEvaluator = variantFilter == null ? null
-                    : new VariantBoundsEvaluator(schemaAtSnapshot, variantFilter, warningCollector);
+                    : new VariantBoundsEvaluator(schemaAtSnapshot, variantFilter, warningCollector, temporalOptions);
             List<FileScanTask> plannedTasks = new ArrayList<>();
             try (CloseableIterable<FileScanTask> tasks = scan.planFiles()) {
                 for (FileScanTask task : tasks) {

@@ -1,0 +1,175 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+-- temporalVariantStaleBounds holds one file whose manifest bounds describe 2026-01-01T03:00Z while the file holds
+-- 2026-06-01T15:00Z, so a read that prunes on those bounds drops the row and one that does not keeps it.
+
+DROP COLLECTION staleOn IF EXISTS;
+DROP TYPE staleOn IF EXISTS;
+CREATE TYPE staleOn AS open {};
+CREATE EXTERNAL COLLECTION staleOn(staleOn)
+USING S3
+(
+    ("table-format"="iceberg"),
+    ("namespace"="my_namespace"),
+    ("tableName"="temporalVariantStaleBounds"),
+    ("region"="custom-region"),
+    ("serviceEndpoint"="%DOCKER_S3_CONTAINER%"),
+    ("pathStyleAddressing"="true"),
+    ("catalogName"="myNessieCatalog"),
+    ("format"="parquet")
+);
+
+DROP COLLECTION staleOff IF EXISTS;
+DROP TYPE staleOff IF EXISTS;
+CREATE TYPE staleOff AS open {};
+CREATE EXTERNAL COLLECTION staleOff(staleOff)
+USING S3
+(
+    ("table-format"="iceberg"),
+    ("namespace"="my_namespace"),
+    ("tableName"="temporalVariantStaleBounds"),
+    ("region"="custom-region"),
+    ("serviceEndpoint"="%DOCKER_S3_CONTAINER%"),
+    ("pathStyleAddressing"="true"),
+    ("catalogName"="myNessieCatalog"),
+    ("format"="parquet"),
+    ("variantTemporalStatsPushdown"="false")
+);
+
+DROP COLLECTION staleOffUpper IF EXISTS;
+DROP TYPE staleOffUpper IF EXISTS;
+CREATE TYPE staleOffUpper AS open {};
+CREATE EXTERNAL COLLECTION staleOffUpper(staleOffUpper)
+USING S3
+(
+    ("table-format"="iceberg"),
+    ("namespace"="my_namespace"),
+    ("tableName"="temporalVariantStaleBounds"),
+    ("region"="custom-region"),
+    ("serviceEndpoint"="%DOCKER_S3_CONTAINER%"),
+    ("pathStyleAddressing"="true"),
+    ("catalogName"="myNessieCatalog"),
+    ("format"="parquet"),
+    ("variantTemporalStatsPushdown"="FALSE")
+);
+
+DROP COLLECTION staleOnUpper IF EXISTS;
+DROP TYPE staleOnUpper IF EXISTS;
+CREATE TYPE staleOnUpper AS open {};
+CREATE EXTERNAL COLLECTION staleOnUpper(staleOnUpper)
+USING S3
+(
+    ("table-format"="iceberg"),
+    ("namespace"="my_namespace"),
+    ("tableName"="temporalVariantStaleBounds"),
+    ("region"="custom-region"),
+    ("serviceEndpoint"="%DOCKER_S3_CONTAINER%"),
+    ("pathStyleAddressing"="true"),
+    ("catalogName"="myNessieCatalog"),
+    ("format"="parquet"),
+    ("variantTemporalStatsPushdown"="TRUE")
+);
+
+DROP COLLECTION staleStatsOff IF EXISTS;
+DROP TYPE staleStatsOff IF EXISTS;
+CREATE TYPE staleStatsOff AS open {};
+CREATE EXTERNAL COLLECTION staleStatsOff(staleStatsOff)
+USING S3
+(
+    ("table-format"="iceberg"),
+    ("namespace"="my_namespace"),
+    ("tableName"="temporalVariantStaleBounds"),
+    ("region"="custom-region"),
+    ("serviceEndpoint"="%DOCKER_S3_CONTAINER%"),
+    ("pathStyleAddressing"="true"),
+    ("catalogName"="myNessieCatalog"),
+    ("format"="parquet"),
+    ("variantStatsPushdown"="false")
+);
+
+DROP COLLECTION staleStatsOffTemporalOn IF EXISTS;
+DROP TYPE staleStatsOffTemporalOn IF EXISTS;
+CREATE TYPE staleStatsOffTemporalOn AS open {};
+CREATE EXTERNAL COLLECTION staleStatsOffTemporalOn(staleStatsOffTemporalOn)
+USING S3
+(
+    ("table-format"="iceberg"),
+    ("namespace"="my_namespace"),
+    ("tableName"="temporalVariantStaleBounds"),
+    ("region"="custom-region"),
+    ("serviceEndpoint"="%DOCKER_S3_CONTAINER%"),
+    ("pathStyleAddressing"="true"),
+    ("catalogName"="myNessieCatalog"),
+    ("format"="parquet"),
+    ("variantStatsPushdown"="false"),
+    ("variantTemporalStatsPushdown"="true")
+);
+
+DROP COLLECTION staleDateInt IF EXISTS;
+DROP TYPE staleDateInt IF EXISTS;
+CREATE TYPE staleDateInt AS open {};
+CREATE EXTERNAL COLLECTION staleDateInt(staleDateInt)
+USING S3
+(
+    ("table-format"="iceberg"),
+    ("namespace"="my_namespace"),
+    ("tableName"="temporalVariantStaleBounds"),
+    ("region"="custom-region"),
+    ("serviceEndpoint"="%DOCKER_S3_CONTAINER%"),
+    ("pathStyleAddressing"="true"),
+    ("catalogName"="myNessieCatalog"),
+    ("format"="parquet"),
+    ("date-to-int"="true")
+);
+
+DROP COLLECTION staleTimeInt IF EXISTS;
+DROP TYPE staleTimeInt IF EXISTS;
+CREATE TYPE staleTimeInt AS open {};
+CREATE EXTERNAL COLLECTION staleTimeInt(staleTimeInt)
+USING S3
+(
+    ("table-format"="iceberg"),
+    ("namespace"="my_namespace"),
+    ("tableName"="temporalVariantStaleBounds"),
+    ("region"="custom-region"),
+    ("serviceEndpoint"="%DOCKER_S3_CONTAINER%"),
+    ("pathStyleAddressing"="true"),
+    ("catalogName"="myNessieCatalog"),
+    ("format"="parquet"),
+    ("time-to-int"="true")
+);
+
+DROP COLLECTION staleTsLong IF EXISTS;
+DROP TYPE staleTsLong IF EXISTS;
+CREATE TYPE staleTsLong AS open {};
+CREATE EXTERNAL COLLECTION staleTsLong(staleTsLong)
+USING S3
+(
+    ("table-format"="iceberg"),
+    ("namespace"="my_namespace"),
+    ("tableName"="temporalVariantStaleBounds"),
+    ("region"="custom-region"),
+    ("serviceEndpoint"="%DOCKER_S3_CONTAINER%"),
+    ("pathStyleAddressing"="true"),
+    ("catalogName"="myNessieCatalog"),
+    ("format"="parquet"),
+    ("timestamp-to-long"="true")
+);
+

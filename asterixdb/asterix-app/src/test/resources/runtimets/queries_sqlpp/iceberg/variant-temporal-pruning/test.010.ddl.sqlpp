@@ -1,0 +1,186 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+// temporalVariant: one row per file, each instant stored as ts (TIMESTAMPTZ), tn (TIMESTAMPNTZ), tzn/tnn (their
+// nanosecond forms), d (DATE) and tm (TIME), on both sides of a millisecond edge and of the epoch. tpOn prunes data
+// files on those sub-fields' bounds; tpOff has variant stats pushdown off and reads every file. Each query runs on both
+// and must return the same rows: a file skipped on the wrong side of an edge drops a row from tpOn only.
+DROP COLLECTION tpOn IF EXISTS;
+DROP TYPE tpOn IF EXISTS;
+
+CREATE TYPE tpOn AS open {};
+CREATE EXTERNAL COLLECTION tpOn(tpOn)
+USING S3
+(
+    ("table-format"="iceberg"),
+    ("namespace"="my_namespace"),
+    ("tableName"="temporalVariant"),
+    ("region"="custom-region"),
+    ("serviceEndpoint"="%DOCKER_S3_CONTAINER%"),
+    ("pathStyleAddressing"="true"),
+    ("catalogName"="myNessieCatalog"),
+    ("format"="parquet")
+);
+
+DROP COLLECTION tpOff IF EXISTS;
+DROP TYPE tpOff IF EXISTS;
+
+CREATE TYPE tpOff AS open {};
+CREATE EXTERNAL COLLECTION tpOff(tpOff)
+USING S3
+(
+    ("table-format"="iceberg"),
+    ("namespace"="my_namespace"),
+    ("tableName"="temporalVariant"),
+    ("region"="custom-region"),
+    ("serviceEndpoint"="%DOCKER_S3_CONTAINER%"),
+    ("pathStyleAddressing"="true"),
+    ("catalogName"="myNessieCatalog"),
+    ("format"="parquet"),
+    ("variantStatsPushdown"="false")
+);
+
+DROP COLLECTION tpTz IF EXISTS;
+DROP TYPE tpTz IF EXISTS;
+
+CREATE TYPE tpTz AS open {};
+CREATE EXTERNAL COLLECTION tpTz(tpTz)
+USING S3
+(
+    ("table-format"="iceberg"),
+    ("namespace"="my_namespace"),
+    ("tableName"="temporalVariant"),
+    ("region"="custom-region"),
+    ("serviceEndpoint"="%DOCKER_S3_CONTAINER%"),
+    ("pathStyleAddressing"="true"),
+    ("catalogName"="myNessieCatalog"),
+    ("format"="parquet"),
+    ("timezone"="Asia/Kolkata")
+);
+
+DROP COLLECTION tpTzOff IF EXISTS;
+DROP TYPE tpTzOff IF EXISTS;
+
+CREATE TYPE tpTzOff AS open {};
+CREATE EXTERNAL COLLECTION tpTzOff(tpTzOff)
+USING S3
+(
+    ("table-format"="iceberg"),
+    ("namespace"="my_namespace"),
+    ("tableName"="temporalVariant"),
+    ("region"="custom-region"),
+    ("serviceEndpoint"="%DOCKER_S3_CONTAINER%"),
+    ("pathStyleAddressing"="true"),
+    ("catalogName"="myNessieCatalog"),
+    ("format"="parquet"),
+    ("timezone"="Asia/Kolkata"),
+    ("variantStatsPushdown"="false")
+);
+
+DROP COLLECTION tpLong IF EXISTS;
+DROP TYPE tpLong IF EXISTS;
+
+CREATE TYPE tpLong AS open {};
+CREATE EXTERNAL COLLECTION tpLong(tpLong)
+USING S3
+(
+    ("table-format"="iceberg"),
+    ("namespace"="my_namespace"),
+    ("tableName"="temporalVariant"),
+    ("region"="custom-region"),
+    ("serviceEndpoint"="%DOCKER_S3_CONTAINER%"),
+    ("pathStyleAddressing"="true"),
+    ("catalogName"="myNessieCatalog"),
+    ("format"="parquet"),
+    ("timestamp-to-long"="true")
+);
+
+DROP COLLECTION tpLongOff IF EXISTS;
+DROP TYPE tpLongOff IF EXISTS;
+
+CREATE TYPE tpLongOff AS open {};
+CREATE EXTERNAL COLLECTION tpLongOff(tpLongOff)
+USING S3
+(
+    ("table-format"="iceberg"),
+    ("namespace"="my_namespace"),
+    ("tableName"="temporalVariant"),
+    ("region"="custom-region"),
+    ("serviceEndpoint"="%DOCKER_S3_CONTAINER%"),
+    ("pathStyleAddressing"="true"),
+    ("catalogName"="myNessieCatalog"),
+    ("format"="parquet"),
+    ("timestamp-to-long"="true"),
+    ("variantStatsPushdown"="false")
+);
+
+DROP COLLECTION tpTemporalOff IF EXISTS;
+DROP TYPE tpTemporalOff IF EXISTS;
+
+CREATE TYPE tpTemporalOff AS open {};
+CREATE EXTERNAL COLLECTION tpTemporalOff(tpTemporalOff)
+USING S3
+(
+    ("table-format"="iceberg"),
+    ("namespace"="my_namespace"),
+    ("tableName"="temporalVariant"),
+    ("region"="custom-region"),
+    ("serviceEndpoint"="%DOCKER_S3_CONTAINER%"),
+    ("pathStyleAddressing"="true"),
+    ("catalogName"="myNessieCatalog"),
+    ("format"="parquet"),
+    ("variantTemporalStatsPushdown"="false")
+);
+
+DROP COLLECTION tpNy IF EXISTS;
+DROP TYPE tpNy IF EXISTS;
+
+CREATE TYPE tpNy AS open {};
+CREATE EXTERNAL COLLECTION tpNy(tpNy)
+USING S3
+(
+    ("table-format"="iceberg"),
+    ("namespace"="my_namespace"),
+    ("tableName"="temporalVariant"),
+    ("region"="custom-region"),
+    ("serviceEndpoint"="%DOCKER_S3_CONTAINER%"),
+    ("pathStyleAddressing"="true"),
+    ("catalogName"="myNessieCatalog"),
+    ("format"="parquet"),
+    ("timezone"="America/New_York")
+);
+
+DROP COLLECTION tpNyOff IF EXISTS;
+DROP TYPE tpNyOff IF EXISTS;
+
+CREATE TYPE tpNyOff AS open {};
+CREATE EXTERNAL COLLECTION tpNyOff(tpNyOff)
+USING S3
+(
+    ("table-format"="iceberg"),
+    ("namespace"="my_namespace"),
+    ("tableName"="temporalVariant"),
+    ("region"="custom-region"),
+    ("serviceEndpoint"="%DOCKER_S3_CONTAINER%"),
+    ("pathStyleAddressing"="true"),
+    ("catalogName"="myNessieCatalog"),
+    ("format"="parquet"),
+    ("timezone"="America/New_York"),
+    ("variantStatsPushdown"="false")
+);

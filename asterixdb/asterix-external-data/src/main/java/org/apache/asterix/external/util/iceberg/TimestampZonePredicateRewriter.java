@@ -162,7 +162,7 @@ public final class TimestampZonePredicateRewriter {
      * @return the stored microseconds, or {@code null} when the reading is ambiguous or impossible in this zone, or
      *         the shift overflows
      */
-    private static Long toStoredFrame(Long displayMicros, ZoneId zone) {
+    static Long toStoredFrame(Long displayMicros, ZoneId zone) {
         if (displayMicros == null) {
             return null;
         }

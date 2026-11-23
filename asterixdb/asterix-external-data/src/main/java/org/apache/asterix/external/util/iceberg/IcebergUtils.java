@@ -266,6 +266,7 @@ public class IcebergUtils {
         validateBoolean(properties, ExternalDataConstants.IcebergOptions.SPLIT_SCAN_TASKS);
         validateBoolean(properties, ExternalDataConstants.IcebergOptions.VARIANT_PROJECTION_PUSHDOWN);
         validateBoolean(properties, ExternalDataConstants.IcebergOptions.VARIANT_STATS_PUSHDOWN);
+        validateBoolean(properties, ExternalDataConstants.IcebergOptions.VARIANT_TEMPORAL_STATS_PUSHDOWN);
         validateBoolean(properties, ExternalDataConstants.IcebergOptions.VARIANT_PROJECTION_PUSHDOWN_WITH_DELETES);
         validateBoolean(properties, ExternalDataConstants.IcebergOptions.USE_DELETE_CACHE);
         validateBoolean(properties, ExternalDataConstants.IcebergOptions.USE_MANIFEST_FILE_SIZES);

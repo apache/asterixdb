@@ -49,9 +49,9 @@ public class IcebergConverterContext extends ParserContext {
     public IcebergConverterContext(Map<String, String> configuration, IWarningCollector warningCollector) {
         this.warningCollector = warningCollector;
         decimalToDouble = Boolean.parseBoolean(configuration.getOrDefault(DECIMAL_TO_DOUBLE, FALSE));
-        dateAsInt = Boolean.parseBoolean(configuration.getOrDefault(DATE_AS_INT, FALSE));
-        timeAsInt = Boolean.parseBoolean(configuration.getOrDefault(TIME_AS_INT, FALSE));
-        timestampAsLong = Boolean.parseBoolean(configuration.getOrDefault(TIMESTAMP_AS_LONG, FALSE));
+        dateAsInt = isDateAsInt(configuration);
+        timeAsInt = isTimeAsInt(configuration);
+        timestampAsLong = isTimestampAsLong(configuration);
 
         String configuredVariantDepth = configuration.get(VARIANT_DEPTH);
         maxVariantDepth = (configuredVariantDepth != null && !configuredVariantDepth.isEmpty())
@@ -60,6 +60,22 @@ public class IcebergConverterContext extends ParserContext {
         TimeZone timeZone = ExternalDataUtils
                 .resolveTimeZoneOrWarn(configuration.get(ExternalDataConstants.KEY_TIMEZONE), this::warn);
         timeZoneId = timeZone == null ? null : timeZone.toZoneId();
+    }
+
+    /*
+     * The reader factory decides how to prune on a temporal literal from these same three options, and the decision is
+     * sound only if it reads them exactly as the parser does, so both go through these methods.
+     */
+    public static boolean isDateAsInt(Map<String, String> configuration) {
+        return Boolean.parseBoolean(configuration.getOrDefault(DATE_AS_INT, FALSE));
+    }
+
+    public static boolean isTimeAsInt(Map<String, String> configuration) {
+        return Boolean.parseBoolean(configuration.getOrDefault(TIME_AS_INT, FALSE));
+    }
+
+    public static boolean isTimestampAsLong(Map<String, String> configuration) {
+        return Boolean.parseBoolean(configuration.getOrDefault(TIMESTAMP_AS_LONG, FALSE));
     }
 
     public boolean isDecimalToDoubleEnabled() {

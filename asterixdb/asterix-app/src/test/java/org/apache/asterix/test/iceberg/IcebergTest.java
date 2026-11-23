@@ -185,6 +185,9 @@ public class IcebergTest {
     private static final TableIdentifier FLOAT_NAN_VARIANT_TABLE_ID = TableIdentifier.of(NAMESPACE, "floatNanVariant");
     private static final TableIdentifier MISSING_FIELD_VARIANT_TABLE_ID =
             TableIdentifier.of(NAMESPACE, "missingFieldVariant");
+    private static final TableIdentifier TEMPORAL_VARIANT_TABLE_ID = TableIdentifier.of(NAMESPACE, "temporalVariant");
+    private static final TableIdentifier STALE_BOUNDS_TEMPORAL_VARIANT_TABLE_ID =
+            TableIdentifier.of(NAMESPACE, "temporalVariantStaleBounds");
     /** Files whose variant is fully shredded; the rest shred only "name", so their "bucket" has no bounds. */
     private static final int MIXED_SHREDDING_SHREDDED_FILES = 3;
     private static final int MIXED_SHREDDING_FILE_COUNT = 6;
@@ -344,6 +347,8 @@ public class IcebergTest {
             writeFloatNanVariantTable(catalog);
             writeMissingFieldVariantTable(catalog);
             writeRenamedVariantTable(catalog);
+            writeTemporalVariantTable(catalog);
+            writeStaleBoundsTemporalVariantTable(catalog);
         }
     }
 
@@ -710,6 +715,84 @@ public class IcebergTest {
         append.appendFile(DataFiles.builder(table.spec()).withPath(path).withFormat(FileFormat.PARQUET)
                 .withFileSizeInBytes(bytes).withMetrics(metrics).build());
         return path;
+    }
+
+    /**
+     * One file whose manifest bounds were taken from a file holding 2026-01-01T03:00Z while the file itself holds
+     * 2026-06-01T15:00Z. A correct prune is invisible in a correct result, so these bounds make it visible: a read that
+     * prunes on them drops the row, and one that does not keeps it. That shows whether an option switched temporal
+     * pruning off.
+     */
+    private static void writeStaleBoundsTemporalVariantTable(NessieCatalog catalog) throws Exception {
+        Table table = createTable(catalog, STALE_BOUNDS_TEMPORAL_VARIANT_TABLE_ID, buildAllTypesVariantSchema(),
+                PartitionSpec.unpartitioned());
+        VariantMetadata meta = Variants.metadata("ts", "tn", "tzn", "tnn", "d", "tm");
+        long boundsInstant = 1767236400000000L;
+        long actualInstant = 1780326000000000L;
+        VariantShreddingFunction shredder = shreddingFunc(temporalVariant(meta, boundsInstant, 0), null);
+        Set<String> fields = Set.of("ts", "tn", "tzn", "tnn", "d", "tm");
+        DataFile boundsFrom = writeVariantEncodingFile(table, "stale_bounds_source.parquet", 1,
+                List.of(temporalVariant(meta, boundsInstant, 0)), shredder, fields);
+        DataFile actual = writeVariantEncodingFile(table, "stale_bounds_actual.parquet", 1,
+                List.of(temporalVariant(meta, actualInstant, 0)), shredder, fields);
+        Metrics stale = new Metrics(boundsFrom.recordCount(), boundsFrom.columnSizes(), boundsFrom.valueCounts(),
+                boundsFrom.nullValueCounts(), boundsFrom.nanValueCounts(), boundsFrom.lowerBounds(),
+                boundsFrom.upperBounds());
+        table.newAppend()
+                .appendFile(DataFiles.builder(table.spec()).withPath(actual.location()).withFormat(FileFormat.PARQUET)
+                        .withFileSizeInBytes(actual.fileSizeInBytes()).withMetrics(stale).build())
+                .commit();
+        LOGGER.info("[WRITE] temporalVariantStaleBounds: {} carries the bounds of {}", actual.location(),
+                boundsFrom.location());
+    }
+
+    /**
+     * One row per file, each holding one instant as every temporal variant type: ts (TIMESTAMPTZ), tn (TIMESTAMPNTZ),
+     * tzn and tnn (their nanosecond forms, a few nanoseconds off the microsecond), d (DATE) and tm (TIME). The instants
+     * sit on both sides of a millisecond edge near 2026-03-15T09:00:00.123Z and of the epoch, where truncation to
+     * milliseconds decides whether a row matches, so a file pruned on the wrong side of an edge loses a row.
+     * <p>
+     * Ids 1-15 are fully shredded single-row files with real bounds. Id 50 shares a file with id 51, whose ts is a
+     * string, so Iceberg drops that file's ts bounds; id 60 is serialized and has no bounds at all.
+     */
+    private static void writeTemporalVariantTable(NessieCatalog catalog) throws Exception {
+        Table table = createTable(catalog, TEMPORAL_VARIANT_TABLE_ID, buildAllTypesVariantSchema(),
+                PartitionSpec.unpartitioned());
+        LOGGER.info("[TABLE] name={} location={}", table.name(), table.location());
+        VariantMetadata meta = Variants.metadata("ts", "tn", "tzn", "tnn", "d", "tm");
+        long base = 1773565200123000L;
+        long[] instants = { base - 1001, base - 1, base, base + 456, base + 999, base + 1000, -1999, -1500, -1000, -999,
+                -500, 0, 500, 999, 1000 };
+        long[] nanoOffsets = { 0, 999, -1, 1 };
+        VariantShreddingFunction shredder = shreddingFunc(temporalVariant(meta, base, 0), null);
+        AppendFiles append = table.newAppend();
+        for (int i = 0; i < instants.length; i++) {
+            List<Variant> row = List.of(temporalVariant(meta, instants[i], nanoOffsets[i % nanoOffsets.length]));
+            append.appendFile(writeVariantEncodingFile(table, "temporal_" + (i + 1) + ".parquet", i + 1, row, shredder,
+                    Set.of("ts", "tn", "tzn", "tnn", "d", "tm")));
+        }
+        ShreddedObject asString = Variants.object(meta);
+        asString.put("ts", Variants.of("2026-03-15T09:00:00.123"));
+        List<Variant> mixed = List.of(temporalVariant(meta, base + 456, 0), Variant.of(meta, asString));
+        append.appendFile(writeVariantEncodingFile(table, "temporal_mixed.parquet", 50, mixed, shredder,
+                Set.of("ts", "tn", "tzn", "tnn", "d", "tm")));
+        append.appendFile(writeVariantEncodingFile(table, "temporal_serialized.parquet", 60,
+                List.of(temporalVariant(meta, base + 456, 0)), null, null));
+        append.commit();
+        LOGGER.info("[WRITE] temporalVariant committed: {} single-row shredded files, a mixed file, a serialized one",
+                instants.length);
+    }
+
+    private static Variant temporalVariant(VariantMetadata meta, long micros, long nanoOffset) {
+        long microsPerDay = 86_400_000_000L;
+        ShreddedObject object = Variants.object(meta);
+        object.put("ts", Variants.ofTimestamptz(micros));
+        object.put("tn", Variants.ofTimestampntz(micros));
+        object.put("tzn", Variants.ofTimestamptzNanos(micros * 1000 + nanoOffset));
+        object.put("tnn", Variants.ofTimestampntzNanos(micros * 1000 + nanoOffset));
+        object.put("d", Variants.ofDate((int) Math.floorDiv(micros, microsPerDay)));
+        object.put("tm", Variants.ofTime(Math.floorMod(micros, microsPerDay)));
+        return Variant.of(meta, object);
     }
 
     /**

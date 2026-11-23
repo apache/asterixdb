@@ -19,12 +19,14 @@
 package org.apache.asterix.external.util.iceberg;
 
 import java.io.File;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.apache.asterix.external.input.filter.IcebergTableFilterEvaluatorFactory;
 import org.apache.iceberg.AppendFiles;
 import org.apache.iceberg.DataFiles;
 import org.apache.iceberg.FileFormat;
@@ -82,6 +84,8 @@ public class VariantBoundsEvaluatorTest {
     /** bucket value per data file for intTable (one row per file). */
     private static final int[] BUCKETS = { 0, 1, 2, 5, 9, 10, 42, 100 };
     private static final String[] NAMES = { "alpha", "bravo", "delta", "echo" };
+    /** 2026-03-15T09:00:00.123Z, a whole millisecond as the filter builder's widening leaves a literal. */
+    private static final long TEMPORAL_BASE_MICROS = 1773565200123000L;
 
     private static Schema schema() {
         return new Schema(Types.NestedField.required(1, "id", Types.IntegerType.get()),
@@ -195,7 +199,14 @@ public class VariantBoundsEvaluatorTest {
 
     private static List<String> keptFiles(Table table, Expression rewritten,
             org.apache.hyracks.api.exceptions.IWarningCollector warnings) throws Exception {
-        VariantBoundsEvaluator evaluator = new VariantBoundsEvaluator(table.schema(), rewritten, warnings);
+        return keptFiles(table, rewritten, warnings, TemporalReadOptions.DEFAULT);
+    }
+
+    private static List<String> keptFiles(Table table, Expression rewritten,
+            org.apache.hyracks.api.exceptions.IWarningCollector warnings, TemporalReadOptions temporalOptions)
+            throws Exception {
+        VariantBoundsEvaluator evaluator =
+                new VariantBoundsEvaluator(table.schema(), rewritten, warnings, temporalOptions);
         List<String> kept = new ArrayList<>();
         TableScan scan = table.newScan().includeColumnStats();
         try (CloseableIterable<FileScanTask> tasks = scan.planFiles()) {
@@ -467,6 +478,109 @@ public class VariantBoundsEvaluatorTest {
         Assert.assertTrue("string-valued file must be kept", keptForString.contains("m_str.parquet"));
         Assert.assertTrue("int-valued file is not comparable to a string literal -> must be kept",
                 keptForString.contains("m_int.parquet"));
+    }
+
+    /**
+     * A timestamp literal is microseconds and a {@code _NANOS} bound is nanoseconds, so the literal is scaled before
+     * the comparison. Unscaled, it sits about a thousand times below every nanosecond bound: {@code ts < literal} then
+     * drops the file that matches, and {@code ts >= literal} prunes nothing.
+     */
+    @Test
+    public void nanosecondBoundsAreComparedAtTheirOwnScale() throws Exception {
+        for (boolean zoned : new boolean[] { true, false }) {
+            Table table = createTable(zoned ? "tz-nanos" : "ntz-nanos");
+            long atNanos = TEMPORAL_BASE_MICROS * 1000 + 456;
+            long laterNanos = (TEMPORAL_BASE_MICROS + 5000) * 1000;
+            appendShreddedFile(table, "at", "ts",
+                    zoned ? Variants.ofTimestamptzNanos(atNanos) : Variants.ofTimestampntzNanos(atNanos), 1);
+            appendShreddedFile(table, "later", "ts",
+                    zoned ? Variants.ofTimestamptzNanos(laterNanos) : Variants.ofTimestampntzNanos(laterNanos), 2);
+            String kind = zoned ? "TIMESTAMPTZ_NANOS" : "TIMESTAMPNTZ_NANOS";
+            long nextMilli = TEMPORAL_BASE_MICROS + 1000;
+            Assert.assertEquals(kind + ": ts < the next millisecond holds only the first file", List.of("at.parquet"),
+                    keptTemporalFiles(table, rewriteTimestamp(nextMilli, "lt", null), null));
+            Assert.assertEquals(kind + ": ts >= the next millisecond prunes the first file", List.of("later.parquet"),
+                    keptTemporalFiles(table, rewriteTimestamp(nextMilli, "gteq", null), null));
+        }
+    }
+
+    /**
+     * The nanosecond scaling applies to a timestamp literal only. A file whose two bounds for one sub-field have
+     * different types (a nanosecond timestamp and a string) should not occur, but if it did, a string literal must be
+     * compared as a string: scaling it would fail and take the evaluation's backstop, keeping the file with a warning
+     * that says its bounds could not be evaluated.
+     */
+    @Test
+    public void nanosecondBoundDoesNotScaleANonTimestampLiteral() throws Exception {
+        Table table = createTable("nanos-and-string-bounds");
+        // A variant column's bound is an object keyed by the sub-field's path, as the evaluator looks it up.
+        String key = VariantPredicateRewriter.toBoundKey("$.name");
+        VariantMetadata meta = Variants.metadata(key);
+        Map<Integer, java.nio.ByteBuffer> lower = new HashMap<>();
+        lower.put(2, serializedBound(meta, key, Variants.ofTimestamptzNanos(TEMPORAL_BASE_MICROS * 1000)));
+        Map<Integer, java.nio.ByteBuffer> upper = new HashMap<>();
+        upper.put(2, serializedBound(meta, key, Variants.of("zulu")));
+        Metrics metrics = new Metrics(1L, null, null, null, null, lower, upper);
+        // No data file is written: planning only reads the manifest, and the bounds are what is under test.
+        AppendFiles append = table.newAppend();
+        append.appendFile(DataFiles.builder(table.spec()).withPath(table.location() + "/data/mixed-bounds.parquet")
+                .withFormat(FileFormat.PARQUET).withFileSizeInBytes(1L).withMetrics(metrics).build());
+        append.commit();
+
+        org.apache.asterix.common.exceptions.WarningCollector warnings =
+                new org.apache.asterix.common.exceptions.WarningCollector();
+        Assert.assertEquals("a string literal at or below the string bound keeps the file",
+                List.of("mixed-bounds.parquet"), keptFiles(table, rewrite(COLUMN + ".name", "mike", "eq"), warnings));
+        List<org.apache.hyracks.api.exceptions.Warning> raised = new ArrayList<>();
+        warnings.getWarnings(raised, Long.MAX_VALUE);
+        Assert.assertEquals("the bounds were evaluated, so nothing may report that they were not", List.of(), raised);
+    }
+
+    /** One variant object {key: value}, encoded the way a manifest stores a variant column's bound. */
+    private static java.nio.ByteBuffer serializedBound(VariantMetadata meta, String key, VariantValue value) {
+        ShreddedObject object = Variants.object(meta);
+        object.put(key, value);
+        java.nio.ByteBuffer buffer = java.nio.ByteBuffer.allocate(meta.sizeInBytes() + object.sizeInBytes())
+                .order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        int written = meta.writeTo(buffer, 0);
+        object.writeTo(buffer, written);
+        return buffer;
+    }
+
+    /**
+     * With a timezone configured the engine reads a {@code TIMESTAMPTZ} value shifted into that zone, and the literal
+     * is written in the shifted frame, while the bound is UTC. The literal is converted back to UTC before the
+     * comparison; compared as written, it misses the file holding the instant it names and matches the one it does not.
+     */
+    @Test
+    public void zonedBoundsAreComparedInUtc() throws Exception {
+        ZoneId kolkata = ZoneId.of("Asia/Kolkata");
+        long offsetMicros = 5L * 3600_000_000L + 30L * 60_000_000L;
+        Table table = createTable("tz-zone");
+        appendShreddedFile(table, "utc_base", "ts", Variants.ofTimestamptz(TEMPORAL_BASE_MICROS), 1);
+        appendShreddedFile(table, "utc_base_plus_offset", "ts",
+                Variants.ofTimestamptz(TEMPORAL_BASE_MICROS + offsetMicros), 2);
+        long shown = TEMPORAL_BASE_MICROS + offsetMicros; // how the utc_base instant reads in Kolkata
+        Assert.assertEquals("the literal names utc_base's instant in Kolkata time", List.of("utc_base.parquet"),
+                keptTemporalFiles(table, Expressions.and(rewriteTimestamp(shown, "gteq", kolkata),
+                        rewriteTimestamp(shown + 1000, "lt", kolkata)), kolkata));
+    }
+
+    /** A predicate on {@code variant_field.ts} whose literal came from a datetime, rewritten as the reader does. */
+    private static Expression rewriteTimestamp(long micros, String op, ZoneId zone) {
+        Expression e = "lt".equals(op) ? Expressions.lessThan(COLUMN + ".ts", micros)
+                : Expressions.greaterThanOrEqual(COLUMN + ".ts", micros);
+        return VariantPredicateRewriter.rewrite(e, schema(), null,
+                Map.of(COLUMN + ".ts", IcebergTableFilterEvaluatorFactory.DATETIME), temporalOptions(zone));
+    }
+
+    private static TemporalReadOptions temporalOptions(ZoneId zone) {
+        return new TemporalReadOptions(true, false, false, false, zone);
+    }
+
+    private static List<String> keptTemporalFiles(Table table, Expression rewritten, ZoneId zone) throws Exception {
+        return keptFiles(table, rewritten, new org.apache.asterix.common.exceptions.WarningCollector(),
+                temporalOptions(zone));
     }
 
     /** A sub-field that is not in the bounds at all (never shredded) must never be pruned. */
