@@ -123,6 +123,10 @@ public abstract class AbstractTreeIndex implements ITreeIndex {
         isActive = true;
     }
 
+    /**
+     * Does nothing if the index is not active, so a caller that failed part-way through deactivating and purging an
+     * LSM disk component can retry the whole sequence. Keep it safe to call again.
+     */
     @Override
     public synchronized void deactivate() throws HyracksDataException {
         if (!isActive) {

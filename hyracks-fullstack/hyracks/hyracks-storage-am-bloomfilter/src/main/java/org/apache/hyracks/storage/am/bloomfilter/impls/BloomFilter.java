@@ -250,9 +250,13 @@ public class BloomFilter {
         }
     }
 
+    /**
+     * Deactivates the bloom filter. Does nothing if it is not active, so a caller that failed part-way through
+     * deactivating and purging an LSM disk component can retry the whole sequence. Keep it safe to call again.
+     */
     public synchronized void deactivate() throws HyracksDataException {
         if (!isActivated) {
-            throw HyracksDataException.create(ErrorCode.CANNOT_DEACTIVATE_INACTIVE_BLOOM_FILTER);
+            return;
         }
         if (pagesPinned) {
             throw HyracksDataException.create(ErrorCode.CANNOT_DEACTIVATE_PINNED_BLOOM_FILTER);

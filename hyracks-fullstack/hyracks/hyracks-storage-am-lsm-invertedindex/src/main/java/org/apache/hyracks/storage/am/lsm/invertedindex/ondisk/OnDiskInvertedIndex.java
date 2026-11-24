@@ -74,6 +74,8 @@ import org.apache.hyracks.storage.common.buffercache.NoOpPageWriteCallback;
 import org.apache.hyracks.storage.common.buffercache.PageWriteFailureCallback;
 import org.apache.hyracks.storage.common.buffercache.context.write.DefaultBufferCacheWriteContext;
 import org.apache.hyracks.storage.common.file.BufferedFileHandle;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 
 /**
  * An inverted index consists of two files: 1. a file storing (paginated)
@@ -83,6 +85,8 @@ import org.apache.hyracks.storage.common.file.BufferedFileHandle;
  * cannot exceed the size of a Hyracks frame.
  */
 public class OnDiskInvertedIndex implements IInPlaceInvertedIndex {
+    private static final Logger LOGGER = LogManager.getLogger();
+
     // Schema of BTree tuples, set in constructor.
     protected final int invListStartPageIdField;
     protected final int invListEndPageIdField;
@@ -120,7 +124,6 @@ public class OnDiskInvertedIndex implements IInPlaceInvertedIndex {
     // Last page id of inverted-lists file (inclusive). Set during bulk load.
     protected int invListsMaxPageId = -1;
     protected boolean isOpen = false;
-    protected boolean wasOpen = false;
 
     public OnDiskInvertedIndex(IBufferCache bufferCache, IInvertedListBuilder invListBuilder,
             ITypeTraits[] invListTypeTraits, IBinaryComparatorFactory[] invListCmpFactories,
@@ -168,18 +171,20 @@ public class OnDiskInvertedIndex implements IInPlaceInvertedIndex {
             fileId = bufferCache.openFile(invListsFile);
         }
         isOpen = true;
-        wasOpen = true;
     }
 
+    /**
+     * Safe to call again, so a caller that failed part-way through deactivating and purging an LSM disk component
+     * can retry the whole sequence. Also deactivates the B-tree of an index whose {@link #activate()} failed after
+     * activating it.
+     */
     @Override
     public synchronized void deactivate() throws HyracksDataException {
-        if (!isOpen && wasOpen) {
-            //TODO(ali): should return instead of throwing similar to other indexes
-            throw new HyracksDataException("Failed to deactivate the index since it is already deactivated.");
-        }
         btree.deactivate();
-        bufferCache.closeFile(fileId);
-        isOpen = false;
+        if (isOpen) {
+            bufferCache.closeFile(fileId);
+            isOpen = false;
+        }
     }
 
     @Override

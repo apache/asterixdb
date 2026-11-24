@@ -39,6 +39,7 @@ import org.apache.hyracks.api.io.FileReference;
 import org.apache.hyracks.api.io.IIOManager;
 import org.apache.hyracks.api.replication.IReplicationJob.ReplicationExecutionType;
 import org.apache.hyracks.api.replication.IReplicationJob.ReplicationOperation;
+import org.apache.hyracks.api.util.ExceptionUtils;
 import org.apache.hyracks.api.util.HyracksConstants;
 import org.apache.hyracks.control.common.controllers.NCConfig;
 import org.apache.hyracks.dataflow.common.data.accessors.ITupleReference;
@@ -120,6 +121,7 @@ public abstract class AbstractLSMIndex implements ILSMIndex {
     private int numScheduledFlushes = 0;
     private final boolean atomic;
     private final List<ILSMDiskComponent> temporaryDiskComponents;
+    private boolean abortFailed;
     private final ILSMMergePolicy mergePolicy;
     private final ILSMIOOperationScheduler ioScheduler;
     private int[] bloomFilterKeyFields;
@@ -347,10 +349,23 @@ public abstract class AbstractLSMIndex implements ILSMIndex {
 
     @Override
     public void abort() throws HyracksDataException {
-        for (ILSMDiskComponent c : temporaryDiskComponents) {
-            c.deactivateAndDestroy();
+        Throwable failure = null;
+        // stays set if an Error escapes the loop, leaving components behind
+        abortFailed = true;
+        for (ILSMDiskComponent c : new ArrayList<>(temporaryDiskComponents)) {
+            try {
+                c.deactivateAndDestroy();
+                temporaryDiskComponents.remove(c);
+            } catch (Exception e) {
+                // its files are marked valid, so it is kept until they are gone rather than dropped
+                LOGGER.warn("failed to abort temporary component {} of {}; the next abort retries it", c, this, e);
+                failure = ExceptionUtils.suppress(failure, e);
+            }
         }
-        temporaryDiskComponents.clear();
+        abortFailed = failure != null;
+        if (failure != null) {
+            throw HyracksDataException.create(failure);
+        }
     }
 
     private void resetMemoryComponents() throws HyracksDataException {
@@ -697,6 +712,10 @@ public abstract class AbstractLSMIndex implements ILSMIndex {
 
     @Override
     public void commit() throws HyracksDataException {
+        if (abortFailed) {
+            throw HyracksDataException.create(ErrorCode.ILLEGAL_STATE,
+                    "cannot commit " + this + " while a failed abort has components left to destroy");
+        }
         for (ILSMDiskComponent c : temporaryDiskComponents) {
             diskComponents.add(0, c);
         }
