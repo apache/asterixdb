@@ -4721,14 +4721,22 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
         Namespace stmtActiveNamespace = getActiveNamespace(copyStmt.getNamespace());
         DataverseName dataverseName = stmtActiveNamespace.getDataverseName();
         String databaseName = stmtActiveNamespace.getDatabaseName();
+        String reqId = requestParameters.getRequestReference().getUuid();
+        final ClientRequest clientRequest = (ClientRequest) appCtx.getRequestTracker().get(reqId);
+        ensureNotCancelled(clientRequest, reqId);
+        clientRequest.markCancellable();
         MetadataTransactionContext mdTxnCtx = MetadataManager.INSTANCE.beginTransaction();
         boolean bActiveTxn = true;
         metadataProvider.setMetadataTxnContext(mdTxnCtx);
-        lockUtil.insertDeleteUpsertBegin(lockManager, metadataProvider.getLocks(), databaseName, dataverseName,
-                datasetName);
         JobId jobId = null;
         boolean atomic = false;
+        boolean compilationLocked = false;
         try {
+            lockCompilationInterruptibly();
+            compilationLocked = true;
+            lockUtil.insertDeleteUpsertBegin(lockManager, metadataProvider.getLocks(), databaseName, dataverseName,
+                    datasetName);
+            ensureNotCancelled(clientRequest, reqId);
             metadataProvider.setWriteTransaction(true);
             Dataset dataset = metadataProvider.findDataset(databaseName, dataverseName, copyStmt.getDatasetName());
             if (dataset == null) {
@@ -4780,12 +4788,8 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
                     spec.setProperty(AsterixJobProperty.GLOBAL_TX, new GlobalTxInfo(participatingDatasetIds,
                             numParticipatingNodes, numParticipatingPartitions));
                 }
-                String reqId = requestParameters.getRequestReference().getUuid();
-                final IRequestTracker requestTracker = appCtx.getRequestTracker();
-                final ClientRequest clientRequest = (ClientRequest) requestTracker.get(reqId);
                 jobId = runTrackJob(hcc, spec, jobFlags, reqId, requestParameters.getClientContextId(), clientRequest,
                         JobKind.DML);
-                clientRequest.markCancellable();
                 String nameBefore = Thread.currentThread().getName();
                 try {
                     Thread.currentThread().setName(nameBefore + " : WaitForCompletionForJobId: " + jobId);
@@ -4812,6 +4816,9 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
             throw e;
         } finally {
             metadataProvider.getLocks().unlock();
+            if (compilationLocked) {
+                compilationLock.readLock().unlock();
+            }
         }
     }
 
@@ -4933,10 +4940,17 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
         String databaseName = stmtActiveNamespace.getDatabaseName();
         final IMetadataLocker locker = new IMetadataLocker() {
             @Override
-            public void lock() throws AlgebricksException {
-                compilationLock.readLock().lock();
-                lockUtil.insertDeleteUpsertBegin(lockManager, metadataProvider.getLocks(), databaseName, dataverseName,
-                        datasetName);
+            public void lock() throws AlgebricksException, InterruptedException {
+                lockCompilationInterruptibly();
+                try {
+                    lockUtil.insertDeleteUpsertBegin(lockManager, metadataProvider.getLocks(), databaseName,
+                            dataverseName, datasetName);
+                } catch (Exception e) {
+                    // callers lock() outside their try, so their finally never unlocks a failed lock();
+                    // release here whatever was taken (e.g. when a cancel interrupts a wait), and only here
+                    unlock();
+                    throw e;
+                }
             }
 
             @Override
@@ -4971,10 +4985,13 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
             deliverResult(hcc, resultSet, compiler, metadataProvider, locker, resultDelivery, outMetadata, stats,
                     reqParams, true, stmt, clientRequest, JobKind.DML);
         } else {
+            ensureNotCancelled(clientRequest, reqId);
+            clientRequest.markCancellable();
             locker.lock();
             JobId jobId = null;
             boolean atomic = false;
             try {
+                ensureNotCancelled(clientRequest, reqId);
                 final JobSpecification jobSpec = compiler.compile();
                 if (jobSpec == null) {
                     return jobSpec;
@@ -4994,7 +5011,6 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
                 }
                 jobId = runTrackJob(hcc, jobSpec, jobFlags, reqId, reqParams.getClientContextId(), clientRequest,
                         JobKind.DML);
-                clientRequest.markCancellable();
                 String nameBefore = Thread.currentThread().getName();
                 try {
                     Thread.currentThread().setName(nameBefore + " : WaitForCompletionForJobId: " + jobId);
@@ -5031,14 +5047,22 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
         Namespace stmtActiveNamespace = getActiveNamespace(stmtDelete.getNamespace());
         DataverseName dataverseName = stmtActiveNamespace.getDataverseName();
         String databaseName = stmtActiveNamespace.getDatabaseName();
+        String reqId = requestParameters.getRequestReference().getUuid();
+        final ClientRequest clientRequest = (ClientRequest) appCtx.getRequestTracker().get(reqId);
+        ensureNotCancelled(clientRequest, reqId);
+        clientRequest.markCancellable();
         MetadataTransactionContext mdTxnCtx = MetadataManager.INSTANCE.beginTransaction();
         boolean bActiveTxn = true;
         metadataProvider.setMetadataTxnContext(mdTxnCtx);
-        lockUtil.insertDeleteUpsertBegin(lockManager, metadataProvider.getLocks(), databaseName, dataverseName,
-                datasetName);
         boolean atomic = false;
         JobId jobId = null;
+        boolean compilationLocked = false;
         try {
+            lockCompilationInterruptibly();
+            compilationLocked = true;
+            lockUtil.insertDeleteUpsertBegin(lockManager, metadataProvider.getLocks(), databaseName, dataverseName,
+                    datasetName);
+            ensureNotCancelled(clientRequest, reqId);
             metadataProvider.setWriteTransaction(true);
             CompiledDeleteStatement clfrqs =
                     new CompiledDeleteStatement(stmtDelete.getVariableExpr(), databaseName, dataverseName, datasetName,
@@ -5065,12 +5089,8 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
                     jobSpec.setProperty(AsterixJobProperty.GLOBAL_TX, new GlobalTxInfo(participatingDatasetIds,
                             numParticipatingNodes, numParticipatingPartitions));
                 }
-                String reqId = requestParameters.getRequestReference().getUuid();
-                final IRequestTracker requestTracker = appCtx.getRequestTracker();
-                final ClientRequest clientRequest = (ClientRequest) requestTracker.get(reqId);
                 jobId = runTrackJob(hcc, jobSpec, jobFlags, reqId, requestParameters.getClientContextId(),
                         clientRequest, JobKind.DML);
-                clientRequest.markCancellable();
                 String nameBefore = Thread.currentThread().getName();
                 try {
                     Thread.currentThread().setName(nameBefore + " : WaitForCompletionForJobId: " + jobId);
@@ -5098,6 +5118,9 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
             throw e;
         } finally {
             metadataProvider.getLocks().unlock();
+            if (compilationLocked) {
+                compilationLock.readLock().unlock();
+            }
         }
     }
 
@@ -6635,11 +6658,14 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
             }
             throw e;
         } finally {
-            // complete async jobs after their job completes
-            if (ResultDelivery.ASYNC == resultDelivery) {
-                requestTracker.complete(clientRequest.getId());
+            try {
+                // complete async jobs after their job completes
+                if (ResultDelivery.ASYNC == resultDelivery) {
+                    requestTracker.complete(clientRequest.getId());
+                }
+            } finally {
+                locker.unlock();
             }
-            locker.unlock();
         }
     }
 
@@ -6949,6 +6975,16 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
             return cancelled;
         }
         return e;
+    }
+
+    /** Takes the compilation read lock, so that a holder of its write lock knows no DML job is compiling or running. */
+    private void lockCompilationInterruptibly() throws InterruptedException {
+        try {
+            compilationLock.readLock().lockInterruptibly();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw e;
+        }
     }
 
     private static void ensureNotCancelled(ClientRequest clientRequest, String reqId) throws RuntimeDataException {

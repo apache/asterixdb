@@ -46,11 +46,28 @@ public class LockList {
      *            the lock object.
      */
     public void add(IMetadataLock.Mode mode, IMetadataLock lock) throws AsterixException {
+        add(mode, lock, false);
+    }
+
+    /**
+     * Acquires a lock, as {@link #add} does, except that an interrupt ends the wait where the lock supports it.
+     *
+     * @see IMetadataLock#lockInterruptibly(IMetadataLock.Mode)
+     */
+    public void addInterruptibly(IMetadataLock.Mode mode, IMetadataLock lock) throws AsterixException {
+        add(mode, lock, true);
+    }
+
+    private void add(IMetadataLock.Mode mode, IMetadataLock lock, boolean interruptibly) throws AsterixException {
         if (isContained(mode, lock)) {
             return;
         }
         try {
-            lock.lock(mode);
+            if (interruptibly) {
+                lock.lockInterruptibly(mode);
+            } else {
+                lock.lock(mode);
+            }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new AsterixException(e);

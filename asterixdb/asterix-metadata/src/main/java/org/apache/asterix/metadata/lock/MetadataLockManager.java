@@ -110,6 +110,14 @@ public class MetadataLockManager implements IMetadataLockManager {
     }
 
     @Override
+    public void acquireDatasetExclusiveModificationLockInterruptibly(LockList locks, String database,
+            DataverseName dataverseName, String datasetName) throws AlgebricksException {
+        MetadataLockKey key = MetadataLockKey.createDatasetLockKey(database, dataverseName, datasetName);
+        DatasetLock lock = (DatasetLock) mdlocks.computeIfAbsent(key, DATASET_LOCK_FUNCTION);
+        locks.addInterruptibly(IMetadataLock.Mode.EXCLUSIVE_MODIFY, lock);
+    }
+
+    @Override
     public void acquireFunctionReadLock(LockList locks, String database, DataverseName dataverseName,
             String synonymName) throws AlgebricksException {
         MetadataLockKey key = MetadataLockKey.createFunctionLockKey(database, dataverseName, synonymName);

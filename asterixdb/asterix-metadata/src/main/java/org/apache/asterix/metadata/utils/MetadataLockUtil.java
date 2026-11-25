@@ -299,7 +299,7 @@ public class MetadataLockUtil implements IMetadataLockUtil {
             DataverseName dataverseName, String datasetName) throws AlgebricksException {
         lockMgr.acquireDatabaseReadLock(locks, database);
         lockMgr.acquireDataverseReadLock(locks, database, dataverseName);
-        lockMgr.acquireDatasetExclusiveModificationLock(locks, database, dataverseName, datasetName);
+        lockMgr.acquireDatasetExclusiveModificationLockInterruptibly(locks, database, dataverseName, datasetName);
     }
 
     @Override
