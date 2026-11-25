@@ -66,6 +66,19 @@ public interface IMetadataLock {
     void lock(IMetadataLock.Mode mode) throws InterruptedException;
 
     /**
+     * Acquire a lock, giving up if the wait for it is interrupted. By default the same as {@link #lock(Mode)}; an
+     * implementation that overrides it must hold nothing when it throws.
+     *
+     * @param mode
+     *            lock mode
+     * @throws InterruptedException
+     *             if interrupted while waiting, in which case nothing is acquired
+     */
+    default void lockInterruptibly(IMetadataLock.Mode mode) throws InterruptedException {
+        lock(mode);
+    }
+
+    /**
      * Release a lock
      *
      * @param mode

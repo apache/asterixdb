@@ -211,6 +211,15 @@ public class DatasetLock implements IMetadataLock {
     }
 
     @Override
+    public void lockInterruptibly(IMetadataLock.Mode mode) throws InterruptedException {
+        if (mode == IMetadataLock.Mode.EXCLUSIVE_MODIFY) {
+            atomicModifyWriteLock();
+        } else {
+            lock(mode);
+        }
+    }
+
+    @Override
     public void unlock(IMetadataLock.Mode mode) {
         switch (mode) {
             case INDEX_BUILD:
@@ -272,6 +281,20 @@ public class DatasetLock implements IMetadataLock {
             Thread.currentThread().interrupt();
             throw e;
         }
+    }
+
+    // either both locks are taken or neither is, so an interrupted wait leaves no read lock held
+    private void atomicModifyWriteLock() throws InterruptedException {
+        readLock();
+        try {
+            modifyLock.writeLock().lockInterruptibly();
+        } catch (InterruptedException e) {
+            readUnlock();
+            Thread.currentThread().interrupt();
+            throw e;
+        }
+        // waits out index builds uninterruptibly, re-setting any interrupt for the caller to act on
+        incrementModifyCounter();
     }
 
     @Override

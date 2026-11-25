@@ -145,6 +145,25 @@ public interface IMetadataLockManager {
             String datasetName) throws AlgebricksException;
 
     /**
+     * Acquire exclusive modify lock on the dataset, as {@link #acquireDatasetExclusiveModificationLock} does, except
+     * that an interrupt ends the wait for another modification of the dataset to finish. Meant for DML statements,
+     * so that cancelling one ends that wait.
+     *
+     * @param locks
+     *         the lock list to add the new lock to
+     * @param database
+     *         the database name
+     * @param dataverseName
+     *         the dataverse name
+     * @param datasetName
+     *         the name of the dataset in the given dataverse
+     * @throws AlgebricksException
+     *         if lock couldn't be acquired, including when the wait was interrupted
+     */
+    void acquireDatasetExclusiveModificationLockInterruptibly(LockList locks, String database,
+            DataverseName dataverseName, String datasetName) throws AlgebricksException;
+
+    /**
      * Acquire read lock on the function
      *
      * @param locks
