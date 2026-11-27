@@ -142,6 +142,8 @@ public class NCQueryServiceServlet extends QueryServiceServlet {
         }
 
         updatePropertiesFromCC(statementProperties, responseMsg);
+        // before the error is thrown: a request that failed reports what it did up to the failure
+        updateStatsFromCC(stats, responseMsg);
         boolean perStatement = useMultiStatementResponse(responseMsg);
         Throwable err = responseMsg.getError();
         // reported one by one, a failure belongs to its statement, so long as another statement did run
@@ -160,7 +162,6 @@ public class NCQueryServiceServlet extends QueryServiceServlet {
         } else {
             executionState.setStatus(ResultStatus.SUCCESS, HttpResponseStatus.OK);
         }
-        updateStatsFromCC(stats, responseMsg);
         if (perStatement) {
             responsePrinter.addResultPrinter(newStatementsPrinter(responseMsg, delivery, sessionOutput,
                     HttpUtil.getPreferredCharset(request), param.isSignature() && !param.isParseOnly(),
@@ -293,6 +294,10 @@ public class NCQueryServiceServlet extends QueryServiceServlet {
 
     private static void updateStatsFromCC(IStatementExecutor.Stats stats, ExecuteStatementResponseMessage responseMsg) {
         IStatementExecutor.Stats responseStats = responseMsg.getStats();
+        if (responseStats == null) {
+            // a request the CC rejected, or whose response it could not send, ran nothing
+            return;
+        }
         stats.setJobProfile(responseStats.getJobProfile());
         stats.setProcessedObjects(responseStats.getProcessedObjects());
         stats.updateTotalWarningsCount(responseStats.getTotalWarningsCount());

@@ -65,6 +65,8 @@ public class ClientRequest extends BaseClientRequest {
     private final Object jobsLock = new Object();
     /** The job of the statement being executed, once it has submitted one. Guarded by {@link #jobsLock}. */
     private RequestJob statementJob;
+    /** Guarded by {@link #jobsLock}. */
+    private boolean archived;
     private volatile long compileTimeNanos;
     private volatile int statementPosition;
     private volatile boolean multiStatement;
@@ -85,6 +87,13 @@ public class ClientRequest extends BaseClientRequest {
     @Override
     public void archived() {
         executor = null;
+        // a statement that ended before taking its job's statistics leaves them here
+        synchronized (jobsLock) {
+            archived = true;
+            for (RequestJob job : jobs) {
+                job.state.stats = null;
+            }
+        }
     }
 
     public void setPlan(JobId jobId, String plan) {
@@ -117,6 +126,33 @@ public class ClientRequest extends BaseClientRequest {
         }
         setRunning();
         return true;
+    }
+
+    /**
+     * Keeps the statistics of a job that produces no result set, which has nowhere of its own to carry them.
+     * Called as the job finishes, so they are here by the time a wait for the job returns.
+     */
+    public void setJobStats(JobId jobId, ResultMetadata stats) {
+        synchronized (jobsLock) {
+            // nothing would take them from a request that has been archived, which is kept for a long time
+            if (!archived) {
+                jobStateOf(jobId).stats = stats;
+            }
+        }
+    }
+
+    /**
+     * Hands over the statistics kept by {@link #setJobStats}, which are not retained here.
+     *
+     * @return the statistics of the given job, null if none were kept for it
+     */
+    public ResultMetadata takeJobStats(JobId jobId) {
+        synchronized (jobsLock) {
+            JobState state = jobStateOf(jobId);
+            ResultMetadata stats = state.stats;
+            state.stats = null;
+            return stats;
+        }
     }
 
     /** @return the ids of this request's jobs, in creation order */
@@ -579,6 +615,8 @@ public class ClientRequest extends BaseClientRequest {
         volatile long compileTimeNanos;
         // the client holds a handle for these results and may still fetch them
         volatile boolean resultPending;
+        // set only for a job without a result set, and only until the statement that ran it takes them
+        volatile ResultMetadata stats;
     }
 
     private static class RequestJob {

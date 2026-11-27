@@ -450,6 +450,9 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
                 if (!synthetic) {
                     statementPosition++;
                 }
+                // whether or not the request is reported statement by statement: a statement counts the warnings
+                // raised since, and must not count those of the statements before it again
+                warningsRaisedBeforeStatement = warningCollector.getTotalWarningsCount();
                 // recorded before the statement runs, so that a statement that fails is reported too
                 StatementInfo statementInfo = beginStatement(outMetadata, stats, synthetic ? 0 : statementPosition,
                         stmt, multiStatementRequest);
@@ -715,7 +718,6 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
         // kept so that endStatement can tell this statement's plans apart and put the request's back
         plansBeforeStatement = new ExecutionPlans(apiFramework.getExecutionPlans());
         warningsBeforeStatement = requestWarnings();
-        warningsRaisedBeforeStatement = warningCollector.getTotalWarningsCount();
         allowWarningsForStatement();
         apiFramework.getExecutionPlans().clear();
         stats.beginStatement();
@@ -4599,12 +4601,14 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
         JobId jobId = null;
         boolean atomic = false;
         boolean compilationLocked = false;
+        Stats stats = requestParameters.getStats();
         try {
             lockCompilationInterruptibly();
             compilationLocked = true;
             lockUtil.insertDeleteUpsertBegin(lockManager, metadataProvider.getLocks(), databaseName, dataverseName,
                     datasetName);
             ensureNotCancelled(clientRequest, reqId);
+            long compileStart = System.nanoTime();
             metadataProvider.setWriteTransaction(true);
             Dataset dataset = metadataProvider.findDataset(databaseName, dataverseName, copyStmt.getDatasetName());
             if (dataset == null) {
@@ -4640,8 +4644,10 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
             cls.setSourceLocation(stmt.getSourceLocation());
             JobSpecification spec = apiFramework.compileQuery(hcc, metadataProvider, null, 0, null, sessionOutput, cls,
                     null, responsePrinter, warningCollector, requestParameters, jobFlags, null);
+            stats.updateTotalWarningsCount(warningCollector.getTotalWarningsCount() - warningsRaisedBeforeStatement);
             afterCompile();
             MetadataManager.INSTANCE.commitTransaction(mdTxnCtx);
+            stats.setCompileTimeNanos(System.nanoTime() - compileStart);
             bActiveTxn = false;
             if (spec != null && !isCompileOnly()) {
                 atomic = dataset.isAtomic();
@@ -4673,6 +4679,7 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
                 if (atomic) {
                     globalTxManager.commitTransaction(jobId);
                 }
+                updateJobStats(jobId, stats, clientRequest);
             }
         } catch (Exception e) {
             if (atomic && jobId != null) {
@@ -4828,6 +4835,7 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
             }
         };
         final IStatementCompiler compiler = () -> {
+            long compileStart = System.nanoTime();
             MetadataTransactionContext mdTxnCtx = MetadataManager.INSTANCE.beginTransaction();
             boolean bActiveTxn = true;
             metadataProvider.setMetadataTxnContext(mdTxnCtx);
@@ -4835,8 +4843,11 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
                 metadataProvider.setWriteTransaction(true);
                 final JobSpecification jobSpec =
                         rewriteCompileInsertUpsert(hcc, metadataProvider, stmtInsertUpsert, stmtParams, reqParams);
+                stats.updateTotalWarningsCount(
+                        warningCollector.getTotalWarningsCount() - warningsRaisedBeforeStatement);
                 appCtx.getReceptionist().ensureAuthorized(reqParams, metadataProvider);
                 MetadataManager.INSTANCE.commitTransaction(mdTxnCtx);
+                stats.setCompileTimeNanos(System.nanoTime() - compileStart);
                 bActiveTxn = false;
                 return isCompileOnly() ? null : jobSpec;
             } catch (Exception e) {
@@ -4894,6 +4905,7 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
                 if (atomic) {
                     globalTxManager.commitTransaction(jobId);
                 }
+                updateJobStats(jobId, stats, clientRequest);
             } catch (Exception e) {
                 if (atomic && jobId != null) {
                     globalTxManager.abortTransaction(jobId);
@@ -4925,12 +4937,14 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
         boolean atomic = false;
         JobId jobId = null;
         boolean compilationLocked = false;
+        Stats stats = requestParameters.getStats();
         try {
             lockCompilationInterruptibly();
             compilationLocked = true;
             lockUtil.insertDeleteUpsertBegin(lockManager, metadataProvider.getLocks(), databaseName, dataverseName,
                     datasetName);
             ensureNotCancelled(clientRequest, reqId);
+            long compileStart = System.nanoTime();
             metadataProvider.setWriteTransaction(true);
             CompiledDeleteStatement clfrqs =
                     new CompiledDeleteStatement(stmtDelete.getVariableExpr(), databaseName, dataverseName, datasetName,
@@ -4938,10 +4952,12 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
             clfrqs.setSourceLocation(stmt.getSourceLocation());
             JobSpecification jobSpec = rewriteCompileQuery(hcc, metadataProvider, clfrqs.getQuery(), clfrqs, stmtParams,
                     requestParameters);
+            stats.updateTotalWarningsCount(warningCollector.getTotalWarningsCount() - warningsRaisedBeforeStatement);
             appCtx.getReceptionist().ensureAuthorized(requestParameters, metadataProvider);
             afterCompile();
 
             MetadataManager.INSTANCE.commitTransaction(mdTxnCtx);
+            stats.setCompileTimeNanos(System.nanoTime() - compileStart);
             bActiveTxn = false;
             if (jobSpec != null && !isCompileOnly()) {
                 Dataset ds = metadataProvider.findDataset(databaseName, dataverseName, datasetName);
@@ -4974,6 +4990,7 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
                 if (atomic) {
                     globalTxManager.commitTransaction(jobId);
                 }
+                updateJobStats(jobId, stats, clientRequest);
             }
             return jobSpec;
         } catch (Exception e) {
@@ -6334,6 +6351,34 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
         org.apache.asterix.translator.ResultMetadata resultMetadata =
                 (org.apache.asterix.translator.ResultMetadata) controllerService.getResultDirectoryService()
                         .getResultMetadata(jobId, rsId);
+        updateJobStats(stats, resultMetadata);
+        if (jobFlags.contains(JobFlag.PROFILE_RUNTIME)) {
+            stats.setJobProfile(resultMetadata.getJobProfile());
+            apiFramework.generateOptimizedLogicalPlanWithProfile(resultMetadata.getJobProfile());
+        }
+        clientRequest.setPlan(jobId, apiFramework.getExecutionPlans().getOptimizedLogicalPlan());
+    }
+
+    /**
+     * As {@link #updateJobStats(JobId, Stats, ResultSetId, ClientRequest)}, for a DML job that has no
+     * result set. Such a statement reports no profile, and its plan is not kept on the request: either can be large.
+     * Call it once an atomic statement has committed, so that a statement that is rolled back reports nothing
+     * it wrote. By then the statement's work is done, so a failure here is logged and not passed on: it would
+     * reach the caller's abort.
+     */
+    private void updateJobStats(JobId jobId, Stats stats, ClientRequest clientRequest) {
+        try {
+            org.apache.asterix.translator.ResultMetadata jobStats = clientRequest.takeJobStats(jobId);
+            if (jobStats != null) {
+                updateJobStats(stats, jobStats);
+            }
+        } catch (Exception e) {
+            LOGGER.warn("failed to read the statistics of job {}; the statement reports none", jobId, e);
+        }
+    }
+
+    private void updateJobStats(Stats stats, org.apache.asterix.translator.ResultMetadata resultMetadata)
+            throws HyracksDataException {
         stats.setProcessedObjects(resultMetadata.getProcessedObjects());
         stats.setQueueWaitTimeNanos(resultMetadata.getQueueWaitTimeNanos());
         stats.setBufferCacheHitRatio(resultMetadata.getBufferCacheHitRatio());
@@ -6341,11 +6386,6 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
         stats.setCloudReadRequestsCount(resultMetadata.getCloudReadRequestsCount());
         stats.setCloudPagesReadCount(resultMetadata.getCloudPagesReadCount());
         stats.setCloudPagesPersistedCount(resultMetadata.getCloudPagesPersistedCount());
-        if (jobFlags.contains(JobFlag.PROFILE_RUNTIME)) {
-            stats.setJobProfile(resultMetadata.getJobProfile());
-            apiFramework.generateOptimizedLogicalPlanWithProfile(resultMetadata.getJobProfile());
-        }
-        clientRequest.setPlan(jobId, apiFramework.getExecutionPlans().getOptimizedLogicalPlan());
         stats.updateTotalWarningsCount(resultMetadata.getTotalWarningsCount());
         WarningUtil.mergeWarnings(resultMetadata.getWarnings(), warningCollector);
     }

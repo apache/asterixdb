@@ -16262,6 +16262,56 @@
         <output-dir compare="Text">plan-cache-ddl-replace</output-dir>
       </compilation-unit>
     </test-case>
+    <test-case FilePath="metrics">
+      <compilation-unit name="dml-copy">
+        <output-dir compare="Text">dml-copy</output-dir>
+      </compilation-unit>
+    </test-case>
+    <test-case FilePath="metrics">
+      <compilation-unit name="dml-insert">
+        <output-dir compare="Text">dml-insert</output-dir>
+      </compilation-unit>
+    </test-case>
+    <test-case FilePath="metrics">
+      <compilation-unit name="dml-upsert">
+        <output-dir compare="Text">dml-upsert</output-dir>
+      </compilation-unit>
+    </test-case>
+    <test-case FilePath="metrics">
+      <compilation-unit name="dml-delete">
+        <output-dir compare="Text">dml-delete</output-dir>
+      </compilation-unit>
+    </test-case>
+    <test-case FilePath="metrics">
+      <compilation-unit name="dml-copy-warnings">
+        <output-dir compare="Text">dml-copy-warnings</output-dir>
+      </compilation-unit>
+    </test-case>
+    <test-case FilePath="metrics">
+      <compilation-unit name="dml-compile-warnings">
+        <output-dir compare="Text">dml-compile-warnings</output-dir>
+      </compilation-unit>
+    </test-case>
+    <test-case FilePath="metrics">
+      <compilation-unit name="dml-no-profile">
+        <output-dir compare="Text">dml-no-profile</output-dir>
+      </compilation-unit>
+    </test-case>
+    <test-case FilePath="metrics">
+      <compilation-unit name="dml-deferred">
+        <output-dir compare="Text">dml-deferred</output-dir>
+      </compilation-unit>
+    </test-case>
+    <test-case FilePath="metrics">
+      <compilation-unit name="dml-returning">
+        <output-dir compare="Text">dml-returning</output-dir>
+      </compilation-unit>
+    </test-case>
+    <test-case FilePath="metrics">
+      <compilation-unit name="dml-failed">
+        <output-dir compare="Text">dml-failed</output-dir>
+      </compilation-unit>
+    </test-case>
   </test-group>
   <test-group name="warnings">
     <test-case FilePath="warnings" check-warnings="true">

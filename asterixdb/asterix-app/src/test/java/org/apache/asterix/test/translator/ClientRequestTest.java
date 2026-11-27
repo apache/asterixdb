@@ -38,6 +38,7 @@ import org.apache.asterix.common.api.ICommonRequestParameters;
 import org.apache.asterix.common.api.IRequestReference;
 import org.apache.asterix.common.dataflow.ICcApplicationContext;
 import org.apache.asterix.translator.ClientRequest;
+import org.apache.asterix.translator.ResultMetadata;
 import org.apache.hyracks.api.client.IHyracksClientConnection;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.job.JobId;
@@ -380,6 +381,30 @@ public class ClientRequestTest {
         Set<String> fields = new HashSet<>();
         node.fieldNames().forEachRemaining(fields::add);
         return fields;
+    }
+
+    /** A job can end just as its request is cancelled and archived: its statistics then have no reader. */
+    @Test
+    public void statisticsArrivingAfterTheRequestIsArchivedAreNotKept() {
+        ClientRequest request = newRequest();
+        runJob(request, JOB_1, JobStatus.TERMINATED, null);
+        request.archived();
+
+        request.setJobStats(JOB_1, new ResultMetadata(null));
+
+        assertNull(request.takeJobStats(JOB_1));
+    }
+
+    /** A statement that ends before reading its job's statistics must not leave them on the archived request. */
+    @Test
+    public void anArchivedRequestKeepsNoJobStatistics() {
+        ClientRequest request = newRequest();
+        runJob(request, JOB_1, JobStatus.TERMINATED, null);
+        request.setJobStats(JOB_1, new ResultMetadata(null));
+
+        request.archived();
+
+        assertNull(request.takeJobStats(JOB_1));
     }
 
     /** Takes a job through the lifecycle the cluster controller notifies, so every timing is set. */

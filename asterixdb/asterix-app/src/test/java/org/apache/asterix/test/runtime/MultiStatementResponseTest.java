@@ -53,6 +53,7 @@ public class MultiStatementResponseTest {
     private static final String NC_QUERY_SERVICE = NC + "/query/service";
     private static final String TWO_STATEMENTS = "select 1; select 2;";
     private static final Pattern HANDLE = Pattern.compile("\"handle\"\\s*:\\s*\"([^\"]+)\"");
+    private static final Pattern NON_ZERO_COMPILE_TIME = Pattern.compile("\"compileTime\"\\s*:\\s*\"(?!0ns\")");
 
     @BeforeClass
     public static void setUp() throws Exception {
@@ -162,6 +163,30 @@ public class MultiStatementResponseTest {
         Assert.assertEquals(first.body(), 200, first.statusCode());
         Assert.assertTrue("expected the first statement's rows in: " + first.body(),
                 first.body().contains("{\"$1\":1}"));
+    }
+
+    /**
+     * A request that fails on an NC still says what it did until then: the CC's answer carries the statistics
+     * whether or not the request succeeded.
+     */
+    @Test
+    public void requestFailingOnNcReportsItsStatistics() throws Exception {
+        Response setUp = post(CC_QUERY_SERVICE, "{\"statement\": \"drop dataverse failedstats if exists;"
+                + " create dataverse failedstats; create dataset failedstats.ds primary key (id: bigint);\"}");
+        Assert.assertEquals(setUp.body(), 200, setUp.statusCode());
+        try {
+            // the second statement fails on a duplicate key
+            Response response = post(NC_QUERY_SERVICE,
+                    "{\"statement\": \"insert into failedstats.ds ([{\\\"id\\\": 1}]);"
+                            + " insert into failedstats.ds ([{\\\"id\\\": 2}, {\\\"id\\\": 2}]);\","
+                            + " \"multi-statement\": true}");
+            Assert.assertTrue("expected a duplicate key failure in: " + response.body(),
+                    response.body().contains("HYR0033"));
+            Assert.assertTrue("expected the compile time of the statements in: " + response.body(),
+                    NON_ZERO_COMPILE_TIME.matcher(response.body()).find());
+        } finally {
+            post(CC_QUERY_SERVICE, "{\"statement\": \"drop dataverse failedstats if exists;\"}");
+        }
     }
 
     /** The flat response repeats the handle field, which a JSON object cannot hold. */
