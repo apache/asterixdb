@@ -36,6 +36,7 @@ public class ResponseMetrics {
     private long cloudPagesReadCount;
     private long cloudPagesPersistedCount;
     private long mutationCount = -1;
+    private long requestQueueTime = -1;
 
     private ResponseMetrics() {
     }
@@ -89,6 +90,16 @@ public class ResponseMetrics {
 
     public ResponseMetrics setMutationCount(long mutationCount) {
         this.mutationCount = mutationCount;
+        return this;
+    }
+
+    /** @return the time the request waited for a thread to handle it, negative where that is not reported */
+    public long getRequestQueueTimeNanos() {
+        return requestQueueTime;
+    }
+
+    public ResponseMetrics setRequestQueueTimeNanos(long requestQueueTimeNanos) {
+        this.requestQueueTime = requestQueueTimeNanos;
         return this;
     }
 

@@ -219,6 +219,7 @@ public class QueryServiceServlet extends AbstractQueryApiServlet {
         QueryServiceRequestParameters param = newQueryRequestParameters();
         param.setRequestId(requestRef.getUuid());
         RequestExecutionState executionState = newRequestExecutionState();
+        executionState.setRequestQueueTimeNanos(HttpUtil.getQueueWaitNanos(request));
         try {
             // buffer the output until we are ready to set the status of the response message correctly
             responsePrinter.begin();
@@ -356,6 +357,7 @@ public class QueryServiceServlet extends AbstractQueryApiServlet {
                 stats.getBufferCacheHitRatio(), stats.getBufferCachePageReadCount(), stats.getCloudReadRequestsCount(),
                 stats.getCloudPagesReadCount(), stats.getCloudPagesPersistedCount());
         metrics.setMutationCount(stats.getMutationCount());
+        metrics.setRequestQueueTimeNanos(executionState.getRequestQueueTimeNanos());
         responsePrinter.addFooterPrinter(new CachedPlanPrinter(stats.isCachedPlan()));
         if (ResultDelivery.ASYNC != delivery) {
             responsePrinter.addFooterPrinter(new StatusPrinter(executionState.getResultStatus()));
@@ -367,8 +369,8 @@ public class QueryServiceServlet extends AbstractQueryApiServlet {
             // Only print selected metrics for async requests
             responsePrinter.addFooterPrinter(new MetricsPrinter(metrics, resultCharset,
                     Set.of(MetricsPrinter.Metrics.ELAPSED_TIME, MetricsPrinter.Metrics.QUEUE_WAIT_TIME,
-                            MetricsPrinter.Metrics.COMPILE_TIME, MetricsPrinter.Metrics.WARNING_COUNT,
-                            MetricsPrinter.Metrics.ERROR_COUNT)));
+                            MetricsPrinter.Metrics.REQUEST_QUEUE_TIME, MetricsPrinter.Metrics.COMPILE_TIME,
+                            MetricsPrinter.Metrics.WARNING_COUNT, MetricsPrinter.Metrics.ERROR_COUNT)));
         }
 
         if (isPrintingProfile(stats)) {

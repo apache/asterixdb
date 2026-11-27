@@ -231,6 +231,7 @@ public class AbstractQueryApiServlet extends AbstractServlet {
         private ResultStatus resultStatus = ResultStatus.FATAL;
         private HttpResponseStatus httpResponseStatus = HttpResponseStatus.INTERNAL_SERVER_ERROR;
         private List<IStatementExecutor.StatementInfo> statements = Collections.emptyList();
+        private long requestQueueTime = -1;
 
         public void setStatus(ResultStatus resultStatus, HttpResponseStatus httpResponseStatus) {
             this.resultStatus = resultStatus;
@@ -257,6 +258,15 @@ public class AbstractQueryApiServlet extends AbstractServlet {
 
         public HttpResponseStatus getHttpStatus() {
             return httpResponseStatus;
+        }
+
+        /** @return the time the request waited for a thread to handle it, in nanoseconds; negative if not known */
+        public long getRequestQueueTimeNanos() {
+            return requestQueueTime;
+        }
+
+        public void setRequestQueueTimeNanos(long requestQueueTimeNanos) {
+            this.requestQueueTime = requestQueueTimeNanos;
         }
 
         void start() {

@@ -16317,6 +16317,11 @@
         <output-dir compare="Text">dml-failed</output-dir>
       </compilation-unit>
     </test-case>
+    <test-case FilePath="metrics">
+      <compilation-unit name="request-queue-time">
+        <output-dir compare="Text">request-queue-time</output-dir>
+      </compilation-unit>
+    </test-case>
   </test-group>
   <test-group name="warnings">
     <test-case FilePath="warnings" check-warnings="true">

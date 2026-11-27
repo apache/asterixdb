@@ -75,8 +75,9 @@ import io.netty.handler.codec.http.HttpResponseStatus;
 public class NCQueryServiceServlet extends QueryServiceServlet {
 
     /** What a request reports for itself where its statements report the rest. */
-    private static final Set<MetricsPrinter.Metrics> REQUEST_METRICS = EnumSet.of(MetricsPrinter.Metrics.ELAPSED_TIME,
-            MetricsPrinter.Metrics.EXECUTION_TIME, MetricsPrinter.Metrics.ERROR_COUNT);
+    private static final Set<MetricsPrinter.Metrics> REQUEST_METRICS =
+            EnumSet.of(MetricsPrinter.Metrics.ELAPSED_TIME, MetricsPrinter.Metrics.EXECUTION_TIME,
+                    MetricsPrinter.Metrics.REQUEST_QUEUE_TIME, MetricsPrinter.Metrics.ERROR_COUNT);
 
     public NCQueryServiceServlet(ConcurrentMap<String, Object> ctx, String[] paths, IApplicationContext appCtx,
             ILangExtension.Language queryLanguage, ILangCompilationProvider compilationProvider,

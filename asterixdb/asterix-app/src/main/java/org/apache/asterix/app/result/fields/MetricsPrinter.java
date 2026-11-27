@@ -37,6 +37,7 @@ public class MetricsPrinter implements IResponseFieldPrinter {
         EXECUTION_TIME("executionTime"),
         COMPILE_TIME("compileTime"),
         QUEUE_WAIT_TIME("queueWaitTime"),
+        REQUEST_QUEUE_TIME("requestQueueTime"),
         RESULT_COUNT("resultCount"),
         RESULT_SIZE("resultSize"),
         ERROR_COUNT("errorCount"),
@@ -137,6 +138,9 @@ public class MetricsPrinter implements IResponseFieldPrinter {
         if (isSelected(Metrics.QUEUE_WAIT_TIME))
             entries.add(new StringEntry(Metrics.QUEUE_WAIT_TIME,
                     Duration.formatNanos(metrics.getQueueWaitTimeNanos(), useAscii)));
+        if (metrics.getRequestQueueTimeNanos() >= 0 && isSelected(Metrics.REQUEST_QUEUE_TIME))
+            entries.add(new StringEntry(Metrics.REQUEST_QUEUE_TIME,
+                    Duration.formatNanos(metrics.getRequestQueueTimeNanos(), useAscii)));
         if (isSelected(Metrics.RESULT_COUNT))
             entries.add(new LongEntry(Metrics.RESULT_COUNT, metrics.getResultCount()));
         if (isSelected(Metrics.RESULT_SIZE))

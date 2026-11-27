@@ -136,6 +136,15 @@ public class NcStatementsPrinterTest {
         return statementInfo;
     }
 
+    /** The wait for a request thread belongs to the request, so no statement reports it. */
+    @Test
+    public void noStatementReportsTheRequestQueueTime() throws Exception {
+        JsonNode statements = print(List.of(statement(1, Statement.Kind.QUERY)));
+
+        Assert.assertNotNull(statements.toString(), statements.get(0).get("metrics").get("compileTime"));
+        Assert.assertNull(statements.toString(), statements.get(0).get("metrics").get("requestQueueTime"));
+    }
+
     /** Prints the statements and returns the array that was written. */
     private static JsonNode print(List<StatementInfo> statements) throws Exception {
         StringWriter out = new StringWriter();
