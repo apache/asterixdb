@@ -32,6 +32,7 @@ public class ResultMetadata implements IResultMetadata {
     private final SessionConfig.OutputFormat format;
     private long jobDuration;
     private long processedObjects;
+    private long mutationCount;
     private long diskIoCount;
     private double bufferCacheHitRatio;
     private ObjectNode profile;
@@ -64,6 +65,14 @@ public class ResultMetadata implements IResultMetadata {
 
     public void setProcessedObjects(long processedObjects) {
         this.processedObjects = processedObjects;
+    }
+
+    public long getMutationCount() {
+        return mutationCount;
+    }
+
+    public void setMutationCount(long mutationCount) {
+        this.mutationCount = mutationCount;
     }
 
     public void setJobDuration(long jobDuration) {

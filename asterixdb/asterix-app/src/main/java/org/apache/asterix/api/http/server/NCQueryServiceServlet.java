@@ -300,6 +300,9 @@ public class NCQueryServiceServlet extends QueryServiceServlet {
         }
         stats.setJobProfile(responseStats.getJobProfile());
         stats.setProcessedObjects(responseStats.getProcessedObjects());
+        if (responseStats.getMutationCount() >= 0) {
+            stats.addMutationCount(responseStats.getMutationCount());
+        }
         stats.updateTotalWarningsCount(responseStats.getTotalWarningsCount());
         stats.setCompileTimeNanos(responseStats.getCompileTimeNanos());
         stats.setQueueWaitTimeNanos(responseStats.getQueueWaitTimeNanos());

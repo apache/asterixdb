@@ -289,6 +289,7 @@ import org.apache.asterix.utils.FlushDatasetUtil;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.mutable.Mutable;
 import org.apache.commons.lang3.mutable.MutableBoolean;
+import org.apache.commons.lang3.mutable.MutableLong;
 import org.apache.commons.lang3.mutable.MutableObject;
 import org.apache.commons.lang3.tuple.Pair;
 import org.apache.hyracks.algebricks.common.exceptions.AlgebricksException;
@@ -6267,6 +6268,9 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
             ResultMetadata outMetadata, Stats stats, IRequestParameters requestParameters, boolean cancellable,
             Statement atomicStmt, ClientRequest clientRequest, JobKind jobKind) throws Exception {
         final ResultSetId resultSetId = metadataProvider.getResultSetId();
+        // of the statements delivering a result, only INSERT and UPSERT with a RETURNING clause write records
+        final boolean mutation = atomicStmt instanceof InsertStatement;
+        final MutableLong written = new MutableLong();
         switch (resultDelivery) {
             case ASYNC:
                 MutableBoolean printed = new MutableBoolean(false);
@@ -6306,15 +6310,16 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
             case IMMEDIATE:
                 createAndRunJob(hcc, jobFlags, null, compiler, locker, resultDelivery, id -> {
                     final ResultReader resultReader = new ResultReader(resultSet, id, resultSetId);
-                    updateJobStats(id, stats, metadataProvider.getResultSetId(), clientRequest);
+                    written.setValue(updateJobStats(id, stats, metadataProvider.getResultSetId(), clientRequest));
                     responsePrinter.addResultPrinter(new ResultsPrinter(appCtx, resultReader,
                             metadataProvider.findOutputRecordType(), stats, sessionOutput));
                     responsePrinter.printResults();
                 }, requestParameters, cancellable, appCtx, metadataProvider, atomicStmt, jobKind);
+                addMutationCount(stats, written, mutation);
                 break;
             case DEFERRED:
                 createAndRunJob(hcc, jobFlags, null, compiler, locker, resultDelivery, id -> {
-                    updateJobStats(id, stats, metadataProvider.getResultSetId(), clientRequest);
+                    written.setValue(updateJobStats(id, stats, metadataProvider.getResultSetId(), clientRequest));
                     if (!sessionConfig.isIncludeHost()) {
                         responsePrinter.addResultPrinter(new ResultHandlePrinter(sessionOutput,
                                 new ResultHandle(id, resultSetId, requestParameters.getRequestReference().getUuid())));
@@ -6338,25 +6343,36 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
                         }
                     }
                 }, requestParameters, cancellable, appCtx, metadataProvider, atomicStmt, jobKind);
+                addMutationCount(stats, written, mutation);
                 break;
             default:
                 break;
         }
     }
 
-    private void updateJobStats(JobId jobId, Stats stats, ResultSetId rsId, ClientRequest clientRequest)
+    // called once the statement's job has run and, where it is atomic, committed: its result is printed before
+    // that, and a statement that is rolled back must not report what it wrote
+    private static void addMutationCount(Stats stats, MutableLong written, boolean mutation) {
+        if (mutation) {
+            stats.addMutationCount(written.longValue());
+        }
+    }
+
+    /** @return the records the job wrote, which {@link #addMutationCount} reports once the statement is done */
+    private long updateJobStats(JobId jobId, Stats stats, ResultSetId rsId, ClientRequest clientRequest)
             throws HyracksDataException {
         final ClusterControllerService controllerService =
                 (ClusterControllerService) appCtx.getServiceContext().getControllerService();
         org.apache.asterix.translator.ResultMetadata resultMetadata =
                 (org.apache.asterix.translator.ResultMetadata) controllerService.getResultDirectoryService()
                         .getResultMetadata(jobId, rsId);
-        updateJobStats(stats, resultMetadata);
+        updateJobStats(stats, resultMetadata, false);
         if (jobFlags.contains(JobFlag.PROFILE_RUNTIME)) {
             stats.setJobProfile(resultMetadata.getJobProfile());
             apiFramework.generateOptimizedLogicalPlanWithProfile(resultMetadata.getJobProfile());
         }
         clientRequest.setPlan(jobId, apiFramework.getExecutionPlans().getOptimizedLogicalPlan());
+        return resultMetadata.getMutationCount();
     }
 
     /**
@@ -6370,16 +6386,19 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
         try {
             org.apache.asterix.translator.ResultMetadata jobStats = clientRequest.takeJobStats(jobId);
             if (jobStats != null) {
-                updateJobStats(stats, jobStats);
+                updateJobStats(stats, jobStats, true);
             }
         } catch (Exception e) {
             LOGGER.warn("failed to read the statistics of job {}; the statement reports none", jobId, e);
         }
     }
 
-    private void updateJobStats(Stats stats, org.apache.asterix.translator.ResultMetadata resultMetadata)
-            throws HyracksDataException {
+    private void updateJobStats(Stats stats, org.apache.asterix.translator.ResultMetadata resultMetadata,
+            boolean mutation) throws HyracksDataException {
         stats.setProcessedObjects(resultMetadata.getProcessedObjects());
+        if (mutation) {
+            stats.addMutationCount(resultMetadata.getMutationCount());
+        }
         stats.setQueueWaitTimeNanos(resultMetadata.getQueueWaitTimeNanos());
         stats.setBufferCacheHitRatio(resultMetadata.getBufferCacheHitRatio());
         stats.setBufferCachePageReadCount(resultMetadata.getBufferCachePageReadCount());

@@ -41,6 +41,7 @@ public class MetricsPrinter implements IResponseFieldPrinter {
         RESULT_SIZE("resultSize"),
         ERROR_COUNT("errorCount"),
         PROCESSED_OBJECTS_COUNT("processedObjects"),
+        MUTATION_COUNT("mutationCount"),
         WARNING_COUNT("warningCount"),
         BUFFERCACHE_HIT_RATIO("bufferCacheHitRatio"),
         BUFFERCACHE_PAGEREAD_COUNT("bufferCachePageReadCount"),
@@ -142,6 +143,8 @@ public class MetricsPrinter implements IResponseFieldPrinter {
             entries.add(new LongEntry(Metrics.RESULT_SIZE, metrics.getResultSize()));
         if (isSelected(Metrics.PROCESSED_OBJECTS_COUNT))
             entries.add(new LongEntry(Metrics.PROCESSED_OBJECTS_COUNT, metrics.getProcessedObjects()));
+        if (metrics.getMutationCount() >= 0 && isSelected(Metrics.MUTATION_COUNT))
+            entries.add(new LongEntry(Metrics.MUTATION_COUNT, metrics.getMutationCount()));
 
         if (usedCache) {
             if (isSelected(Metrics.BUFFERCACHE_HIT_RATIO)) {

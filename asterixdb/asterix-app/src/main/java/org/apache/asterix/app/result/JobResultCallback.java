@@ -107,6 +107,7 @@ public class JobResultCallback implements IJobResultCallback {
 
     private void aggregateJobStats(JobId jobId, ResultMetadata metadata, boolean withProfile) {
         long processedObjects = 0;
+        long mutationCount = 0;
         long aggregateTotalWarningsCount = 0;
         long pagesRead = 0;
         long nonPagedReads = 0;
@@ -125,6 +126,7 @@ public class JobResultCallback implements IJobResultCallback {
                 final Collection<TaskProfile> jobletTasksProfile = jp.getTaskProfiles().values();
                 for (TaskProfile tp : jobletTasksProfile) {
                     processedObjects += tp.getStatsCollector().getAggregatedStats().getInputTupleCounter().get();
+                    mutationCount += tp.getStatsCollector().getAggregatedStats().getModifiedTupleCounter().get();
                     pagesRead += tp.getStatsCollector().getAggregatedStats().getPageReadCounter().get();
                     nonPagedReads += tp.getStatsCollector().getAggregatedStats().coldReadCounter().get();
                     cloudReadRequestsCount +=
@@ -145,6 +147,7 @@ public class JobResultCallback implements IJobResultCallback {
             metadata.setQueueWaitTimeNanos(TimeUnit.MILLISECONDS.toNanos(run.getQueueWaitTime()));
         }
         metadata.setProcessedObjects(processedObjects);
+        metadata.setMutationCount(mutationCount);
         metadata.setBufferCacheHitRatio(pagesRead > 0 ? (pagesRead - nonPagedReads) / (double) pagesRead : Double.NaN);
         metadata.setBufferCachePageReadCount(pagesRead);
         metadata.setCloudReadRequestsCount(cloudReadRequestsCount);

@@ -293,6 +293,9 @@ public interface IStatementExecutor {
         private long cloudPagesReadCount;
         private long cloudPagesPersistedCount;
         private boolean cachedPlan;
+        private long mutationCount;
+        // tells a statement that wrote nothing from one that is not DML
+        private int mutationJobs;
         // the stats of the statement being run: every figure recorded here is recorded there as well
         private transient Stats statement;
 
@@ -345,6 +348,21 @@ public interface IStatementExecutor {
                 statement.processedObjects = processedObjects;
             }
             this.processedObjects = processedObjects;
+        }
+
+        /** @return the records written by the DML run so far, negative if none ran */
+        public long getMutationCount() {
+            return mutationJobs > 0 ? mutationCount : -1;
+        }
+
+        /** Adds the records written by a DML job. */
+        public void addMutationCount(long count) {
+            if (statement != null) {
+                statement.mutationCount += count;
+                statement.mutationJobs++;
+            }
+            mutationCount += count;
+            mutationJobs++;
         }
 
         public long getTotalWarningsCount() {

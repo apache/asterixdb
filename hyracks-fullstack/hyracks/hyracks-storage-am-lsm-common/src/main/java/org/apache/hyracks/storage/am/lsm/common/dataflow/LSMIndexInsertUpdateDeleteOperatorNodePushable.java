@@ -26,6 +26,8 @@ import org.apache.hyracks.api.context.IHyracksTaskContext;
 import org.apache.hyracks.api.dataflow.value.ITuplePartitionerFactory;
 import org.apache.hyracks.api.dataflow.value.RecordDescriptor;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
+import org.apache.hyracks.api.job.profiling.IOperatorStats;
+import org.apache.hyracks.api.job.profiling.NoOpOperatorStats;
 import org.apache.hyracks.api.util.HyracksConstants;
 import org.apache.hyracks.dataflow.common.comm.io.FrameTupleAppender;
 import org.apache.hyracks.dataflow.common.comm.util.FrameUtils;
@@ -44,6 +46,20 @@ public class LSMIndexInsertUpdateDeleteOperatorNodePushable extends IndexInsertU
         implements ILSMIndexFrameWriter {
 
     protected FrameTupleAppender appender;
+    protected IOperatorStats stats = NoOpOperatorStats.INSTANCE;
+    // counted here and published on close, to keep a shared counter off the per-tuple path
+    protected long modifiedTuples;
+
+    @Override
+    public void setOperatorStats(IOperatorStats stats) {
+        this.stats = stats;
+    }
+
+    /** Publishes the tuples a subclass counted in {@link #modifiedTuples} since the last call. */
+    protected void reportModifiedTuples() {
+        stats.getModifiedTupleCounter().update(modifiedTuples);
+        modifiedTuples = 0;
+    }
 
     @Override
     public void open() throws HyracksDataException {

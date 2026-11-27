@@ -35,6 +35,7 @@ public class ResponseMetrics {
     private long cloudReadRequestsCount;
     private long cloudPagesReadCount;
     private long cloudPagesPersistedCount;
+    private long mutationCount = -1;
 
     private ResponseMetrics() {
     }
@@ -79,6 +80,16 @@ public class ResponseMetrics {
 
     public long getProcessedObjects() {
         return processedObjects;
+    }
+
+    /** @return the records written by DML, negative if none ran */
+    public long getMutationCount() {
+        return mutationCount;
+    }
+
+    public ResponseMetrics setMutationCount(long mutationCount) {
+        this.mutationCount = mutationCount;
+        return this;
     }
 
     public long getErrorCount() {

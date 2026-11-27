@@ -84,6 +84,29 @@ public class NcStatementsPrinterTest {
         Assert.assertEquals(statements.toString(), 1, statements.get(0).get("statementId").asInt());
     }
 
+    /** A statement reports the records it wrote itself: zero for DML that wrote nothing, and nothing for a query. */
+    @Test
+    public void eachStatementReportsItsOwnMutationCount() throws Exception {
+        Stats requestStats = new Stats();
+        StatementInfo insert = statement(1, Statement.Kind.INSERT);
+        requestStats.beginStatement();
+        requestStats.addMutationCount(2);
+        insert.setStats(requestStats.endStatement());
+        StatementInfo delete = statement(2, Statement.Kind.DELETE);
+        requestStats.beginStatement();
+        requestStats.addMutationCount(0);
+        delete.setStats(requestStats.endStatement());
+        StatementInfo query = statement(3, Statement.Kind.QUERY);
+        requestStats.beginStatement();
+        query.setStats(requestStats.endStatement());
+        JsonNode statements = print(List.of(insert, delete, query));
+
+        Assert.assertEquals(statements.toString(), 2, statements.get(0).get("metrics").get("mutationCount").asLong());
+        Assert.assertEquals(statements.toString(), 0, statements.get(1).get("metrics").get("mutationCount").asLong());
+        Assert.assertNull(statements.toString(), statements.get(2).get("metrics").get("mutationCount"));
+        Assert.assertEquals(2, requestStats.getMutationCount());
+    }
+
     /** Two statements that process the same number of objects each report it. */
     @Test
     public void statementsWithEqualMetricsEachReportThem() throws Exception {

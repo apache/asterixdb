@@ -206,6 +206,7 @@ public class LSMPrimaryInsertOperatorNodePushable extends LSMIndexInsertUpdateDe
 
                     }
                     processedTuples.add(index);
+                    modifiedTuples++;
                 }
 
                 @Override
@@ -346,6 +347,7 @@ public class LSMPrimaryInsertOperatorNodePushable extends LSMIndexInsertUpdateDe
 
     @Override
     public void close() throws HyracksDataException {
+        reportModifiedTuples();
         Throwable failure = CleanupUtils.destroy(null, cursors);
         failure = CleanupUtils.close(writer, failure);
         failure = closeIndexHelpers(failure);

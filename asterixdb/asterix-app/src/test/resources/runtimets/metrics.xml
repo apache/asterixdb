@@ -91,6 +91,11 @@
       </compilation-unit>
     </test-case>
     <test-case FilePath="metrics">
+      <compilation-unit name="dml-mutation-count">
+        <output-dir compare="Text">dml-mutation-count</output-dir>
+      </compilation-unit>
+    </test-case>
+    <test-case FilePath="metrics">
       <compilation-unit name="dml-failed">
         <output-dir compare="Text">dml-failed</output-dir>
       </compilation-unit>

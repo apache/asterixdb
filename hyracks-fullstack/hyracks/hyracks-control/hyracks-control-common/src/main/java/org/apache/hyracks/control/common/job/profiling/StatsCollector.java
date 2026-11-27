@@ -70,6 +70,7 @@ public class StatsCollector implements IStatsCollector {
         IOperatorStats aggregatedStats = new OperatorStats("aggregated", INVALID_ODID);
         for (IOperatorStats stats : operatorStatsMap.values()) {
             aggregatedStats.getInputTupleCounter().update(stats.getInputTupleCounter().get());
+            aggregatedStats.getModifiedTupleCounter().update(stats.getModifiedTupleCounter().get());
             aggregatedStats.getTimeCounter().update(stats.getTimeCounter().get());
             aggregatedStats.getPageReadCounter().update(stats.getPageReadCounter().get());
             aggregatedStats.coldReadCounter().update(stats.coldReadCounter().get());
