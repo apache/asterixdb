@@ -23,9 +23,11 @@ import static org.apache.hyracks.api.job.resource.IJobCapacityController.JobSubm
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.apache.asterix.common.api.ICommonRequestParameters;
 import org.apache.asterix.common.dataflow.ICcApplicationContext;
+import org.apache.asterix.common.metadata.ILockWaitListener;
 import org.apache.asterix.om.base.AMutableDateTime;
 import org.apache.hyracks.api.client.IHyracksClientConnection;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
@@ -40,7 +42,7 @@ import org.apache.hyracks.util.StorageUtil;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
-public class ClientRequest extends BaseClientRequest {
+public class ClientRequest extends BaseClientRequest implements ILockWaitListener {
 
     protected static final int MAX_STATEMENT_LENGTH =
             StorageUtil.getIntSizeInBytes(64, StorageUtil.StorageUnit.KILOBYTE);
@@ -68,8 +70,11 @@ public class ClientRequest extends BaseClientRequest {
     /** Guarded by {@link #jobsLock}. */
     private boolean archived;
     private volatile long compileTimeNanos;
+    // every compile of the request, whether or not its statement went on to submit a job
+    private final AtomicLong totalCompileTimeNanos = new AtomicLong();
     private volatile int statementPosition;
     private volatile boolean multiStatement;
+    private volatile LockWait lockWait = new LockWait(0, false, 0);
 
     public ClientRequest(ICommonRequestParameters requestParameters) {
         super(requestParameters.getRequestReference());
@@ -287,10 +292,12 @@ public class ClientRequest extends BaseClientRequest {
     /**
      * Staged here and copied onto the job by {@link #addJob}: a statement compiles before it submits, so
      * the value last staged is the submitting statement's. The compile time is known inside the compiler,
-     * where there is no job id yet.
+     * where there is no job id yet. It is also added to the request's total, which counts the statements that
+     * compile and submit no job as well.
      */
     public void setCompileTimeNanos(long compileTimeNanos) {
         this.compileTimeNanos = compileTimeNanos;
+        totalCompileTimeNanos.addAndGet(compileTimeNanos);
     }
 
     /**
@@ -302,10 +309,33 @@ public class ClientRequest extends BaseClientRequest {
      */
     public void setStatementPosition(int statementPosition) {
         this.statementPosition = statementPosition;
+        // a statement that submits a job without compiling must not pass on the compile time of the one before
+        compileTimeNanos = 0;
         // set as each statement starts: the job of the one before is no longer the statement's
         synchronized (jobsLock) {
             statementJob = null;
         }
+    }
+
+    /**
+     * Called by the lock list of each statement, on the thread that waits, so that the request reports the time
+     * it has waited for locks while it is still waiting for one. A cancelled request is archived at once, yet a
+     * wait that cannot be interrupted goes on being counted until it ends, as a compile that outlasts the cancel
+     * is still added to the compile time: the record of such a request settles a little after it is archived.
+     */
+    @Override
+    public void lockWaitStarted(long startNanos) {
+        lockWait = new LockWait(lockWait.endedNanos(), true, startNanos);
+    }
+
+    @Override
+    public void lockWaitEnded(long startNanos, long endNanos) {
+        lockWait = new LockWait(lockWait.endedNanos() + endNanos - startNanos, false, 0);
+    }
+
+    /** @return the time the request's statements have waited for locks so far, in nanoseconds */
+    public long getLockWaitNanos() {
+        return lockWait.nanos();
     }
 
     /**
@@ -336,6 +366,7 @@ public class ClientRequest extends BaseClientRequest {
     // listing of the requests would then deadlock against a statement submitting its job.
     private ObjectNode asJson(ObjectNode json, boolean redact) {
         putJobDetails(json, redact);
+        json.put("lockWaitTime", seconds(getLockWaitNanos()));
         json.put("statement", redact ? LogRedactionUtil.statement(statement) : statement);
         json.put("clientContextID", clientContextId);
         // the plan describes the request, so it is reported here only where the request has one of its own,
@@ -420,7 +451,10 @@ public class ClientRequest extends BaseClientRequest {
             // several roll up - see rollUp. What each job did on its own is in the jobs array.
             RequestJob requestJob = requestJob(requestJobs);
             json.put("jobId", requestJob != null ? requestJob.jobId.toString() : null);
-            putJobState(json, rollUp(requestJobs), queueTimeMillis(requestJobs), redact);
+            JobState requestState = rollUp(requestJobs);
+            putJobState(json, requestState, queueTimeMillis(requestJobs), redact);
+            // of the request only: an entry of the jobs array keeps to the fields a job has always reported
+            json.put("compileTime", seconds(totalCompileTimeNanos.get()));
             // written for every request, one job or not, so that a reader has one place that is always right
             ArrayNode jobsJson = json.putArray("jobs");
             for (RequestJob job : requestJobs) {
@@ -611,12 +645,22 @@ public class ClientRequest extends BaseClientRequest {
         volatile JobStatus status;
         volatile String errorMsg;
         volatile String plan; // can be null
-        // kept per job because it is the compile time of that job's statement; not reported in the response
+        // the compile time of the statement that submitted the job
         volatile long compileTimeNanos;
         // the client holds a handle for these results and may still fetch them
         volatile boolean resultPending;
         // set only for a job without a result set, and only until the statement that ran it takes them
         volatile ResultMetadata stats;
+    }
+
+    /**
+     * The lock waits that have ended, and the start of the one under way. Replaced as one, so that a concurrent
+     * reader never adds a wait to a total that has it.
+     */
+    private record LockWait(long endedNanos, boolean waiting, long sinceNanos) {
+        long nanos() {
+            return waiting ? endedNanos + System.nanoTime() - sinceNanos : endedNanos;
+        }
     }
 
     private static class RequestJob {

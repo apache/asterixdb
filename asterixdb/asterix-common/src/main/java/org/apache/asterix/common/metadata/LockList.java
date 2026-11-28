@@ -37,6 +37,8 @@ public class LockList {
     private final Map<IMetadataLock.LockKey, Integer> indexes = new HashMap<>();
     private boolean lockPhase = true;
     private long waitNanos;
+    // null where nothing reports the waits of this list
+    private ILockWaitListener waitListener;
 
     /**
      * Acquires a lock.
@@ -63,7 +65,7 @@ public class LockList {
         if (isContained(mode, lock)) {
             return;
         }
-        long start = System.nanoTime();
+        long start = beginWait();
         try {
             if (interruptibly) {
                 lock.lockInterruptibly(mode);
@@ -74,7 +76,7 @@ public class LockList {
             Thread.currentThread().interrupt();
             throw new AsterixException(e);
         } finally {
-            waitNanos += System.nanoTime() - start;
+            endWait(start);
         }
         indexes.put(lock.getKey(), locks.size());
         locks.add(MutablePair.of(lock, mode));
@@ -108,11 +110,11 @@ public class LockList {
         if (from == to) {
             return;
         }
-        long start = System.nanoTime();
+        long start = beginWait();
         try {
             lock.upgrade(from, to);
         } finally {
-            waitNanos += System.nanoTime() - start;
+            endWait(start);
         }
         pair.setRight(to);
     }
@@ -162,13 +164,36 @@ public class LockList {
     }
 
     /**
-     * Counts time spent acquiring a lock that is not kept in this list.
-     *
-     * @param nanos
-     *            the time waited, in nanoseconds
+     * @param waitListener
+     *            what to tell of each wait as it starts and as it ends, on the waiting thread; null for nothing
      */
-    public void addWaitNanos(long nanos) {
-        waitNanos += nanos;
+    public void setWaitListener(ILockWaitListener waitListener) {
+        this.waitListener = waitListener;
+    }
+
+    /**
+     * Starts counting a wait for a lock. Public for a lock that is not kept in this list.
+     *
+     * @return the start of the wait, to pass to {@link #endWait}
+     */
+    public long beginWait() {
+        long start = System.nanoTime();
+        if (waitListener != null) {
+            waitListener.lockWaitStarted(start);
+        }
+        return start;
+    }
+
+    /**
+     * @param start
+     *            what {@link #beginWait} returned for the wait that is over
+     */
+    public void endWait(long start) {
+        long end = System.nanoTime();
+        waitNanos += end - start;
+        if (waitListener != null) {
+            waitListener.lockWaitEnded(start, end);
+        }
     }
 
     @Override

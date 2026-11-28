@@ -30,6 +30,7 @@ import org.apache.http.HttpHeaders;
 import org.apache.hyracks.algebricks.core.algebra.metadata.IMetadataProvider;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.http.api.IServletRequest;
+import org.apache.hyracks.http.server.utils.HttpUtil;
 
 public class Receptionist implements IReceptionist {
 
@@ -39,6 +40,7 @@ public class Receptionist implements IReceptionist {
         final RequestReference ref = RequestReference.of(uuid, request.getHostPort(), System.currentTimeMillis());
         ref.setUserAgent(request.getHeader(HttpHeaders.USER_AGENT));
         ref.setRemoteAddr(request.getRemotePort());
+        ref.setQueueWaitNanos(HttpUtil.getQueueWaitNanos(request));
         return ref;
     }
 

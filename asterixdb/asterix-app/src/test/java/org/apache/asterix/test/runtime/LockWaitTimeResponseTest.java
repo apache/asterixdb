@@ -23,6 +23,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.Lock;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -67,6 +68,9 @@ public class LockWaitTimeResponseTest {
     private static final long MIN_REPORTED_NANOS = TimeUnit.MILLISECONDS.toNanos(HOLD_MILLIS / 2);
     private static final Pattern LOCK_WAIT_TIME = Pattern.compile("\"lockWaitTime\"\\s*:\\s*\"([^\"]+)\"");
     private static final Pattern HANDLE = Pattern.compile("\"handle\"\\s*:\\s*\"([^\"]+)\"");
+    private static final Pattern FIRST_RESULT = Pattern.compile("\"results\"\\s*:\\s*\\[\\s*([0-9.Ee+-]+)");
+    private static final double MIN_RECORDED_SECONDS = HOLD_MILLIS / 2000d;
+    private static final AtomicInteger contextIds = new AtomicInteger();
     private static final ExecutorService executor = Executors.newSingleThreadExecutor();
 
     @BeforeClass
@@ -75,7 +79,7 @@ public class LockWaitTimeResponseTest {
         assertSuccess(post(CC_QUERY_SERVICE,
                 request("DROP DATAVERSE " + DATAVERSE + " IF EXISTS; CREATE DATAVERSE " + DATAVERSE + "; CREATE TYPE "
                         + DATAVERSE + ".t AS {id: bigint}; CREATE DATASET " + DATAVERSE + "." + DATASET
-                        + "(t) PRIMARY KEY id;", null)));
+                        + "(t) PRIMARY KEY id;", null, null)));
     }
 
     @AfterClass
@@ -132,8 +136,8 @@ public class LockWaitTimeResponseTest {
     @Test
     public void uncontendedStatementReportsAShortWait() throws Exception {
         for (String endpoint : new String[] { CC_QUERY_SERVICE, NC_QUERY_SERVICE }) {
-            String body =
-                    post(endpoint, request("UPSERT INTO " + DATAVERSE + "." + DATASET + " ([{\"id\": 6}]);", null));
+            String body = post(endpoint,
+                    request("UPSERT INTO " + DATAVERSE + "." + DATASET + " ([{\"id\": 6}]);", null, null));
             assertSuccess(body);
             Assert.assertTrue(body, lockWaitNanos(body) < MIN_REPORTED_NANOS);
         }
@@ -147,7 +151,7 @@ public class LockWaitTimeResponseTest {
         Future<String> response;
         compilationLock.lock();
         try {
-            response = executor.submit(() -> post(CC_QUERY_SERVICE, request(QUERY, "async")));
+            response = executor.submit(() -> post(CC_QUERY_SERVICE, request(QUERY, "async", null)));
             Thread.sleep(HOLD_MILLIS);
             Assert.assertFalse("the statement did not wait for the lock", response.isDone());
         } finally {
@@ -161,7 +165,7 @@ public class LockWaitTimeResponseTest {
     /** Fetching a result by its handle is not the statement, and does not know how long the statement waited. */
     @Test
     public void resultFetchReportsNoWait() throws Exception {
-        String body = post(CC_QUERY_SERVICE, request(QUERY, "deferred"));
+        String body = post(CC_QUERY_SERVICE, request(QUERY, "deferred", null));
         assertSuccess(body);
         Matcher handle = HANDLE.matcher(body);
         Assert.assertTrue(body, handle.find());
@@ -176,24 +180,30 @@ public class LockWaitTimeResponseTest {
         LockList held = new LockList();
         lockManager.acquireDatasetExclusiveModificationLock(held, MetadataConstants.DEFAULT_DATABASE,
                 DataverseName.createSinglePartName(DATAVERSE), DATASET);
-        assertReportsWait(endpoint, statement, mode, held::unlock);
+        // nothing a listing of the requests needs is held, so the wait can be read while it lasts
+        assertReportsWait(endpoint, statement, mode, held::unlock, true);
     }
 
     private static void assertReportsCompilationWait(String endpoint, String statement) throws Exception {
         ICcApplicationContext appCtx = (ICcApplicationContext) integrationUtil.cc.getApplicationContext();
         Lock compilationLock = appCtx.getCompilationLock().writeLock();
         compilationLock.lock();
-        assertReportsWait(endpoint, statement, null, compilationLock::unlock);
+        assertReportsWait(endpoint, statement, null, compilationLock::unlock, false);
     }
 
     // the caller holds the lock on this thread; unlock releases it
-    private static void assertReportsWait(String endpoint, String statement, String mode, Runnable unlock)
-            throws Exception {
+    private static void assertReportsWait(String endpoint, String statement, String mode, Runnable unlock,
+            boolean readWhileWaiting) throws Exception {
+        String contextId = "lock-wait-" + contextIds.incrementAndGet();
         Future<String> response;
         try {
-            response = executor.submit(() -> post(endpoint, request(statement, mode)));
+            response = executor.submit(() -> post(endpoint, request(statement, mode, contextId)));
             Thread.sleep(HOLD_MILLIS);
             Assert.assertFalse("the statement did not wait for the lock", response.isDone());
+            if (readWhileWaiting) {
+                double waiting = recorded("active_requests", "lockWaitTime", contextId);
+                Assert.assertTrue("a wait under way reads " + waiting, waiting >= MIN_RECORDED_SECONDS);
+            }
         } finally {
             unlock.run();
         }
@@ -203,6 +213,18 @@ public class LockWaitTimeResponseTest {
         Assert.assertTrue(body, reported >= MIN_REPORTED_NANOS);
         // and no more than the statement could have waited
         Assert.assertTrue(body, reported < TimeUnit.MILLISECONDS.toNanos(HOLD_MILLIS * 5));
+        // the request's own record says the same once it has ended
+        double recorded = recorded("completed_requests", "lockWaitTime", contextId);
+        Assert.assertTrue("recorded " + recorded, recorded >= MIN_RECORDED_SECONDS && recorded < HOLD_MILLIS / 200d);
+    }
+
+    /** @return the value the request reports for a field in the given listing of requests, in seconds */
+    private static double recorded(String listing, String field, String contextId) throws Exception {
+        String body = post(CC_QUERY_SERVICE, request("SELECT VALUE r." + field + " FROM " + listing
+                + "() r WHERE r.clientContextID = \"" + contextId + "\";", null, null));
+        Matcher matcher = FIRST_RESULT.matcher(body);
+        Assert.assertTrue("no " + field + " of " + contextId + " in " + body, matcher.find());
+        return Double.parseDouble(matcher.group(1));
     }
 
     private static long lockWaitNanos(String body) throws Exception {
@@ -215,9 +237,10 @@ public class LockWaitTimeResponseTest {
         Assert.assertTrue(body, body.contains("\"status\": \"success\"") || body.contains("\"status\":\"success\""));
     }
 
-    private static String request(String statement, String mode) {
+    private static String request(String statement, String mode, String contextId) {
         String escaped = statement.replace("\\", "\\\\").replace("\"", "\\\"");
-        return "{\"statement\": \"" + escaped + "\"" + (mode != null ? ", \"mode\": \"" + mode + "\"" : "") + "}";
+        return "{\"statement\": \"" + escaped + "\"" + (mode != null ? ", \"mode\": \"" + mode + "\"" : "")
+                + (contextId != null ? ", \"client_context_id\": \"" + contextId + "\"" : "") + "}";
     }
 
     private static String post(String endpoint, String body) throws Exception {

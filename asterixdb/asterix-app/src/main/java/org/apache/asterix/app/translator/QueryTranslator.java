@@ -461,6 +461,7 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
                 // staged for the job this statement submits, so that the request's record says which
                 // statement each of its jobs ran
                 ((ClientRequest) clientRequest).setStatementPosition(synthetic ? 0 : statementPosition);
+                metadataProvider.getLocks().setWaitListener((ClientRequest) clientRequest);
                 try {
                     validateStatement(stmt, requestParameters);
                     switch (kind) {
@@ -4651,8 +4652,8 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
             stats.updateTotalWarningsCount(warningCollector.getTotalWarningsCount() - warningsRaisedBeforeStatement);
             afterCompile();
             MetadataManager.INSTANCE.commitTransaction(mdTxnCtx);
-            stats.setCompileTimeNanos(System.nanoTime() - compileStart);
             bActiveTxn = false;
+            setCompileTime(stats, compileStart, clientRequest);
             if (spec != null && !isCompileOnly()) {
                 atomic = dataset.isAtomic();
                 if (atomic) {
@@ -4789,9 +4790,8 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
                         warningCollector.getTotalWarningsCount() - warningsRaisedBeforeStatement);
                 afterCompile();
                 MetadataManager.INSTANCE.commitTransaction(mdTxnCtx);
-                stats.setCompileTimeNanos(System.nanoTime() - compileStart);
-                clientRequest.setCompileTimeNanos(stats.getCompileTimeNanos());
                 bActiveTxn = false;
+                setCompileTime(stats, compileStart, clientRequest);
                 return isCompileOnly() ? null : jobSpec;
             } catch (Exception e) {
                 LOGGER.log(Level.INFO, e.getMessage(), e);
@@ -4838,6 +4838,9 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
                 compilationLock.readLock().unlock();
             }
         };
+        String reqId = reqParams.getRequestReference().getUuid();
+        IRequestTracker requestTracker = appCtx.getRequestTracker();
+        ClientRequest clientRequest = (ClientRequest) requestTracker.get(reqId);
         final IStatementCompiler compiler = () -> {
             long compileStart = System.nanoTime();
             MetadataTransactionContext mdTxnCtx = MetadataManager.INSTANCE.beginTransaction();
@@ -4851,8 +4854,8 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
                         warningCollector.getTotalWarningsCount() - warningsRaisedBeforeStatement);
                 appCtx.getReceptionist().ensureAuthorized(reqParams, metadataProvider);
                 MetadataManager.INSTANCE.commitTransaction(mdTxnCtx);
-                stats.setCompileTimeNanos(System.nanoTime() - compileStart);
                 bActiveTxn = false;
+                setCompileTime(stats, compileStart, clientRequest);
                 return isCompileOnly() ? null : jobSpec;
             } catch (Exception e) {
                 if (bActiveTxn) {
@@ -4861,9 +4864,6 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
                 throw e;
             }
         };
-        String reqId = reqParams.getRequestReference().getUuid();
-        IRequestTracker requestTracker = appCtx.getRequestTracker();
-        ClientRequest clientRequest = (ClientRequest) requestTracker.get(reqId);
         if (stmtInsertUpsert.getReturnExpression() != null) {
             deliverResult(hcc, resultSet, compiler, metadataProvider, locker, resultDelivery, outMetadata, stats,
                     reqParams, true, stmt, clientRequest, JobKind.DML);
@@ -4961,8 +4961,8 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
             afterCompile();
 
             MetadataManager.INSTANCE.commitTransaction(mdTxnCtx);
-            stats.setCompileTimeNanos(System.nanoTime() - compileStart);
             bActiveTxn = false;
+            setCompileTime(stats, compileStart, clientRequest);
             if (jobSpec != null && !isCompileOnly()) {
                 Dataset ds = metadataProvider.findDataset(databaseName, dataverseName, datasetName);
                 atomic = ds.isAtomic();
@@ -6074,6 +6074,16 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
         }
     }
 
+    // also staged on the request, for the record it keeps of the job the statement is about to submit. Call it
+    // once the metadata transaction is no longer active: a failure here must not abort one that has committed.
+    private static void setCompileTime(Stats stats, long compileStart, ClientRequest clientRequest) {
+        stats.setCompileTimeNanos(System.nanoTime() - compileStart);
+        // null once a cancel has removed the request from the tracker
+        if (clientRequest != null) {
+            clientRequest.setCompileTimeNanos(stats.getCompileTimeNanos());
+        }
+    }
+
     private interface IMetadataLocker {
         void lock() throws HyracksDataException, AlgebricksException, InterruptedException;
 
@@ -6146,10 +6156,9 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
                         warningCollector.getTotalWarningsCount() - warningsRaisedBeforeStatement);
                 afterCompile();
                 MetadataManager.INSTANCE.commitTransaction(mdTxnCtx);
-                stats.setCompileTimeNanos(System.nanoTime() - compileStart);
-                clientRequest.setCompileTimeNanos(stats.getCompileTimeNanos());
-                resultMetadata.setCompileTimeNanos(stats.getCompileTimeNanos());
                 bActiveTxn = false;
+                setCompileTime(stats, compileStart, clientRequest);
+                resultMetadata.setCompileTimeNanos(stats.getCompileTimeNanos());
                 return query.isExplain() || query.isAdvise() || isCompileOnly() ? null : jobSpec;
             } catch (Exception e) {
                 LOGGER.log(Level.INFO, e.getMessage(), e);
@@ -6894,15 +6903,15 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
 
     /** Takes the compilation read lock, so that a holder of its write lock knows no DML job is compiling or running. */
     private void lockCompilationInterruptibly(LockList locks) throws InterruptedException {
-        long start = System.nanoTime();
+        // the compilation lock is not kept in a statement's lock list, so the wait for it is timed by hand
+        long start = locks.beginWait();
         try {
             compilationLock.readLock().lockInterruptibly();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw e;
         } finally {
-            // the compilation lock is not kept in a statement's lock list, so the wait for it is added by hand
-            locks.addWaitNanos(System.nanoTime() - start);
+            locks.endWait(start);
         }
     }
 

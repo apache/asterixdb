@@ -30,6 +30,7 @@ public class RequestReference implements IRequestReference {
     private long time;
     private String userAgent;
     private String remoteAddr;
+    private long queueWaitNanos = -1;
 
     private RequestReference(String uuid, String node, long time) {
         this.uuid = uuid;
@@ -69,6 +70,15 @@ public class RequestReference implements IRequestReference {
 
     public String getRemoteAddr() {
         return remoteAddr;
+    }
+
+    @Override
+    public long getQueueWaitNanos() {
+        return queueWaitNanos;
+    }
+
+    public void setQueueWaitNanos(long queueWaitNanos) {
+        this.queueWaitNanos = queueWaitNanos;
     }
 
     @Override

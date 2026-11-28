@@ -110,5 +110,10 @@
         <output-dir compare="Text">request-queue-time</output-dir>
       </compilation-unit>
     </test-case>
+    <test-case FilePath="metrics">
+      <compilation-unit name="request-record-times">
+        <output-dir compare="Text">request-record-times</output-dir>
+      </compilation-unit>
+    </test-case>
   </test-group>
 </test-suite>

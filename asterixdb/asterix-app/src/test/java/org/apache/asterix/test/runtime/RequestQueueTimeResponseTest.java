@@ -63,6 +63,7 @@ public class RequestQueueTimeResponseTest {
     private static final long MIN_REPORTED_NANOS = TimeUnit.MILLISECONDS.toNanos(HOLD_MILLIS / 2);
     private static final Pattern REQUEST_QUEUE_TIME = Pattern.compile("\"requestQueueTime\"\\s*:\\s*\"([^\"]+)\"");
     private static final Pattern LOCK_WAIT_TIME = Pattern.compile("\"lockWaitTime\"\\s*:\\s*\"([^\"]+)\"");
+    private static final Pattern FIRST_RESULT = Pattern.compile("\"results\"\\s*:\\s*\\[\\s*([0-9]+)");
     private static final ExecutorService executor = Executors.newFixedThreadPool(REQUESTS);
 
     @BeforeClass
@@ -71,7 +72,7 @@ public class RequestQueueTimeResponseTest {
         assertSuccess(post(CC_QUERY_SERVICE,
                 request("DROP DATAVERSE " + DATAVERSE + " IF EXISTS; CREATE DATAVERSE " + DATAVERSE + "; CREATE TYPE "
                         + DATAVERSE + ".t AS {id: bigint}; CREATE DATASET " + DATAVERSE + ".ds(t) PRIMARY KEY id;",
-                        null)));
+                        null, null)));
     }
 
     @AfterClass
@@ -82,25 +83,25 @@ public class RequestQueueTimeResponseTest {
 
     @Test
     public void queuedOnCc() throws Exception {
-        assertQueuedRequestsReportTheirWait(CC_QUERY_SERVICE);
+        assertQueuedRequestsReportTheirWait(CC_QUERY_SERVICE, "queue-wait-cc");
     }
 
     @Test
     public void queuedOnNc() throws Exception {
-        assertQueuedRequestsReportTheirWait(NC_QUERY_SERVICE);
+        assertQueuedRequestsReportTheirWait(NC_QUERY_SERVICE, "queue-wait-nc");
     }
 
     @Test
     public void requestThatDidNotQueueReportsAShortWait() throws Exception {
         for (String endpoint : new String[] { CC_QUERY_SERVICE, NC_QUERY_SERVICE }) {
             for (String mode : new String[] { null, "deferred", "async" }) {
-                String body = post(endpoint, request(QUERY, mode));
+                String body = post(endpoint, request(QUERY, mode, null));
                 Assert.assertTrue(body, nanos(REQUEST_QUEUE_TIME, body) < MIN_REPORTED_NANOS);
             }
         }
     }
 
-    private static void assertQueuedRequestsReportTheirWait(String endpoint) throws Exception {
+    private static void assertQueuedRequestsReportTheirWait(String endpoint, String contextId) throws Exception {
         ICcApplicationContext appCtx = (ICcApplicationContext) integrationUtil.cc.getApplicationContext();
         Lock compilationLock = appCtx.getCompilationLock().writeLock();
         List<Future<String>> responses = new ArrayList<>();
@@ -108,7 +109,7 @@ public class RequestQueueTimeResponseTest {
         compilationLock.lock();
         try {
             for (int i = 0; i < REQUESTS; i++) {
-                responses.add(executor.submit(() -> post(endpoint, request(QUERY, null))));
+                responses.add(executor.submit(() -> post(endpoint, request(QUERY, null, contextId))));
             }
             Thread.sleep(HOLD_MILLIS);
             for (Future<String> response : responses) {
@@ -137,6 +138,20 @@ public class RequestQueueTimeResponseTest {
         }
         Assert.assertTrue("no request waited in the queue", queued > 0);
         Assert.assertTrue("no request got a thread", started > 0);
+        // each request's own record says the same, though it is kept on the CC and the wait was on this node
+        double minSeconds = HOLD_MILLIS / 2000d;
+        Assert.assertEquals(queued, recorded(contextId, "r.requestQueueTime >= " + minSeconds));
+        Assert.assertEquals(started,
+                recorded(contextId, "r.requestQueueTime < " + minSeconds + " AND r.lockWaitTime >= " + minSeconds));
+    }
+
+    /** @return how many of the requests sent with the context id have ended with a record the condition holds for */
+    private static int recorded(String contextId, String condition) throws Exception {
+        String body = post(CC_QUERY_SERVICE, request("SELECT VALUE COUNT(*) FROM completed_requests() r"
+                + " WHERE r.clientContextID = \"" + contextId + "\" AND " + condition + ";", null, null));
+        Matcher matcher = FIRST_RESULT.matcher(body);
+        Assert.assertTrue(body, matcher.find());
+        return Integer.parseInt(matcher.group(1));
     }
 
     private static long nanos(Pattern metric, String body) throws Exception {
@@ -149,9 +164,10 @@ public class RequestQueueTimeResponseTest {
         Assert.assertTrue(body, body.contains("\"status\": \"success\"") || body.contains("\"status\":\"success\""));
     }
 
-    private static String request(String statement, String mode) {
+    private static String request(String statement, String mode, String contextId) {
         String escaped = statement.replace("\\", "\\\\").replace("\"", "\\\"");
-        return "{\"statement\": \"" + escaped + "\"" + (mode != null ? ", \"mode\": \"" + mode + "\"" : "") + "}";
+        return "{\"statement\": \"" + escaped + "\"" + (mode != null ? ", \"mode\": \"" + mode + "\"" : "")
+                + (contextId != null ? ", \"client_context_id\": \"" + contextId + "\"" : "") + "}";
     }
 
     private static String post(String endpoint, String body) throws Exception {

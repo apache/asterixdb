@@ -56,4 +56,11 @@ public interface IRequestReference extends Serializable {
      * @return remote address from which the request was received.
      */
     String getRemoteAddr();
+
+    /**
+     * Gets the time the request waited, on the node that received it, for a thread to handle it.
+     *
+     * @return that time in nanoseconds; negative if it is not known
+     */
+    long getQueueWaitNanos();
 }

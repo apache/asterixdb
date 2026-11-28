@@ -37,6 +37,7 @@ import java.util.concurrent.TimeUnit;
 import org.apache.asterix.common.api.ICommonRequestParameters;
 import org.apache.asterix.common.api.IRequestReference;
 import org.apache.asterix.common.dataflow.ICcApplicationContext;
+import org.apache.asterix.common.metadata.LockList;
 import org.apache.asterix.translator.ClientRequest;
 import org.apache.asterix.translator.ResultMetadata;
 import org.apache.hyracks.api.client.IHyracksClientConnection;
@@ -381,6 +382,100 @@ public class ClientRequestTest {
         Set<String> fields = new HashSet<>();
         node.fieldNames().forEachRemaining(fields::add);
         return fields;
+    }
+
+    /** The request reports the compile time of all its statements; a job entry keeps to its own fields. */
+    @Test
+    public void theRequestReportsTheCompileTimeOfItsStatements() {
+        ClientRequest request = newRequest();
+        request.setStatementPosition(1);
+        request.setCompileTimeNanos(1_500_000_000L);
+        request.addJob(JOB_1);
+        request.setStatementPosition(2);
+        request.setCompileTimeNanos(500_000_000L);
+        request.addJob(JOB_2);
+
+        assertEquals(2.0, request.asJson().get("compileTime").asDouble(), 0);
+        assertEquals("a request that has compiled nothing says so", 0.0,
+                newRequest().asJson().get("compileTime").asDouble(), 0);
+    }
+
+    /** A statement that submits a job without compiling does not inherit the compile time staged before it. */
+    @Test
+    public void aStatementThatDoesNotCompileReportsNoCompileTime() {
+        ClientRequest request = newRequest();
+        request.setStatementPosition(1);
+        request.setCompileTimeNanos(1_500_000_000L);
+        request.addJob(JOB_1);
+        request.setStatementPosition(2);
+        request.addJob(JOB_2);
+
+        assertEquals(1_500_000_000L, request.getCompileTimeNanos(JOB_1));
+        assertEquals(0, request.getCompileTimeNanos(JOB_2));
+        assertEquals(1.5, request.asJson().get("compileTime").asDouble(), 0);
+    }
+
+    /** A statement that compiles and submits no job, as an EXPLAIN does, still spent the request's time. */
+    @Test
+    public void aStatementThatSubmitsNoJobCountsTowardsTheCompileTime() {
+        ClientRequest request = newRequest();
+        request.setStatementPosition(1);
+        request.setCompileTimeNanos(1_500_000_000L);
+        request.setStatementPosition(2);
+        request.setCompileTimeNanos(500_000_000L);
+        request.addJob(JOB_1);
+
+        assertEquals(2.0, request.asJson().get("compileTime").asDouble(), 0);
+        assertEquals("the job keeps its own statement's", 500_000_000L, request.getCompileTimeNanos(JOB_1));
+    }
+
+    /** The lock wait is the sum over the statements, and includes a wait that is still under way. */
+    @Test
+    public void theRequestReportsItsLockWaitWhileItLasts() throws Exception {
+        ClientRequest request = newRequest();
+        assertEquals(0.0, request.asJson().get("lockWaitTime").asDouble(), 0);
+        LockList first = new LockList();
+        first.setWaitListener(request);
+        first.endWait(System.nanoTime() - TimeUnit.SECONDS.toNanos(2));
+        LockList second = new LockList();
+        second.setWaitListener(request);
+        second.endWait(System.nanoTime() - TimeUnit.SECONDS.toNanos(3));
+        double ended = request.asJson().get("lockWaitTime").asDouble();
+        assertTrue(String.valueOf(ended), ended >= 5 && ended < 6);
+
+        long start = second.beginWait();
+        Thread.sleep(50);
+        double waiting = request.asJson().get("lockWaitTime").asDouble();
+        assertTrue("a wait under way is counted: " + waiting, waiting >= ended + 0.05);
+        second.endWait(start);
+        double after = request.asJson().get("lockWaitTime").asDouble();
+        assertTrue("and counted once: " + after, after >= waiting && after < waiting + 1);
+    }
+
+    /** The wait for a request thread comes with the request's reference, from the node that received it. */
+    @Test
+    public void theRequestReportsItsQueueWait() {
+        IRequestReference requestReference = mock(IRequestReference.class);
+        when(requestReference.getUuid()).thenReturn("request-uuid");
+        when(requestReference.getQueueWaitNanos()).thenReturn(1_250_000_000L);
+        ICommonRequestParameters requestParameters = mock(ICommonRequestParameters.class);
+        when(requestParameters.getRequestReference()).thenReturn(requestReference);
+        when(requestParameters.getStatement()).thenReturn("select 1;");
+
+        assertEquals(1.25, new ClientRequest(requestParameters).asJson().get("requestQueueTime").asDouble(), 0);
+    }
+
+    /** A request that did not arrive over HTTP has no known wait, and reports none rather than zero. */
+    @Test
+    public void aRequestWithNoKnownQueueWaitReportsNone() {
+        IRequestReference requestReference = mock(IRequestReference.class);
+        when(requestReference.getUuid()).thenReturn("request-uuid");
+        when(requestReference.getQueueWaitNanos()).thenReturn(-1L);
+        ICommonRequestParameters requestParameters = mock(ICommonRequestParameters.class);
+        when(requestParameters.getRequestReference()).thenReturn(requestReference);
+        when(requestParameters.getStatement()).thenReturn("select 1;");
+
+        assertNull(new ClientRequest(requestParameters).asJson().get("requestQueueTime"));
     }
 
     /** A job can end just as its request is cancelled and archived: its statistics then have no reader. */
