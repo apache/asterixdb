@@ -105,9 +105,9 @@
     <hadoop-awsjavasdk.version>1.12.797</hadoop-awsjavasdk.version>
 
     <!-- keep in sync with hyracks-fullstack/pom.xml -->
-    <awsjavasdk.version>2.59.10</awsjavasdk.version>
+    <awsjavasdk.version>2.59.11</awsjavasdk.version>
     <!-- @derived-from: software.amazon.awssdk:aws-sdk-java-pom:${awsjavasdk.version}#awscrt.version -->
-    <awsjavasdk.crt.version>0.50.0</awsjavasdk.crt.version>
+    <awsjavasdk.crt.version>0.50.1</awsjavasdk.crt.version>
 
     <!-- azure-storage-blob vendors relocated Apache Arrow (arrow-format) and FlatBuffers
          (flatbuffers-java) sources, listed in its shade-apache-arrow-format profile; review the
@@ -1955,6 +1955,14 @@
         <groupId>org.eclipse.jetty</groupId>
         <artifactId>jetty-util-ajax</artifactId>
         <version>9.4.57.v20241219</version>
+      </dependency>
+      <!-- grpc asks for a newer animal-sniffer-annotations than the GCS client chain does,
+           and nearest-wins resolution then ships both. Annotations only, so it is free to
+           advance; keep it at least what grpc declares. -->
+      <dependency>
+        <groupId>org.codehaus.mojo</groupId>
+        <artifactId>animal-sniffer-annotations</artifactId>
+        <version>1.28</version>
       </dependency>
       <dependency>
         <groupId>io.grpc</groupId>
