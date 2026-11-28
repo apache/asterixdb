@@ -93,7 +93,7 @@
     <hadoop.version>3.5.0</hadoop.version>
     <jacoco.version>0.8.15</jacoco.version>
     <log4j.version>2.26.1</log4j.version>
-    <awsjavasdk.version>2.59.7</awsjavasdk.version>
+    <awsjavasdk.version>2.59.11</awsjavasdk.version>
     <s3mock.version>5.2.3</s3mock.version>
     <parquet.version>1.18.2</parquet.version> <!-- NOTICE: please update transitives from parquet below on any change -->
     <hadoop-awsjavasdk.version>1.12.797</hadoop-awsjavasdk.version>
@@ -1884,17 +1884,25 @@
         <artifactId>jetty-util-ajax</artifactId>
         <version>9.4.57.v20241219</version>
       </dependency>
+      <!-- grpc asks for a newer animal-sniffer-annotations than the GCS client chain does,
+           and nearest-wins resolution then ships both. Annotations only, so it is free to
+           advance; keep it at least what grpc declares. -->
+      <dependency>
+        <groupId>org.codehaus.mojo</groupId>
+        <artifactId>animal-sniffer-annotations</artifactId>
+        <version>1.28</version>
+      </dependency>
       <dependency>
         <groupId>io.grpc</groupId>
         <artifactId>grpc-bom</artifactId>
-        <version>1.85.1</version>
+        <version>1.86.0</version>
         <type>pom</type>
         <scope>import</scope>
       </dependency>
       <dependency>
         <groupId>io.grpc</groupId>
         <artifactId>grpc-netty</artifactId>
-        <version>1.85.1</version>
+        <version>1.86.0</version>
         <exclusions>
           <exclusion>
             <groupId>io.grpc</groupId>
