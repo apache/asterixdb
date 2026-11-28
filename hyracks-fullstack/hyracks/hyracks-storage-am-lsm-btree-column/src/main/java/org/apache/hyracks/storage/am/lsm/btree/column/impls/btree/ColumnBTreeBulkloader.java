@@ -35,6 +35,8 @@ import org.apache.hyracks.storage.am.common.impls.NodeFrontier;
 import org.apache.hyracks.storage.am.lsm.btree.column.api.AbstractColumnTupleWriter;
 import org.apache.hyracks.storage.am.lsm.btree.column.api.IColumnWriteMultiPageOp;
 import org.apache.hyracks.storage.am.lsm.btree.column.cloud.buffercache.IColumnWriteContext;
+import org.apache.hyracks.storage.am.lsm.btree.column.stats.ColumnStorageStats;
+import org.apache.hyracks.storage.am.lsm.common.api.ILSMIOOperation.LSMIOOperationType;
 import org.apache.hyracks.storage.common.ISketchSampler;
 import org.apache.hyracks.storage.common.buffercache.CachedPage;
 import org.apache.hyracks.storage.common.buffercache.IBufferCache;
@@ -61,11 +63,17 @@ public final class ColumnBTreeBulkloader extends BTreeNSMBulkLoader implements I
     private final int maxColumnsInPageZerothSegment;
     private final IColumnPageZeroWriter.ColumnPageZeroWriterType pageZeroWriterType;
     private final IColumnBufferPool columnBufferPool;
+    private final LSMIOOperationType operationType;
     private boolean writerInitialized = false;
     private boolean setLowKey;
     private int tupleCount;
     // reservedBufferCount tracks the number of column buffers currently held by this bulkloader.
     private int reservedBufferCount;
+    // Time spent turning rows into columns, and the rows, published when the bulkload ends
+    private long transformNanos;
+    private long transformedTuples;
+    // Time the current add() spent outside the transformation: writing pages and waiting for column buffers
+    private long nonTransformNanos;
 
     // For logging
     private int numberOfLeafNodes;
@@ -80,8 +88,10 @@ public final class ColumnBTreeBulkloader extends BTreeNSMBulkLoader implements I
 
     public ColumnBTreeBulkloader(NCConfig storageConfig, float fillFactor, boolean verifyInput,
             IPageWriteCallback callback, ITreeIndex index, ITreeIndexFrame leafFrame,
-            IBufferCacheWriteContext writeContext, ISketchSampler sampler) throws HyracksDataException {
+            IBufferCacheWriteContext writeContext, ISketchSampler sampler, LSMIOOperationType operationType)
+            throws HyracksDataException {
         super(fillFactor, verifyInput, callback, index, leafFrame, sampler, writeContext);
+        this.operationType = operationType;
         columnBufferPool = ((ColumnBTree) index).getColumnBufferPool();
         columnsPages = new ArrayList<>();
         pageZeroSegments = new ArrayList<>();
@@ -114,18 +124,25 @@ public final class ColumnBTreeBulkloader extends BTreeNSMBulkLoader implements I
     @Override
     public void add(ITupleReference tuple) throws HyracksDataException {
         sampler.addTuple(tuple);
+        // One pair of clock reads per row, less what a full leaf or a wait costs, keeps the timing cheap
+        long start = System.nanoTime();
+        nonTransformNanos = 0;
         // track the number of columns in the current tuple
         columnWriter.updateColumnMetadataForCurrentTuple(tuple);
         ensureWritersInitialized();
         if (isLeafPageFull(tuple)) {
+            long writeStart = System.nanoTime();
             writeFullLeafPage();
             confiscateNewLeafPage();
+            nonTransformNanos += System.nanoTime() - writeStart;
         }
         //Save the key of the last inserted tuple
         setMinMaxKeys(tuple);
         columnWriter.writeTuple(tuple);
         tupleCount++;
         columnWriter.resetTemporaryBufferForCurrentTuple();
+        transformNanos += System.nanoTime() - start - nonTransformNanos;
+        transformedTuples++;
     }
 
     /**
@@ -147,12 +164,15 @@ public final class ColumnBTreeBulkloader extends BTreeNSMBulkLoader implements I
      * If reservation fails, releases any already held buffers and throws an exception.
      */
     private void reserveBuffers(int numBuffers) throws HyracksDataException {
+        long waitStart = System.nanoTime();
         try {
             columnBufferPool.reserve(numBuffers);
         } catch (Exception e) {
             // Release any already held buffers before throwing
             releaseBuffers();
             throw HyracksDataException.create(e);
+        } finally {
+            nonTransformNanos += System.nanoTime() - waitStart;
         }
     }
 
@@ -248,6 +268,14 @@ public final class ColumnBTreeBulkloader extends BTreeNSMBulkLoader implements I
         return false;
     }
 
+    /** Encodes the leaf's columns into its pages: part of the transformation, though it runs as the leaf fills. */
+    private void flushColumns() throws HyracksDataException {
+        long flushStart = System.nanoTime();
+        columnarFrame.flush(columnWriter, tupleCount, maxColumnsInPageZerothSegment, lowKey.getTuple(),
+                splitKey.getTuple(), this);
+        transformNanos += System.nanoTime() - flushStart;
+    }
+
     private void setMinMaxKeys(ITupleReference tuple) {
         //Set max key
         setSplitKey(splitKey, tuple);
@@ -269,8 +297,7 @@ public final class ColumnBTreeBulkloader extends BTreeNSMBulkLoader implements I
             if (tupleCount > 0) {
                 splitKey.getTuple().resetByTupleOffset(splitKey.getBuffer().array(), 0);
                 try {
-                    columnarFrame.flush(columnWriter, tupleCount, maxColumnsInPageZerothSegment, lowKey.getTuple(),
-                            splitKey.getTuple(), this);
+                    flushColumns();
                     updatePageLayoutStat();
                 } catch (Exception e) {
                     logState(e);
@@ -291,6 +318,7 @@ public final class ColumnBTreeBulkloader extends BTreeNSMBulkLoader implements I
 
             log("Finished", numberOfTempConfiscatedPages);
         } finally {
+            ColumnStorageStats.onTransform(operationType, transformNanos, transformedTuples);
             // Release all column buffers held by this bulkloader
             releaseBuffers();
         }
@@ -305,8 +333,7 @@ public final class ColumnBTreeBulkloader extends BTreeNSMBulkLoader implements I
             if (tupleCount > 0) {
                 //We need to flush columns to confiscate all columns pages first before calling propagateBulk
                 try {
-                    columnarFrame.flush(columnWriter, tupleCount, maxColumnsInPageZerothSegment, lowKey.getTuple(),
-                            splitKey.getTuple(), this);
+                    flushColumns();
                     updatePageLayoutStat();
                 } catch (Exception e) {
                     logState(e);

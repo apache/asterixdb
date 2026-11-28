@@ -202,7 +202,8 @@ public final class ObjectSchemaNode extends AbstractSchemaNestedNode {
     /** This node's promoter, created on first use once the node has collapsed; else null. */
     private KeyPromoter promoter(FlushColumnMetadata columnMetadata) {
         if (promoter == null && isCollapsed() && columnMetadata.isCollapseDetectorEnabled()) {
-            promoter = new KeyPromoter(this, columnMetadata.getCollapseDetectorSettings());
+            promoter = new KeyPromoter(this, columnMetadata.getCollapseDetectorSettings(),
+                    columnMetadata.getSchemaStats());
         }
         return promoter;
     }
@@ -277,7 +278,7 @@ public final class ObjectSchemaNode extends AbstractSchemaNestedNode {
         }
         template = shape;
         if (shape.isCollapsed()) {
-            markCollapsed(null, "shape of the map's values");
+            markCollapsed(null, CollapseTrigger.INHERITED);
         }
     }
 
@@ -354,15 +355,16 @@ public final class ObjectSchemaNode extends AbstractSchemaNestedNode {
      * Collapses this node: called by the detector, or with null metadata when the node is born collapsed from its
      * template (the promotion that created it already recorded the routing change).
      */
-    void markCollapsed(FlushColumnMetadata columnMetadata, String trigger) {
+    void markCollapsed(FlushColumnMetadata columnMetadata, CollapseTrigger trigger) {
         collapsePending = true;
         detector = null;
         if (columnMetadata != null) {
             columnMetadata.onRoutingChanged();
+            columnMetadata.getSchemaStats().onCollapse(trigger);
         }
         // Logged above trace: a collapse is permanent, and changes the node's storage format. Key names are user data.
         LOGGER.info("collapsing an object node with {} children ({} trigger); names first seen from now on route to "
-                + "its map", children.size(), trigger);
+                + "its map", children.size(), trigger.getDescription());
     }
 
     /**
@@ -381,6 +383,7 @@ public final class ObjectSchemaNode extends AbstractSchemaNestedNode {
         if (promoter != null && promoter.takePending(fieldName)) {
             promotionGranted = true;
             columnMetadata.onRoutingChanged();
+            columnMetadata.getSchemaStats().onKeyPromoted();
             // INFO: a promotion is permanent. Key names are not logged; they are often user data.
             LOGGER.info("promoting a key out of a collapsed object node into a column of its own");
             return false;

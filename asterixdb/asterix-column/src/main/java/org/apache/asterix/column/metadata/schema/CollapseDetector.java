@@ -205,7 +205,7 @@ final class CollapseDetector {
     private void checkForRateGrowth(FlushColumnMetadata columnMetadata) {
         int children = node.getChildren().size();
         if (rate.closeWindow(children) && (children >= settings.minChildren || knownColumns >= settings.minColumns)) {
-            node.markCollapsed(columnMetadata, "rate");
+            node.markCollapsed(columnMetadata, CollapseTrigger.RATE);
         }
     }
 
@@ -223,7 +223,7 @@ final class CollapseDetector {
     private void checkForWideWindow(FlushColumnMetadata columnMetadata) {
         // long: both are user settings, and an int product that wraps negative would collapse on the first new name
         if (rate.windowNewNames >= (long) settings.windowMaxNewNames * settings.growingWindowsLimit) {
-            node.markCollapsed(columnMetadata, "wide window");
+            node.markCollapsed(columnMetadata, CollapseTrigger.WIDE_WINDOW);
         }
     }
 
@@ -247,7 +247,7 @@ final class CollapseDetector {
         int children = node.getChildren().size();
         if (sparsity.visitsInBatch >= settings.sparsityMinVisits && children >= settings.minChildren
                 && sparsity.isSparse(children)) {
-            node.markCollapsed(columnMetadata, "sparsity");
+            node.markCollapsed(columnMetadata, CollapseTrigger.SPARSITY);
         }
     }
 
@@ -264,7 +264,7 @@ final class CollapseDetector {
             return;
         }
         if (++growingChildren >= settings.growingChildrenLimit) {
-            node.markCollapsed(columnMetadata, "growing children");
+            node.markCollapsed(columnMetadata, CollapseTrigger.GROWING_CHILDREN);
         }
     }
 

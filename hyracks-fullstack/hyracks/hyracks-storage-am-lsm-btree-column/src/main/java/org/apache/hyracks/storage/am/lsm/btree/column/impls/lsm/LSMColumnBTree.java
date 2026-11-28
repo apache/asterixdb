@@ -119,7 +119,8 @@ public class LSMColumnBTree extends LSMBTree {
         return opCtx;
     }
 
-    protected IColumnManager getColumnManager() {
+    /** The index's column manager; public so that what it records about the index's columns can be published. */
+    public IColumnManager getColumnManager() {
         return columnManager;
     }
 

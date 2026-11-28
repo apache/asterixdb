@@ -60,6 +60,7 @@ final class KeyPromoter {
 
     private final ObjectSchemaNode node;
     private final CollapseDetectorSettings settings;
+    private final ColumnSchemaStats stats;
     private final SpaceSavingTopK keyCounter = new SpaceSavingTopK(PROMOTE_CANDIDATES);
     /** Visits counted in {@link #keyCounter}: this batch, plus earlier batches too small to decide on. */
     private int visitsInBatch;
@@ -85,9 +86,10 @@ final class KeyPromoter {
      */
     private int childrenAtFlushStart;
 
-    KeyPromoter(ObjectSchemaNode node, CollapseDetectorSettings settings) {
+    KeyPromoter(ObjectSchemaNode node, CollapseDetectorSettings settings, ColumnSchemaStats stats) {
         this.node = node;
         this.settings = settings;
+        this.stats = stats;
     }
 
     /** Called once per document that contains the collapsed node. */
@@ -186,6 +188,7 @@ final class KeyPromoter {
             if (visits - lastSeen.getOrDefault(i, 0) >= settings.coldVisits && ++cold == COLD_COLUMNS_TO_STOP) {
                 keysRotate = true;
                 pending = null;
+                stats.onPromotionStopped();
                 LOGGER.info("keys promoted out of a collapsed object node went cold; its keys rotate, so it promotes "
                         + "no more");
                 return true;

@@ -25,9 +25,12 @@ import org.apache.hyracks.storage.am.common.api.ITreeIndexFrame;
 import org.apache.hyracks.storage.am.lsm.btree.column.api.IColumnBufferProvider;
 import org.apache.hyracks.storage.am.lsm.btree.column.api.IColumnReadMultiPageOp;
 import org.apache.hyracks.storage.am.lsm.btree.column.api.IColumnTupleIterator;
+import org.apache.hyracks.storage.am.lsm.btree.column.api.projection.ColumnProjectorType;
 import org.apache.hyracks.storage.am.lsm.btree.column.api.projection.IColumnProjectionInfo;
 import org.apache.hyracks.storage.am.lsm.btree.column.impls.btree.ColumnBTreeReadLeafFrame;
 import org.apache.hyracks.storage.am.lsm.btree.column.impls.btree.IColumnPageZeroReader;
+import org.apache.hyracks.storage.am.lsm.btree.column.stats.ColumnStorageStats;
+import org.apache.hyracks.storage.am.lsm.btree.column.stats.ColumnStorageStats.LeafOutcome;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
@@ -47,6 +50,9 @@ public abstract class AbstractColumnTupleReference implements IColumnTupleIterat
     protected int endIndex;
     protected int tupleIndex;
     private boolean readColumnPages;
+    private final boolean countReads;
+    // Pages in the mega-leaf node whose columns were last read, counted when they are unpinned; 0 when none
+    private int readLeafPages;
 
     // For logging
     private final LongSet pinnedPages;
@@ -66,6 +72,7 @@ public abstract class AbstractColumnTupleReference implements IColumnTupleIterat
         this.componentIndex = componentIndex;
         this.frame = frame;
         numberOfPrimaryKeys = info.getNumberOfPrimaryKeys();
+        countReads = info.getProjectorType() == ColumnProjectorType.QUERY;
 
         primaryKeyBufferProviders = new IColumnBufferProvider[numberOfPrimaryKeys];
         for (int i = 0; i < numberOfPrimaryKeys; i++) {
@@ -177,9 +184,17 @@ public abstract class AbstractColumnTupleReference implements IColumnTupleIterat
              * non-key column should not skip any value.
              */
             initSkip(tupleIndex, Math.max(skipCount, 0));
+            if (countReads) {
+                ColumnStorageStats.onLeaf(LeafOutcome.READ);
+                readLeafPages = frame.getMegaLeafNodeNumberOfPages();
+            }
         } else {
             skipMegaLeafNode();
             numOfSkippedMegaLeafNodes++;
+            if (countReads) {
+                ColumnStorageStats
+                        .onLeaf(readColumnPages ? LeafOutcome.SKIPPED_VALUE_FILTER : LeafOutcome.SKIPPED_MIN_MAX);
+            }
         }
 
         totalNumberOfMegaLeafNodes++;
@@ -311,6 +326,12 @@ public abstract class AbstractColumnTupleReference implements IColumnTupleIterat
         pageZeroSegmentBufferProvider.releaseAll();
 
         maxNumberOfPinnedPages = Math.max(maxNumberOfPinnedPages, pinnedPages.size());
+        if (readLeafPages > 0) {
+            // Page zero is pinned apart from the columns' pages
+            int read = Math.min(pinnedPages.size() + 1, readLeafPages);
+            ColumnStorageStats.onLeafPages(read, readLeafPages - read);
+            readLeafPages = 0;
+        }
         pinnedPages.clear();
     }
 

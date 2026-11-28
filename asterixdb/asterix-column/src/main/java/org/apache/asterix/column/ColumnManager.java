@@ -22,6 +22,7 @@ import java.io.IOException;
 import java.util.List;
 
 import org.apache.asterix.column.metadata.schema.CollapseDetectorSettings;
+import org.apache.asterix.column.metadata.schema.ColumnSchemaStats;
 import org.apache.asterix.column.operation.lsm.flush.FlushColumnMetadata;
 import org.apache.asterix.column.operation.lsm.merge.MergeColumnTupleProjector;
 import org.apache.asterix.column.operation.lsm.merge.MergeColumnWriteMetadata;
@@ -47,6 +48,7 @@ public final class ColumnManager implements IColumnManager {
     private final List<Integer> keySourceIndicator;
     private final MergeColumnTupleProjector mergeColumnTupleProjector;
     private final CollapseDetectorSettings collapseDetectorSettings;
+    private final ColumnSchemaStats schemaStats = ColumnSchemaStats.forIndex();
 
     ColumnManager(ARecordType datasetType, ARecordType metaType, List<List<String>> primaryKeys,
             List<Integer> keySourceIndicator, CollapseDetectorSettings collapseDetectorSettings) {
@@ -69,8 +71,10 @@ public final class ColumnManager implements IColumnManager {
     public IColumnMetadata activate() throws HyracksDataException {
         Mutable<IColumnWriteMultiPageOp> multiPageOpRef = new MutableObject<>();
         IColumnValuesWriterFactory factory = new ColumnValuesWriterFactory(multiPageOpRef);
-        return new FlushColumnMetadata(datasetType, metaType, primaryKeys, keySourceIndicator, factory, multiPageOpRef,
-                collapseDetectorSettings);
+        FlushColumnMetadata columnMetadata = new FlushColumnMetadata(datasetType, metaType, primaryKeys,
+                keySourceIndicator, factory, multiPageOpRef, collapseDetectorSettings);
+        columnMetadata.setSchemaStats(schemaStats);
+        return columnMetadata;
     }
 
     @Override
@@ -78,8 +82,10 @@ public final class ColumnManager implements IColumnManager {
         try {
             Mutable<IColumnWriteMultiPageOp> multiPageOpRef = new MutableObject<>();
             IColumnValuesWriterFactory writerFactory = new ColumnValuesWriterFactory(multiPageOpRef);
-            return FlushColumnMetadata.create(datasetType, metaType, primaryKeys.size(), keySourceIndicator,
-                    writerFactory, multiPageOpRef, metadata, collapseDetectorSettings);
+            FlushColumnMetadata columnMetadata = FlushColumnMetadata.create(datasetType, metaType, primaryKeys.size(),
+                    keySourceIndicator, writerFactory, multiPageOpRef, metadata, collapseDetectorSettings);
+            columnMetadata.setSchemaStats(schemaStats);
+            return columnMetadata;
         } catch (IOException e) {
             throw HyracksDataException.create(e);
         }
@@ -95,6 +101,11 @@ public final class ColumnManager implements IColumnManager {
             throw HyracksDataException.create(e);
         }
 
+    }
+
+    /** This index's collapse and promotion counts, and the shape of its schema. */
+    public ColumnSchemaStats getSchemaStats() {
+        return schemaStats;
     }
 
     @Override

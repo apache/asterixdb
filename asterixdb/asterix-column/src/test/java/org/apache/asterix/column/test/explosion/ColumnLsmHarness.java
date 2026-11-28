@@ -26,8 +26,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
+import org.apache.asterix.column.ColumnManager;
 import org.apache.asterix.column.ColumnManagerFactory;
 import org.apache.asterix.column.filter.NoOpColumnFilterEvaluatorFactory;
+import org.apache.asterix.column.filter.iterable.IColumnIterableFilterEvaluatorFactory;
+import org.apache.asterix.column.filter.range.IColumnRangeFilterEvaluatorFactory;
+import org.apache.asterix.column.metadata.schema.ColumnSchemaStats;
 import org.apache.asterix.column.operation.lsm.flush.FlushColumnMetadata;
 import org.apache.asterix.column.operation.query.QueryColumnTupleProjector;
 import org.apache.asterix.column.operation.query.QueryColumnWithMetaTupleProjector;
@@ -42,6 +46,7 @@ import org.apache.asterix.om.types.BuiltinType;
 import org.apache.asterix.om.utils.ProjectionFiltrationTypeUtil;
 import org.apache.commons.lang3.mutable.Mutable;
 import org.apache.commons.lang3.mutable.MutableObject;
+import org.apache.hyracks.api.context.IHyracksTaskContext;
 import org.apache.hyracks.api.dataflow.value.IBinaryComparatorFactory;
 import org.apache.hyracks.api.dataflow.value.ITypeTraits;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
@@ -59,6 +64,7 @@ import org.apache.hyracks.storage.am.common.impls.NoOpOperationCallback;
 import org.apache.hyracks.storage.am.lsm.btree.column.api.IColumnManagerFactory;
 import org.apache.hyracks.storage.am.lsm.btree.column.api.IColumnWriteMultiPageOp;
 import org.apache.hyracks.storage.am.lsm.btree.column.api.projection.ColumnProjectorType;
+import org.apache.hyracks.storage.am.lsm.btree.column.impls.lsm.LSMColumnBTree;
 import org.apache.hyracks.storage.am.lsm.btree.column.utils.ColumnUtil;
 import org.apache.hyracks.storage.am.lsm.btree.column.utils.LSMColumnBTreeUtil;
 import org.apache.hyracks.storage.am.lsm.btree.impls.LSMBTree;
@@ -81,6 +87,7 @@ import org.apache.hyracks.storage.common.buffercache.context.read.DefaultBufferC
 import org.apache.hyracks.storage.common.compression.NoOpCompressorDecompressorFactory;
 import org.apache.hyracks.storage.common.disk.NoOpDiskCacheMonitoringService;
 import org.apache.hyracks.storage.common.file.FileMapManager;
+import org.apache.hyracks.test.support.TestUtils;
 import org.apache.hyracks.util.trace.ITracer;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -231,6 +238,11 @@ public final class ColumnLsmHarness implements AutoCloseable {
         }
     }
 
+    /** What the index's column manager has counted, and the shape of its schema. */
+    public ColumnSchemaStats schemaStats() {
+        return ((ColumnManager) ((LSMColumnBTree) lsmBtree).getColumnManager()).getSchemaStats();
+    }
+
     /** The disk components, newest first. */
     public List<ILSMDiskComponent> diskComponents() {
         return lsmBtree.getDiskComponents();
@@ -260,25 +272,38 @@ public final class ColumnLsmHarness implements AutoCloseable {
 
     /** Every record, as JSON in key order, read through a projection of {@code requested}. */
     public List<String> scan(ARecordType requested) throws IOException {
-        return scan(requested, null);
+        return scan(requested, null, NoOpColumnFilterEvaluatorFactory.INSTANCE,
+                NoOpColumnFilterEvaluatorFactory.INSTANCE);
+    }
+
+    /**
+     * The records that pass {@code rangeFilter}, applied to each mega-leaf node's min/max values, and
+     * {@code valueFilter}, applied to its values, read through a projection of {@code requested}.
+     */
+    public List<String> scan(ARecordType requested, IColumnRangeFilterEvaluatorFactory rangeFilter,
+            IColumnIterableFilterEvaluatorFactory valueFilter) throws IOException {
+        return scan(requested, null, rangeFilter, valueFilter);
     }
 
     /** The records keyed {@code from} and up, as JSON in key order, as a key-range search reads them. */
     public List<String> scanFrom(long from) throws IOException {
-        return scan(ProjectionFiltrationTypeUtil.ALL_FIELDS_TYPE, from);
+        return scan(ProjectionFiltrationTypeUtil.ALL_FIELDS_TYPE, from, NoOpColumnFilterEvaluatorFactory.INSTANCE,
+                NoOpColumnFilterEvaluatorFactory.INSTANCE);
     }
 
-    private List<String> scan(ARecordType requested, Long from) throws IOException {
+    private List<String> scan(ARecordType requested, Long from, IColumnRangeFilterEvaluatorFactory rangeFilter,
+            IColumnIterableFilterEvaluatorFactory valueFilter) throws IOException {
         IndexAccessParameters iap =
                 new IndexAccessParameters(NoOpOperationCallback.INSTANCE, NoOpOperationCallback.INSTANCE);
+        // Filters are built only for a task, so an unfiltered scan keeps to none
+        IHyracksTaskContext context = rangeFilter == NoOpColumnFilterEvaluatorFactory.INSTANCE
+                && valueFilter == NoOpColumnFilterEvaluatorFactory.INSTANCE ? null : TestUtils.create(PAGE_SIZE);
         QueryColumnTupleProjector projector = metaType == null
                 ? new QueryColumnTupleProjector(ColumnFlushHarness.KEYED_TYPE, 1, requested, Collections.emptyMap(),
-                        NoOpColumnFilterEvaluatorFactory.INSTANCE, NoOpColumnFilterEvaluatorFactory.INSTANCE,
-                        NoOpWarningCollector.INSTANCE, null, ColumnProjectorType.QUERY)
+                        rangeFilter, valueFilter, NoOpWarningCollector.INSTANCE, context, ColumnProjectorType.QUERY)
                 : new QueryColumnWithMetaTupleProjector(ColumnFlushHarness.KEYED_TYPE, metaType, 1, requested,
-                        Collections.emptyMap(), ProjectionFiltrationTypeUtil.ALL_FIELDS_TYPE,
-                        NoOpColumnFilterEvaluatorFactory.INSTANCE, NoOpColumnFilterEvaluatorFactory.INSTANCE,
-                        NoOpWarningCollector.INSTANCE, null, ColumnProjectorType.QUERY);
+                        Collections.emptyMap(), ProjectionFiltrationTypeUtil.ALL_FIELDS_TYPE, rangeFilter, valueFilter,
+                        NoOpWarningCollector.INSTANCE, context, ColumnProjectorType.QUERY);
         iap.getParameters().put(HyracksConstants.TUPLE_PROJECTOR, projector);
         ILSMIndexAccessor searchAccessor = lsmBtree.createAccessor(iap);
         IIndexCursor cursor = searchAccessor.createSearchCursor(false);

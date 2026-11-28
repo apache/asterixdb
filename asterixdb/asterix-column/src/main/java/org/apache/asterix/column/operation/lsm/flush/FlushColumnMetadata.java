@@ -38,6 +38,7 @@ import org.apache.asterix.column.metadata.PromotionBoundaries;
 import org.apache.asterix.column.metadata.schema.AbstractSchemaNestedNode;
 import org.apache.asterix.column.metadata.schema.AbstractSchemaNode;
 import org.apache.asterix.column.metadata.schema.CollapseDetectorSettings;
+import org.apache.asterix.column.metadata.schema.ColumnSchemaStats;
 import org.apache.asterix.column.metadata.schema.ObjectSchemaNode;
 import org.apache.asterix.column.metadata.schema.UnionSchemaNode;
 import org.apache.asterix.column.metadata.schema.collection.AbstractCollectionSchemaNode;
@@ -98,6 +99,8 @@ public class FlushColumnMetadata extends AbstractColumnMetadata {
     private int routingChanges;
     /** The collapse detector's thresholds for this index; see {@link CollapseDetectorSettings}. */
     private final CollapseDetectorSettings collapseDetectorSettings;
+    /** Where this schema's collapses and promotions are counted; see {@link #setSchemaStats}. */
+    private ColumnSchemaStats schemaStats = ColumnSchemaStats.detached();
     /** Number of components written so far. Schema nodes live across flushes and use it to detect a new flush. */
     private int flushNumber;
     protected int level;
@@ -204,6 +207,7 @@ public class FlushColumnMetadata extends AbstractColumnMetadata {
         if (changed) {
             try {
                 serializeChanges();
+                recordSchema(schemaStats, tempSerializedMetadata);
                 logSchema(root, metaRoot, fieldNamesDictionary);
                 schemaEvolved = true;
                 changed = false;
@@ -325,6 +329,7 @@ public class FlushColumnMetadata extends AbstractColumnMetadata {
             abort(input);
             schemaEvolved = false;
             changed = false;
+            recordSchema(schemaStats, serializedMetadata);
         } catch (IOException e) {
             throw HyracksDataException.create(e);
         }
@@ -671,6 +676,23 @@ public class FlushColumnMetadata extends AbstractColumnMetadata {
     /** Whether the schema nodes of this metadata run the collapse detector. */
     public boolean isCollapseDetectorEnabled() {
         return collapseDetectorSettings.enabled;
+    }
+
+    /**
+     * Makes this schema count its collapses and promotions in {@code stats}, its index's counts, and records its
+     * current shape there. Until then they are counted nowhere, as for a schema that is not an index's.
+     */
+    public void setSchemaStats(ColumnSchemaStats stats) {
+        schemaStats = stats;
+        recordSchema(stats, schemaEvolved ? tempSerializedMetadata : serializedMetadata);
+    }
+
+    private void recordSchema(ColumnSchemaStats stats, IValueReference serialized) {
+        stats.onSchema(getNumberOfColumns(), serialized.getLength(), root, metaRoot);
+    }
+
+    public ColumnSchemaStats getSchemaStats() {
+        return schemaStats;
     }
 
     public CollapseDetectorSettings getCollapseDetectorSettings() {
