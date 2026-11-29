@@ -19,6 +19,8 @@
 
 package org.apache.hyracks.control.common.result;
 
+import java.util.function.LongSupplier;
+
 import org.apache.hyracks.api.result.IResultManager;
 import org.apache.logging.log4j.Logger;
 
@@ -28,10 +30,10 @@ import org.apache.logging.log4j.Logger;
 public class ResultStateSweeper implements Runnable {
 
     private final IResultManager resultManager;
-    private final long resultSweepThreshold;
+    private final LongSupplier resultSweepThreshold;
     private final Logger logger;
 
-    public ResultStateSweeper(IResultManager resultManager, long resultSweepThreshold, Logger logger) {
+    public ResultStateSweeper(IResultManager resultManager, LongSupplier resultSweepThreshold, Logger logger) {
         this.resultManager = resultManager;
         this.resultSweepThreshold = resultSweepThreshold;
         this.logger = logger;
@@ -41,7 +43,7 @@ public class ResultStateSweeper implements Runnable {
     public void run() {
         while (!Thread.currentThread().isInterrupted()) {
             try {
-                Thread.sleep(resultSweepThreshold);
+                Thread.sleep(resultSweepThreshold.getAsLong());
                 resultManager.sweepExpiredResultSets();
                 logger.trace("Result state cleanup instance successfully completed.");
             } catch (InterruptedException e) {

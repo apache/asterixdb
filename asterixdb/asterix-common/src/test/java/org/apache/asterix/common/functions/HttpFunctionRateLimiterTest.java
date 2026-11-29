@@ -61,6 +61,27 @@ public class HttpFunctionRateLimiterTest {
         assertBurst(limiter, now, 1000);
     }
 
+    @Test
+    public void aNewRateSpacesTheRequestsAfterTheChange() {
+        HttpFunctionRateLimiter limiter = new HttpFunctionRateLimiter(RATE);
+        long now = System.nanoTime();
+        assertBurst(limiter, now, RATE);
+        limiter.setRate(2 * RATE);
+        assertEquals(2 * RATE, limiter.getRate());
+        long secondLater = now + SECOND_NANOS;
+        assertBurst(limiter, secondLater, 2 * RATE);
+        assertEquals(INTERVAL_NANOS / 2, limiter.reserve(secondLater));
+    }
+
+    @Test
+    public void settingTheRateToZeroRemovesTheLimit() {
+        HttpFunctionRateLimiter limiter = new HttpFunctionRateLimiter(RATE);
+        long now = System.nanoTime();
+        assertBurst(limiter, now, RATE);
+        limiter.setRate(0);
+        assertBurst(limiter, now + SECOND_NANOS, 1000);
+    }
+
     private static void assertBurst(HttpFunctionRateLimiter limiter, long now, int requests) {
         for (int i = 0; i < requests; i++) {
             assertEquals("request " + (i + 1), 0, limiter.reserve(now));

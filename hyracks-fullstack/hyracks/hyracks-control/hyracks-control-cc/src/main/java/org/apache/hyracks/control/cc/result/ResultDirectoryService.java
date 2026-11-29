@@ -26,6 +26,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
+import java.util.function.LongSupplier;
 
 import org.apache.hyracks.api.comm.NetworkAddress;
 import org.apache.hyracks.api.exceptions.ErrorCode;
@@ -61,12 +62,12 @@ public class ResultDirectoryService extends AbstractResultManager implements IRe
 
     private static final Logger LOGGER = LogManager.getLogger();
 
-    private final long resultSweepThreshold;
+    private final LongSupplier resultSweepThreshold;
 
     private final Map<JobId, JobResultInfo> jobResultLocations;
     private IJobResultCallback jobResultCallback;
 
-    public ResultDirectoryService(long resultTTLMillis, long resultSweepThreshold) {
+    public ResultDirectoryService(LongSupplier resultTTLMillis, LongSupplier resultSweepThreshold) {
         super(resultTTLMillis);
         this.resultSweepThreshold = resultSweepThreshold;
         jobResultLocations = new LinkedHashMap<>();

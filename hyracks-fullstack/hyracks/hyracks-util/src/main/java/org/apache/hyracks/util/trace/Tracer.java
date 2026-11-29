@@ -42,7 +42,8 @@ public class Tracer implements ITracer {
             ThreadLocal.withInitial(() -> new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSXXX"));
 
     private final Logger traceLog;
-    private long categories;
+    // set by setCategories while other threads trace
+    private volatile long categories;
     private final TraceCategoryRegistry registry;
 
     private static final long PID = PidHelper.getPid();

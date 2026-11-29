@@ -21,6 +21,7 @@ package org.apache.hyracks.control.common.result;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
 
 import org.apache.hyracks.api.job.JobId;
 import org.apache.hyracks.api.result.IResultManager;
@@ -28,19 +29,24 @@ import org.apache.hyracks.api.result.IResultStateRecord;
 
 public abstract class AbstractResultManager implements IResultManager {
 
-    private final long nanoResultTTL;
+    private final LongSupplier resultTTLMillis;
 
-    protected AbstractResultManager(long resultTTLMillis) {
-        this.nanoResultTTL = TimeUnit.MILLISECONDS.toNanos(resultTTLMillis);
+    /**
+     * @param resultTTLMillis the default result time-to-live, read at each sweep so that a change applies to results
+     *            already held
+     */
+    protected AbstractResultManager(LongSupplier resultTTLMillis) {
+        this.resultTTLMillis = resultTTLMillis;
     }
 
     @Override
     public synchronized void sweepExpiredResultSets() {
         final List<JobId> expiredResultSets = new ArrayList<>();
         final long sweepTime = System.nanoTime();
+        final long nanoResultTTL = TimeUnit.MILLISECONDS.toNanos(resultTTLMillis.getAsLong());
         for (JobId jobId : getJobIds()) {
             final IResultStateRecord state = getState(jobId);
-            if (state != null && hasExpired(state, sweepTime)) {
+            if (state != null && hasExpired(state, sweepTime, nanoResultTTL)) {
                 expiredResultSets.add(jobId);
             }
         }
@@ -49,7 +55,7 @@ public abstract class AbstractResultManager implements IResultManager {
         }
     }
 
-    private boolean hasExpired(IResultStateRecord state, long currentTime) {
+    private static boolean hasExpired(IResultStateRecord state, long currentTime, long nanoResultTTL) {
         long completeTimestamp = state.getCompleteTimestampNanos();
         if (completeTimestamp <= 0) {
             // Not completed yet, not expired

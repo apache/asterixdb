@@ -103,6 +103,7 @@ public class HttpServer {
     };
     private volatile int state = STOPPED;
     private volatile Thread recoveryThread;
+    private volatile int maxRequestSize;
     private final List<Channel> channels;
     private Throwable cause;
     private HttpServerConfig config;
@@ -161,6 +162,7 @@ public class HttpServer {
         channels = new ArrayList<>();
         ctx = new ConcurrentHashMap<>();
         servlets = new ServletRegistry();
+        maxRequestSize = config.getMaxRequestSize();
         workQueue = new LinkedBlockingQueue<>(config.getRequestQueueSize());
         int numExecutorThreads = config.getThreadCount();
         int[] ports = addresses.stream().filter(INSA::isInstance).map(INSA::cast).mapToInt(InetSocketAddress::getPort)
@@ -452,6 +454,41 @@ public class HttpServer {
 
     public ThreadPoolExecutor getExecutor(HttpRequestHandler handler) {
         return executor;
+    }
+
+    /**
+     * Resizes the request executor. Requests already running or queued are unaffected; after a shrink, surplus
+     * threads exit as they become idle.
+     */
+    public void setThreadCount(int threadCount) {
+        resize(executor, threadCount);
+    }
+
+    protected static void resize(ThreadPoolExecutor executor, int threadCount) {
+        synchronized (executor) {
+            // the core size may never exceed the maximum, so the order depends on the direction
+            if (threadCount > executor.getMaximumPoolSize()) {
+                executor.setMaximumPoolSize(threadCount);
+                executor.setCorePoolSize(threadCount);
+            } else {
+                executor.setCorePoolSize(threadCount);
+                executor.setMaximumPoolSize(threadCount);
+            }
+        }
+    }
+
+    /**
+     * @return the largest request accepted on connections opened from now on
+     */
+    public int getMaxRequestSize() {
+        return maxRequestSize;
+    }
+
+    /**
+     * Sets the largest request accepted on connections opened from now on; open connections keep their limit.
+     */
+    public void setMaxRequestSize(int maxRequestSize) {
+        this.maxRequestSize = maxRequestSize;
     }
 
     protected EventLoopGroup getWorkerGroup() {

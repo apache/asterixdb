@@ -27,10 +27,13 @@ import java.util.concurrent.TimeUnit;
  */
 public final class HttpFunctionRateLimiter {
 
-    private final int rate;
-    private final long intervalNanos;
-    // how far the schedule may run ahead of now before a request waits: a full bucket's worth of tokens but one
-    private final long toleranceNanos;
+    // written under this; volatile so that getRate() need not take the lock
+    private volatile int rate;
+    // guarded by this
+    private long intervalNanos;
+    // how far the schedule may run ahead of now before a request waits: a full bucket's worth of tokens but one;
+    // guarded by this
+    private long toleranceNanos;
     // the System.nanoTime() at which the bucket would be empty again had nothing waited; guarded by this
     private long emptyAtNanos;
 
@@ -38,10 +41,20 @@ public final class HttpFunctionRateLimiter {
      * @param rate the tokens added a second, and the most the bucket holds, or 0 for no limit
      */
     public HttpFunctionRateLimiter(int rate) {
+        emptyAtNanos = System.nanoTime();
+        setRate(rate);
+    }
+
+    /**
+     * Changes the rate. Requests already told to wait keep their send time; the requests after them are spaced at the
+     * new rate.
+     *
+     * @param rate the tokens added a second, and the most the bucket holds, or 0 for no limit
+     */
+    public synchronized void setRate(int rate) {
         this.rate = rate;
         intervalNanos = rate == 0 ? 0 : TimeUnit.SECONDS.toNanos(1) / rate;
         toleranceNanos = TimeUnit.SECONDS.toNanos(1) - intervalNanos;
-        emptyAtNanos = System.nanoTime();
     }
 
     /** @return the tokens added a second, or 0 for no limit */

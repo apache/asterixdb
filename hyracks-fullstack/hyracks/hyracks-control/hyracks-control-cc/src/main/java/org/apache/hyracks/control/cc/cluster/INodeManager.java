@@ -113,4 +113,13 @@ public interface INodeManager {
     @Idempotent
     void removeNode(String nodeId) throws HyracksException;
 
+    /**
+     * Recomputes the capacity of every registered node, for a change to the cores multiplier. Must run on the cluster
+     * controller's work queue, which serializes it with job admission.
+     *
+     * @throws HyracksException
+     *             when the cluster capacity cannot be updated
+     */
+    void refreshNodeCapacities() throws HyracksException;
+
 }

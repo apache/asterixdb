@@ -27,7 +27,6 @@ import io.netty.handler.codec.http.HttpResponseEncoder;
 public class HttpServerInitializer extends ChannelInitializer<DuplexChannel> {
 
     private final HttpServer server;
-    private final int maxRequestSize;
     private final int maxRequestInitialLineLength;
     private final int maxRequestHeaderSize;
     private final int maxRequestChunkSize;
@@ -36,7 +35,6 @@ public class HttpServerInitializer extends ChannelInitializer<DuplexChannel> {
     public HttpServerInitializer(HttpServer server) {
         this.server = server;
         final HttpServerConfig config = server.getConfig();
-        maxRequestSize = config.getMaxRequestSize();
         maxRequestInitialLineLength = config.getMaxRequestInitialLineLength();
         maxRequestHeaderSize = config.getMaxRequestHeaderSize();
         maxRequestChunkSize = config.getMaxRequestChunkSize();
@@ -46,6 +44,8 @@ public class HttpServerInitializer extends ChannelInitializer<DuplexChannel> {
     @Override
     public void initChannel(DuplexChannel ch) {
         ChannelPipeline p = ch.pipeline();
+        // read per connection, so that a change applies to the connections opened after it
+        final int maxRequestSize = server.getMaxRequestSize();
         p.addLast(new HttpRequestDecoder(maxRequestInitialLineLength, maxRequestHeaderSize, maxRequestChunkSize));
         p.addLast(new HttpResponseEncoder());
         p.addLast(getCLFLogger());

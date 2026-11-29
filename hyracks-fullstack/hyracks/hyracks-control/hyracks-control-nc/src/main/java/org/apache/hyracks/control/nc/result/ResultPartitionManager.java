@@ -22,6 +22,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Executor;
+import java.util.function.LongSupplier;
 
 import org.apache.hyracks.api.comm.IFrameWriter;
 import org.apache.hyracks.api.context.IHyracksTaskContext;
@@ -56,7 +57,7 @@ public class ResultPartitionManager extends AbstractResultManager implements IRe
     private final ResultMemoryManager resultMemoryManager;
 
     public ResultPartitionManager(NodeControllerService ncs, Executor executor, int availableMemory,
-            long resultTTLMillis, long resultSweepThreshold) {
+            LongSupplier resultTTLMillis, LongSupplier resultSweepThreshold) {
         super(resultTTLMillis);
         this.ncs = ncs;
         this.executor = executor;

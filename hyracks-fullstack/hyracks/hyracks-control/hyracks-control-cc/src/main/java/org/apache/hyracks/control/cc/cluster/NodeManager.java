@@ -62,7 +62,6 @@ public class NodeManager implements INodeManager {
     private final IResourceManager resourceManager;
     private final Map<String, NodeControllerState> nodeRegistry;
     private final Map<InetAddress, Set<String>> ipAddressNodeNameMap;
-    private final int nodeCoresMultiplier;
     private final IGatekeeper gatekeeper;
 
     public NodeManager(ClusterControllerService ccs, CCConfig ccConfig, IResourceManager resourceManager,
@@ -72,7 +71,6 @@ public class NodeManager implements INodeManager {
         this.resourceManager = resourceManager;
         this.nodeRegistry = new LinkedHashMap<>();
         this.ipAddressNodeNameMap = new HashMap<>();
-        this.nodeCoresMultiplier = ccConfig.getCoresMultiplier();
         this.gatekeeper = gatekeeper;
     }
 
@@ -142,6 +140,16 @@ public class NodeManager implements INodeManager {
         }
         // Updates the cluster capacity (idempotent)
         resourceManager.update(nodeId, new NodeCapacity(0L, 0));
+    }
+
+    @Override
+    public synchronized void refreshNodeCapacities() throws HyracksException {
+        // ClusterCapacity.update replaces a node's previous capacity in both totals, so the cores that running jobs
+        // hold stay deducted from the current capacity and are returned to it as those jobs finish
+        for (Map.Entry<String, NodeControllerState> entry : nodeRegistry.entrySet()) {
+            resourceManager.update(entry.getKey(), getAdjustedNodeCapacity(entry.getValue().getCapacity()));
+        }
+        LOGGER.info("refreshed node capacities with cores multiplier {}", ccConfig.getCoresMultiplier());
     }
 
     @Override
@@ -245,7 +253,8 @@ public class NodeManager implements INodeManager {
     }
 
     private NodeCapacity getAdjustedNodeCapacity(NodeCapacity nodeCapacity) {
-        return new NodeCapacity(nodeCapacity.getMemoryByteSize(), nodeCapacity.getCores() * nodeCoresMultiplier);
+        return new NodeCapacity(nodeCapacity.getMemoryByteSize(),
+                nodeCapacity.getCores() * ccConfig.getCoresMultiplier());
     }
 
     private void ensureNodeFailure(String nodeId, NodeControllerState state) {

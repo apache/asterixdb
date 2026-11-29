@@ -112,6 +112,33 @@ public class NodeManagerTest {
     }
 
     @Test
+    public void testCoresMultiplierChangeKeepsRunningJobsDeducted() throws HyracksException, IPCException {
+        IResourceManager resourceManager = new ResourceManager();
+        final CCConfig ccConfig = makeCCConfig();
+        ccConfig.setCoresMultiplier(1);
+        INodeManager nodeManager = new NodeManager(mockCcs(), ccConfig, resourceManager, nodeId -> true);
+        nodeManager.addNode(NODE1, mockNodeControllerState(NODE1, false));
+        nodeManager.addNode(NODE2, mockNodeControllerState(NODE2, false));
+        // a running job holds 4 cores, as JobCapacityController.allocate records it
+        final int held = 4;
+        resourceManager.getCurrentCapacity()
+                .setAggregatedCores(resourceManager.getCurrentCapacity().getAggregatedCores() - held);
+
+        ccConfig.setCoresMultiplier(3);
+        nodeManager.refreshNodeCapacities();
+
+        Assert.assertEquals(NODE_CORES * 2 * 3, resourceManager.getMaximumCapacity().getAggregatedCores());
+        Assert.assertEquals(NODE_CORES * 2 * 3 - held, resourceManager.getCurrentCapacity().getAggregatedCores());
+        Assert.assertEquals(NODE_MEMORY_SIZE * 2, resourceManager.getMaximumCapacity().getAggregatedMemoryByteSize());
+
+        ccConfig.setCoresMultiplier(2);
+        nodeManager.refreshNodeCapacities();
+
+        Assert.assertEquals(NODE_CORES * 2 * 2, resourceManager.getMaximumCapacity().getAggregatedCores());
+        Assert.assertEquals(NODE_CORES * 2 * 2 - held, resourceManager.getCurrentCapacity().getAggregatedCores());
+    }
+
+    @Test
     public void testException() throws HyracksException, IPCException {
         IResourceManager resourceManager = new ResourceManager();
         INodeManager nodeManager = new NodeManager(mockCcs(), makeCCConfig(), resourceManager, nodeId -> true);
