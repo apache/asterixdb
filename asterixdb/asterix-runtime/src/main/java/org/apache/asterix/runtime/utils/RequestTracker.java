@@ -21,6 +21,7 @@ package org.apache.asterix.runtime.utils;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -51,13 +52,20 @@ public class RequestTracker implements IRequestTracker {
 
     public RequestTracker(ICcApplicationContext ccAppCtx) {
         this.ccAppCtx = ccAppCtx;
-        int archiveSize = ccAppCtx.getExternalProperties().getRequestsArchiveSize();
-        completedRequests = new LinkedHashMap<>(archiveSize) {
+        completedRequests = new LinkedHashMap<>() {
             private static final long serialVersionUID = 1L;
 
             @Override
             protected boolean removeEldestEntry(Map.Entry<String, IClientRequest> eldest) {
-                return size() > archiveSize;
+                // read on every insert so that a change applies without a restart; after a shrink, trim to the new
+                // size at once (permitted when the method then returns false)
+                int archiveSize = ccAppCtx.getExternalProperties().getRequestsArchiveSize();
+                Iterator<String> it = keySet().iterator();
+                while (size() > archiveSize && it.hasNext()) {
+                    it.next();
+                    it.remove();
+                }
+                return false;
             }
         };
         numRequests = new AtomicLong(0);

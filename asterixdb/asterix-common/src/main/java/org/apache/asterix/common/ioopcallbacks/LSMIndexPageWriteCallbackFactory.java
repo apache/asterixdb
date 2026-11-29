@@ -20,6 +20,7 @@
 package org.apache.asterix.common.ioopcallbacks;
 
 import org.apache.asterix.common.api.INcApplicationContext;
+import org.apache.asterix.common.config.StorageProperties;
 import org.apache.hyracks.api.application.INCServiceContext;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.io.IJsonSerializable;
@@ -37,7 +38,7 @@ public class LSMIndexPageWriteCallbackFactory implements ILSMPageWriteCallbackFa
 
     private static final long serialVersionUID = 1L;
 
-    protected transient int pagesPerForce;
+    protected transient StorageProperties storageProperties;
 
     protected transient IRateLimiter rateLimiter;
 
@@ -47,13 +48,14 @@ public class LSMIndexPageWriteCallbackFactory implements ILSMPageWriteCallbackFa
     @Override
     public void initialize(INCServiceContext ncCtx, IResource resource) throws HyracksDataException {
         INcApplicationContext appCtx = (INcApplicationContext) ncCtx.getApplicationContext();
-        pagesPerForce = appCtx.getStorageProperties().getDiskForcePages();
+        storageProperties = appCtx.getStorageProperties();
         rateLimiter = appCtx.getDiskWriteRateLimiterProvider().getRateLimiter(ncCtx, resource);
     }
 
     @Override
     public IPageWriteCallback createPageWriteCallback() throws HyracksDataException {
-        return new LSMIndexPageWriteCallback(rateLimiter, pagesPerForce);
+        // read per callback (one per flush or merge) so that a change applies without reopening the index
+        return new LSMIndexPageWriteCallback(rateLimiter, storageProperties.getDiskForcePages());
     }
 
     @Override

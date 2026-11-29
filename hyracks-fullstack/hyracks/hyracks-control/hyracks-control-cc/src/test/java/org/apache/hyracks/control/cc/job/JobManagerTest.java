@@ -543,6 +543,62 @@ public class JobManagerTest {
         }
     }
 
+    @Test
+    public void testHistorySizeChangeAppliesOnTheNextJob() throws HyracksException {
+        IJobCapacityController jobCapacityController = mock(IJobCapacityController.class);
+        IJobManager jobManager = new JobManager(ccConfig, mockClusterControllerService(), jobCapacityController);
+        int historySize = ccConfig.getJobHistorySize();
+        for (int id = 0; id <= historySize; ++id) {
+            runToCompletion(jobManager, jobCapacityController, id);
+        }
+        Assert.assertEquals(historySize, jobManager.getArchivedJobs().size());
+
+        // a smaller history drops every surplus entry on the next archived job, not one per job
+        ccConfig.setJobHistorySize(2);
+        runToCompletion(jobManager, jobCapacityController, historySize + 1);
+        Assert.assertEquals(2, jobManager.getArchivedJobs().size());
+    }
+
+    @Test
+    public void testQueueCapacityChangeAppliesOnTheNextJob() throws HyracksException {
+        IJobCapacityController jobCapacityController = mock(IJobCapacityController.class);
+        IJobManager jobManager = new JobManager(ccConfig, mockClusterControllerService(), jobCapacityController);
+        for (int id = 0; id < 2; ++id) {
+            JobRun run = mockJobRun(id);
+            JobSpecification job = mock(JobSpecification.class);
+            when(run.getJobSpecification()).thenReturn(job);
+            when(jobCapacityController.allocate(job, run.getJobId(), none))
+                    .thenReturn(IJobCapacityController.JobSubmissionStatus.QUEUE);
+            jobManager.add(run);
+        }
+        Assert.assertEquals(2, jobManager.getPendingJobs().size());
+
+        ccConfig.getConfigManager().set(CCConfig.Option.JOB_QUEUE_CAPACITY, 2);
+        JobRun run = mockJobRun(2);
+        JobSpecification job = mock(JobSpecification.class);
+        when(run.getJobSpecification()).thenReturn(job);
+        when(jobCapacityController.allocate(job, run.getJobId(), none))
+                .thenReturn(IJobCapacityController.JobSubmissionStatus.QUEUE);
+        try {
+            jobManager.add(run);
+            Assert.fail("the queue should be full at its new capacity");
+        } catch (HyracksException e) {
+            Assert.assertTrue(String.valueOf(e), e.matches(ErrorCode.JOB_QUEUE_FULL));
+        }
+    }
+
+    private void runToCompletion(IJobManager jobManager, IJobCapacityController jobCapacityController, long id)
+            throws HyracksException {
+        JobRun run = mockJobRun(id);
+        JobSpecification job = mock(JobSpecification.class);
+        when(run.getJobSpecification()).thenReturn(job);
+        when(jobCapacityController.allocate(job, run.getJobId(), none))
+                .thenReturn(IJobCapacityController.JobSubmissionStatus.EXECUTE);
+        jobManager.add(run);
+        jobManager.prepareComplete(run, JobStatus.TERMINATED, Collections.emptyList());
+        jobManager.finalComplete(run);
+    }
+
     private JobRun mockJobRun(long id) {
         JobRun run = mock(JobRun.class, Mockito.RETURNS_DEEP_STUBS);
         when(run.getExceptions()).thenReturn(Collections.emptyList());
@@ -559,7 +615,7 @@ public class JobManagerTest {
         return run;
     }
 
-    /** @param jobQueueCapacity the capacity the job queue is built with, rather than the configured one */
+    /** @param jobQueueCapacity the capacity the job queue reads, rather than the configured one */
     private ClusterControllerService mockClusterControllerService(int jobQueueCapacity) {
         ClusterControllerService ccs = mockClusterControllerService();
         CCConfig queueConfig = mock(CCConfig.class);

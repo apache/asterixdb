@@ -26,7 +26,7 @@ public class CheckpointProperties {
     private final int lsnThreshold;
     private final int pollFrequency;
     private final int historyToKeep;
-    private final int datasetCheckpointInterval;
+    private final TransactionProperties txnProperties;
 
     public CheckpointProperties(TransactionProperties txnProperties, String nodeId) {
         // Currently we use the log files directory for checkpoints
@@ -34,7 +34,7 @@ public class CheckpointProperties {
         lsnThreshold = txnProperties.getCheckpointLSNThreshold();
         pollFrequency = txnProperties.getCheckpointPollFrequency();
         historyToKeep = txnProperties.getCheckpointHistory();
-        datasetCheckpointInterval = txnProperties.getDatasetCheckpointInterval();
+        this.txnProperties = txnProperties;
     }
 
     public int getLsnThreshold() {
@@ -53,8 +53,12 @@ public class CheckpointProperties {
         return checkpointDirPath;
     }
 
+    /**
+     * @return the dataset checkpoint interval in seconds, read from the running configuration on each call so that a
+     *         change applies without a restart
+     */
     public int getDatasetCheckpointInterval() {
-        return datasetCheckpointInterval;
+        return txnProperties.getDatasetCheckpointInterval();
     }
 
     @Override
@@ -62,6 +66,6 @@ public class CheckpointProperties {
         return "{\"class\" : \"" + getClass().getSimpleName() + "\", \"checkpoint-dir-path\" : \"" + checkpointDirPath
                 + "\", \"lsn-threshold\" : " + lsnThreshold + ", \"poll-frequency\" : " + pollFrequency
                 + ", \"history-to-keep\" : " + historyToKeep + ", \"dataset-checkpoint-interval\" : "
-                + datasetCheckpointInterval + "}";
+                + getDatasetCheckpointInterval() + "}";
     }
 }

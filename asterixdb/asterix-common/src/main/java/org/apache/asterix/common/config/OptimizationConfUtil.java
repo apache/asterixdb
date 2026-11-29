@@ -306,7 +306,7 @@ public class OptimizationConfUtil {
         String valueInQuery =
                 (String) querySpecificConfig.get(CompilerProperties.COMPILER_EXTRACT_COMMON_EXPRESSION_LIMIT_KEY);
         try {
-            return valueInQuery == null ? compilerProperties.getMaxExpressionTreeSize()
+            return valueInQuery == null ? compilerProperties.getCommonExpressionLimit()
                     : OptionTypes.POSITIVE_INTEGER.parse(valueInQuery);
         } catch (IllegalArgumentException e) {
             throw AsterixException.create(ErrorCode.COMPILATION_ERROR, sourceLoc, e.getMessage());

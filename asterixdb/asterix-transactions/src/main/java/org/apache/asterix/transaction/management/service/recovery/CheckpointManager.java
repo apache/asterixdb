@@ -44,13 +44,13 @@ public class CheckpointManager extends AbstractCheckpointManager {
 
     private static final Logger LOGGER = LogManager.getLogger();
     private static final long NO_SECURED_LSN = -1L;
-    private final long datasetCheckpointIntervalNanos;
+    private final CheckpointProperties checkpointProperties;
     private final Map<TxnId, Long> securedLSNs;
     private int suspendCount = 0;
 
     public CheckpointManager(ITransactionSubsystem txnSubsystem, CheckpointProperties checkpointProperties) {
         super(txnSubsystem, checkpointProperties);
-        datasetCheckpointIntervalNanos = TimeUnit.SECONDS.toNanos(checkpointProperties.getDatasetCheckpointInterval());
+        this.checkpointProperties = checkpointProperties;
         securedLSNs = new HashMap<>();
     }
 
@@ -137,6 +137,9 @@ public class CheckpointManager extends AbstractCheckpointManager {
 
     private Predicate<ILSMIndex> newIdleDatasetPredicate() {
         final long currentTime = System.nanoTime();
+        // read per checkpoint so that a change to the interval applies without a restart
+        final long datasetCheckpointIntervalNanos =
+                TimeUnit.SECONDS.toNanos(checkpointProperties.getDatasetCheckpointInterval());
         return lsmIndex -> {
             if (lsmIndex.isPrimaryIndex()) {
                 PrimaryIndexOperationTracker opTracker = (PrimaryIndexOperationTracker) lsmIndex.getOperationTracker();

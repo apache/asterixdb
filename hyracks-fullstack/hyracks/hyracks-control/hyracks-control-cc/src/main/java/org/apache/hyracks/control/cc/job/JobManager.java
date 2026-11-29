@@ -27,6 +27,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -111,19 +112,35 @@ public class JobManager implements IJobManager {
 
             @Override
             protected boolean removeEldestEntry(Map.Entry<JobId, JobRun> eldest) {
-                return size() > ccConfig.getJobHistorySize();
+                return trimToSize(this, ccConfig.getJobHistorySize());
             }
         };
         runMapHistory = new LinkedHashMap<>() {
             private static final long serialVersionUID = 7572062687032652986L;
-            /** history size + 1 is for the case when history size = 0 */
-            private final int allowedSize = 100 * (ccConfig.getJobHistorySize() + 1);
 
             @Override
             protected boolean removeEldestEntry(Map.Entry<JobId, List<Exception>> eldest) {
-                return size() > allowedSize;
+                // history size + 1 is for the case when history size = 0
+                return trimToSize(this, 100 * (ccConfig.getJobHistorySize() + 1));
             }
         };
+    }
+
+    /**
+     * Removes the eldest entries of {@code map} until it holds at most {@code maxSize}. The limit is read on every
+     * insert, so a smaller limit can leave the map several entries over; trimming them all at once makes a shrink
+     * take effect on the next insert rather than one entry per insert.
+     *
+     * @return always {@code false}, as {@link LinkedHashMap#removeEldestEntry} requires of an implementation that
+     *         modifies the map itself
+     */
+    private static boolean trimToSize(LinkedHashMap<?, ?> map, int maxSize) {
+        Iterator<?> it = map.keySet().iterator();
+        while (map.size() > maxSize && it.hasNext()) {
+            it.next();
+            it.remove();
+        }
+        return false;
     }
 
     @Override

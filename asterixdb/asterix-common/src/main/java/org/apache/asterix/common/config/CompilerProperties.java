@@ -489,6 +489,10 @@ public class CompilerProperties extends AbstractProperties {
         return accessor.getInt(Option.COMPILER_OPTIMIZE_EXPRESSION_MAX_ARGS);
     }
 
+    public int getCommonExpressionLimit() {
+        return accessor.getInt(Option.COMPILER_EXTRACT_COMMON_EXPRESSION_LIMIT);
+    }
+
     public boolean isDeltaLakeFileSplitsEnabled() {
         return accessor.getBoolean(Option.COMPILER_DELTALAKE_FILESPLITS);
     }

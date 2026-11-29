@@ -35,7 +35,7 @@ public class CompressionManager implements ICompressionManager {
     private static final Map<String, Class<? extends ICompressorDecompressorFactory>> REGISTERED_SCHEMES =
             getRegisteredSchemes();
     public static final String NONE = "none";
-    private final String defaultScheme;
+    private final StorageProperties storageProperties;
 
     /*
      * New compression schemes can be added by registering the name and the factory class
@@ -53,7 +53,7 @@ public class CompressionManager implements ICompressionManager {
 
     public CompressionManager(StorageProperties storageProperties) {
         validateCompressionConfiguration(storageProperties);
-        defaultScheme = storageProperties.getCompressionScheme();
+        this.storageProperties = storageProperties;
     }
 
     @Override
@@ -73,7 +73,9 @@ public class CompressionManager implements ICompressionManager {
             throw new CompilationException(ErrorCode.UNKNOWN_COMPRESSION_SCHEME, ddlScheme, formatSupportedValues());
         }
 
-        return ddlScheme != null ? ddlScheme : defaultScheme;
+        // the default is read per DDL so that a change applies to datasets and indexes created after it, without a
+        // restart; the configuration API validates a new value before it is stored
+        return ddlScheme != null ? ddlScheme : storageProperties.getCompressionScheme();
     }
 
     /**
