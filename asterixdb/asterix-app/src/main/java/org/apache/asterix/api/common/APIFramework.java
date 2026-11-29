@@ -247,6 +247,8 @@ public class APIFramework {
 
         try {
             lastCompiledPlan = null;
+            // else a statement recording no plan is profiled against the plan of the statement before it
+            lastPlan = null;
             // establish facts
             final boolean isQuery = query != null;
             final boolean isLoad = statement != null && statement.getKind() == Statement.Kind.LOAD;

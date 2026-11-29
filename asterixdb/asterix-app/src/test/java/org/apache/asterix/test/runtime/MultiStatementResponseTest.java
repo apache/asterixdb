@@ -102,6 +102,30 @@ public class MultiStatementResponseTest {
                 response.body().contains("\"resultCount\": 2"));
     }
 
+    @Test
+    public void profiledStatementDoesNotReportThePreviousPlanOnCc() throws Exception {
+        assertNoPlanOfThePreviousStatement(CC_QUERY_SERVICE);
+    }
+
+    @Test
+    public void profiledStatementDoesNotReportThePreviousPlanOnNc() throws Exception {
+        assertNoPlanOfThePreviousStatement(NC_QUERY_SERVICE);
+    }
+
+    /**
+     * A profiled statement has its plan annotated with its job's timings. The query here asks for no plan, so it
+     * has none to annotate, and must not get the one the EXPLAIN before it left behind.
+     */
+    private void assertNoPlanOfThePreviousStatement(String endpoint) throws Exception {
+        Response response = post(endpoint, "{\"statement\": \"explain select value 1; select value 2;\","
+                + " \"multi-statement\": true, \"profile\": \"timings\"}");
+        Assert.assertEquals(response.body(), 200, response.statusCode());
+        Assert.assertTrue("expected the query to be profiled in: " + response.body(),
+                response.body().contains("\"profile\""));
+        Assert.assertFalse("expected no plan for the query in: " + response.body(),
+                response.body().contains("\"optimizedLogicalPlan\""));
+    }
+
     /** A request whose statements produce no output still reports its status and metrics. */
     @Test
     public void statementWithoutOutputStillReportsStatus() throws Exception {
