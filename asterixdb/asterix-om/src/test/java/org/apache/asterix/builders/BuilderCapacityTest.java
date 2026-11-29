@@ -71,6 +71,25 @@ public class BuilderCapacityTest {
         assertCapacityAtLeast(builder.getCapacity(), written - HEADER_ALLOWANCE + (long) COUNT * Integer.BYTES);
     }
 
+    @Test
+    public void listBuilderGrowsItemOffsetsGeometrically() throws Exception {
+        int count = 100_000;
+        ArrayBackedValueStorage item = int8Value();
+        OrderedListBuilder builder = new OrderedListBuilder();
+        builder.reset(AOrderedListType.FULL_OPEN_ORDEREDLIST_TYPE);
+        int growths = 0;
+        long capacity = builder.getCapacity();
+        for (int i = 0; i < count; i++) {
+            builder.addItem(item);
+            if (builder.getCapacity() != capacity) {
+                capacity = builder.getCapacity();
+                growths++;
+            }
+        }
+        // every growth copies what is held; offsets growing by a fixed 10 entries would grow count / 10 times
+        Assert.assertTrue(growths + " growths for " + count + " items", growths <= 100);
+    }
+
     private static void assertCapacityAtLeast(long capacity, long expected) {
         Assert.assertTrue("capacity " + capacity + " < " + expected, capacity >= expected);
     }
