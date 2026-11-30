@@ -406,6 +406,27 @@ public class PrimaryIndexOperationTracker extends BaseOperationTracker implement
         return numActiveOperations.get() == 0;
     }
 
+    /**
+     * Holds off flushes of this partition as though an operation were still active, so that a caller can act on the
+     * current memory component after its operation has exited the components- for example, to discard a memory
+     * component holding a partially applied batch- without a flush being scheduled in between. Each call must be
+     * paired with {@link #releaseFlushHold()}.
+     */
+    public void holdFlush() {
+        numActiveOperations.incrementAndGet();
+    }
+
+    /**
+     * Releases a hold taken by {@link #holdFlush()}, then schedules any flush which was requested whilst it was held,
+     * as the completion of an operation would.
+     */
+    public synchronized void releaseFlushHold() throws HyracksDataException {
+        if (numActiveOperations.decrementAndGet() < 0) {
+            throw new IllegalStateException("The number of active operations cannot be negative!");
+        }
+        flushIfNeeded();
+    }
+
     public Map<String, FlushOperation> getLastFlushOperation() {
         return lastFlushOperation;
     }
