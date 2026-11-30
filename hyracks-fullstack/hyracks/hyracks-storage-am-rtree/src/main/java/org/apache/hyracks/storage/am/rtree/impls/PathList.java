@@ -19,18 +19,23 @@
 
 package org.apache.hyracks.storage.am.rtree.impls;
 
-import org.apache.hyracks.storage.common.arraylist.IntArrayList;
-import org.apache.hyracks.storage.common.arraylist.LongArrayList;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
 
+/**
+ * Parallel lists of (pageId, pageLsn, pageIndex). Used either as a stack (add / getLast* / moveLast) or as a
+ * queue consumed from {@link #first()} onwards (getFirst* / moveFirst / addFirst / isLast).
+ */
 public class PathList {
-    private IntArrayList pageIds;
-    private LongArrayList pageLsns;
-    private IntArrayList pageIndexes;
+    private final IntArrayList pageIds;
+    private final LongArrayList pageLsns;
+    private final IntArrayList pageIndexes;
+    private int first;
 
-    public PathList(int initialCapacity, int growth) {
-        pageIds = new IntArrayList(initialCapacity, growth);
-        pageLsns = new LongArrayList(initialCapacity, growth);
-        pageIndexes = new IntArrayList(initialCapacity, growth);
+    public PathList(int initialCapacity) {
+        pageIds = new IntArrayList(initialCapacity);
+        pageLsns = new LongArrayList(initialCapacity);
+        pageIndexes = new IntArrayList(initialCapacity);
     }
 
     public int size() {
@@ -38,7 +43,7 @@ public class PathList {
     }
 
     public int first() {
-        return pageIds.first();
+        return first;
     }
 
     public void add(int pageId, long pageLsn, int pageIndex) {
@@ -47,46 +52,47 @@ public class PathList {
         pageIndexes.add(pageIndex);
     }
 
+    /** Inserts the entry at the head of the unconsumed part of the list, so it is the next one consumed. */
     public void addFirst(int pageId, long pageLsn, int pageIndex) {
-        pageIds.addFirst(pageId);
-        pageLsns.addFirst(pageLsn);
-        pageIndexes.addFirst(pageIndex);
+        pageIds.add(first, pageId);
+        pageLsns.add(first, pageLsn);
+        pageIndexes.add(first, pageIndex);
     }
 
     public int getFirstPageId() {
-        return pageIds.getFirst();
+        return pageIds.getInt(first);
     }
 
     public long getFirstPageLsn() {
-        return pageLsns.getFirst();
+        return pageLsns.getLong(first);
     }
 
     public int getFirstPageIndex() {
-        return pageIndexes.getFirst();
+        return pageIndexes.getInt(first);
     }
 
     public int getLastPageId() {
-        return pageIds.getLast();
+        return pageIds.topInt();
     }
 
     public long getLastPageLsn() {
-        return pageLsns.getLast();
+        return pageLsns.topLong();
     }
 
     public int getLastPageIndex() {
-        return pageIndexes.getLast();
+        return pageIndexes.topInt();
     }
 
     public int getPageId(int i) {
-        return pageIds.get(i);
+        return pageIds.getInt(i);
     }
 
     public long getPageLsn(int i) {
-        return pageLsns.get(i);
+        return pageLsns.getLong(i);
     }
 
     public int getPageIndex(int i) {
-        return pageIndexes.get(i);
+        return pageIndexes.getInt(i);
     }
 
     public void setPageLsn(int i, long pageLsn) {
@@ -94,25 +100,27 @@ public class PathList {
     }
 
     public void moveFirst() {
-        pageIds.moveFirst();
-        pageLsns.moveFirst();
-        pageIndexes.moveFirst();
+        first++;
     }
 
+    /** Removes the last entry; a no-op on an empty list. */
     public void moveLast() {
-        pageIds.removeLast();
-        pageLsns.removeLast();
-        pageIndexes.removeLast();
+        if (!pageIds.isEmpty()) {
+            pageIds.popInt();
+            pageLsns.popLong();
+            pageIndexes.popInt();
+        }
     }
 
     public boolean isLast() {
-        return pageIds.isLast();
+        return pageIds.size() == first;
     }
 
     public void clear() {
         pageIds.clear();
         pageLsns.clear();
         pageIndexes.clear();
+        first = 0;
     }
 
     public boolean isEmpty() {

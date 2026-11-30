@@ -38,10 +38,10 @@ import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.exceptions.SourceLocation;
 import org.apache.hyracks.data.std.api.IPointable;
 import org.apache.hyracks.data.std.api.IValueReference;
-import org.apache.hyracks.storage.common.arraylist.IntArrayList;
 
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 
 public class ArraySymDiffEval extends AbstractArrayProcessArraysEval {
     private final IBinaryHashFunction binaryHashFunction;
@@ -60,7 +60,7 @@ public class ArraySymDiffEval extends AbstractArrayProcessArraysEval {
         // for functions that accept multiple lists arguments, they will be casted to open, hence item is ANY
         comp = BinaryComparatorFactoryProvider.INSTANCE
                 .getBinaryComparatorFactory(BuiltinType.ANY, BuiltinType.ANY, true).createBinaryComparator();
-        intHashes = new IntArrayList(50, 10);
+        intHashes = new IntArrayList(50);
         binaryHashFunction = BinaryHashFunctionFactoryProvider.INSTANCE.getBinaryHashFunctionFactory(BuiltinType.ANY)
                 .createBinaryHashFunction();
     }
@@ -115,7 +115,7 @@ public class ArraySymDiffEval extends AbstractArrayProcessArraysEval {
         List<ValueCounter> items;
         // TODO(ali): temp solution to avoid iterator object creation, find a better way
         for (int i = 0; i < intHashes.size(); i++) {
-            items = hashes.get(intHashes.get(i));
+            items = hashes.get(intHashes.getInt(i));
             for (int k = 0; k < items.size(); k++) {
                 item = items.get(k);
                 if (checkCounter(item.counter)) {

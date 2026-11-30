@@ -29,7 +29,8 @@ import org.apache.asterix.om.utils.NonTaggedFormatUtil;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.data.std.api.IValueReference;
 import org.apache.hyracks.data.std.util.GrowableArray;
-import org.apache.hyracks.storage.common.arraylist.IntArrayList;
+
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 
 public abstract class AbstractListBuilder implements IAsterixListBuilder {
     protected final ATypeTag listType;
@@ -47,7 +48,7 @@ public abstract class AbstractListBuilder implements IAsterixListBuilder {
     public AbstractListBuilder(ATypeTag listType) {
         this.outputStorage = new GrowableArray();
         this.outputStream = (DataOutputStream) outputStorage.getDataOutput();
-        this.offsets = new IntArrayList(10, 10);
+        this.offsets = new IntArrayList(10);
         this.metadataInfoSize = 0;
         this.offsetArray = null;
         this.offsetPosition = 0;
@@ -122,7 +123,7 @@ public abstract class AbstractListBuilder implements IAsterixListBuilder {
                 offsetPosition += 8;
                 for (int i = 0; i < offsets.size(); i++) {
                     SerializerDeserializerUtil.writeIntToByteArray(offsetArray,
-                            offsets.get(i) + metadataInfoSize + headerSize, offsetPosition);
+                            offsets.getInt(i) + metadataInfoSize + headerSize, offsetPosition);
                     offsetPosition += 4;
                 }
             }
@@ -139,7 +140,7 @@ public abstract class AbstractListBuilder implements IAsterixListBuilder {
 
     @Override
     public long getCapacity() {
-        return (long) outputStorage.getByteArray().length + (long) Integer.BYTES * offsets.capacity()
+        return (long) outputStorage.getByteArray().length + (long) Integer.BYTES * offsets.elements().length
                 + (offsetArray == null ? 0 : offsetArray.length);
     }
 }

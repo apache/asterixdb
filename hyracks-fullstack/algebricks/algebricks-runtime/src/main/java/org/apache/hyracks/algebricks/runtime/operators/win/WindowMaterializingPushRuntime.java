@@ -27,7 +27,8 @@ import org.apache.hyracks.api.context.IHyracksTaskContext;
 import org.apache.hyracks.api.dataflow.value.IBinaryComparatorFactory;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.exceptions.SourceLocation;
-import org.apache.hyracks.storage.common.arraylist.IntArrayList;
+
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 
 /**
  * Runtime for window operators that performs partition materialization and evaluates running aggregates
@@ -63,7 +64,7 @@ class WindowMaterializingPushRuntime extends AbstractWindowPushRuntime {
         partitionWriter = new WindowPartitionWriter(ctx.getTaskContext(), memSizeInFrames - getReservedFrameCount(),
                 runFilePrefix, getPartitionReaderSlotCount(), sourceLoc);
         partitionReader = partitionWriter.getReader();
-        chunkEndIdx = new IntArrayList(128, 128);
+        chunkEndIdx = new IntArrayList(128);
     }
 
     @Override
@@ -119,7 +120,7 @@ class WindowMaterializingPushRuntime extends AbstractWindowPushRuntime {
     }
 
     final int getTupleEndIdx(int chunkIdx) {
-        return chunkEndIdx.get(chunkIdx);
+        return chunkEndIdx.getInt(chunkIdx);
     }
 
     int getPartitionReaderSlotCount() {

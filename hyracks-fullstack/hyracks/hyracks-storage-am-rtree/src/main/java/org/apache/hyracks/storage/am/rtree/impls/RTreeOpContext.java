@@ -76,7 +76,7 @@ public class RTreeOpContext implements IIndexOperationContext, IExtraPageBlockHe
         this.freePageManager = freePageManager;
         this.metaFrame = freePageManager.createMetadataFrame();
         this.modificationCallback = modificationCallback;
-        pathList = new PathList(INITIAL_HEIGHT, INITIAL_HEIGHT);
+        pathList = new PathList(INITIAL_HEIGHT);
         NSNUpdates = new ArrayList<>();
         LSNUpdates = new ArrayList<>();
     }
@@ -112,7 +112,7 @@ public class RTreeOpContext implements IIndexOperationContext, IExtraPageBlockHe
                         interiorFrame.getTupleWriter().createTupleReference());
             }
             if (traverseList == null) {
-                traverseList = new PathList(INITIAL_TRAVERSE_LIST_SIZE, INITIAL_TRAVERSE_LIST_SIZE);
+                traverseList = new PathList(INITIAL_TRAVERSE_LIST_SIZE);
             }
         }
         if (cursorInitialState == null) {

@@ -26,11 +26,12 @@ import org.apache.hyracks.api.io.FileReference;
 import org.apache.hyracks.storage.am.common.api.IMetadataPageManager;
 import org.apache.hyracks.storage.am.common.api.ITreeIndexFrame;
 import org.apache.hyracks.storage.am.common.api.ITreeIndexMetadataFrame;
-import org.apache.hyracks.storage.common.arraylist.IntArrayList;
 import org.apache.hyracks.storage.common.buffercache.IBufferCache;
 import org.apache.hyracks.storage.common.buffercache.ICachedPage;
 import org.apache.hyracks.storage.common.file.BufferedFileHandle;
 import org.apache.hyracks.util.MathUtil;
+
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 
 public class TreeIndexBufferCacheWarmup {
     private final IBufferCache bufferCache;
@@ -59,7 +60,7 @@ public class TreeIndexBufferCacheWarmup {
                 frame.setPage(page);
                 byte level = frame.getLevel();
                 while (level >= pagesByLevel.size()) {
-                    pagesByLevel.add(new IntArrayList(100, 100));
+                    pagesByLevel.add(new IntArrayList(100));
                 }
                 if (level >= 0) {
                     pagesByLevel.get(level).add(pageId);
@@ -78,7 +79,7 @@ public class TreeIndexBufferCacheWarmup {
                 int[] remainingPageIds = new int[pageIds.size()];
                 for (int r = 0; r < repeats; r++) {
                     for (int j = 0; j < pageIds.size(); j++) {
-                        remainingPageIds[j] = pageIds.get(j);
+                        remainingPageIds[j] = pageIds.getInt(j);
                     }
 
                     int remainingLength = pageIds.size();

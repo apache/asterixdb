@@ -43,9 +43,10 @@ import org.apache.hyracks.storage.common.IIndexAccessor;
 import org.apache.hyracks.storage.common.IModificationOperationCallback;
 import org.apache.hyracks.storage.common.ISearchOperationCallback;
 import org.apache.hyracks.storage.common.MultiComparator;
-import org.apache.hyracks.storage.common.arraylist.IntArrayList;
-import org.apache.hyracks.storage.common.arraylist.LongArrayList;
 import org.apache.hyracks.storage.common.buffercache.IExtraPageBlockHelper;
+
+import it.unimi.dsi.fastutil.ints.IntArrayList;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
 
 public class BTreeOpContext implements IIndexOperationContext, IExtraPageBlockHelper {
     private static final int INIT_ARRAYLIST_SIZE = 6;
@@ -103,7 +104,7 @@ public class BTreeOpContext implements IIndexOperationContext, IExtraPageBlockHe
         }
         this.freePageManager = freePageManager;
         this.metaFrame = freePageManager.createMetadataFrame();
-        this.pageLsns = new LongArrayList(INIT_ARRAYLIST_SIZE, INIT_ARRAYLIST_SIZE);
+        this.pageLsns = new LongArrayList(INIT_ARRAYLIST_SIZE);
         this.smoCount = 0;
         this.modificationCallback = modificationCallback;
         this.searchCallback = searchCallback;
@@ -138,10 +139,10 @@ public class BTreeOpContext implements IIndexOperationContext, IExtraPageBlockHe
         } else {
             // Insert, delete, update or upsert operation.
             if (smPages == null) {
-                smPages = new IntArrayList(INIT_ARRAYLIST_SIZE, INIT_ARRAYLIST_SIZE);
+                smPages = new IntArrayList(INIT_ARRAYLIST_SIZE);
             }
             if (freePages == null) {
-                freePages = new IntArrayList(INIT_ARRAYLIST_SIZE, INIT_ARRAYLIST_SIZE);
+                freePages = new IntArrayList(INIT_ARRAYLIST_SIZE);
             }
             if (getPred() == null) {
                 setPred(new RangePredicate(null, null, true, true, null, null));

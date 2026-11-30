@@ -203,8 +203,8 @@ public class BTree extends AbstractTreeIndex {
             performOp(rootPage, null, true, ctx);
             // if we reach this stage then we need to restart from the (possibly
             // new) root
-            if (!ctx.getPageLsns().isEmpty() && ctx.getPageLsns().getLast() == RESTART_OP) {
-                ctx.getPageLsns().removeLast(); // pop the restart op indicator
+            if (!ctx.getPageLsns().isEmpty() && ctx.getPageLsns().topLong() == RESTART_OP) {
+                ctx.getPageLsns().popLong(); // pop the restart op indicator
                 continue;
             }
             break;
@@ -216,7 +216,7 @@ public class BTree extends AbstractTreeIndex {
     private void unsetSmPages(BTreeOpContext ctx) throws HyracksDataException {
         ICachedPage originalPage = ctx.getInteriorFrame().getPage();
         for (int i = 0; i < ctx.getSmPages().size(); i++) {
-            int pageId = ctx.getSmPages().get(i);
+            int pageId = ctx.getSmPages().getInt(i);
             ICachedPage smPage = bufferCache.pin(BufferedFileHandle.getDiskPageId(getFileId(), pageId));
             smPage.acquireWriteLatch();
             try {
@@ -552,7 +552,7 @@ public class BTree extends AbstractTreeIndex {
         ICachedPage node = bufferCache.pin(BufferedFileHandle.getDiskPageId(getFileId(), pageId));
         node.acquireReadLatch();
         ctx.getInteriorFrame().setPage(node);
-        boolean isConsistent = ctx.getPageLsns().getLast() == ctx.getInteriorFrame().getPageLsn();
+        boolean isConsistent = ctx.getPageLsns().topLong() == ctx.getInteriorFrame().getPageLsn();
         if (!isConsistent) {
             node.releaseReadLatch();
             bufferCache.unpin(node);
@@ -597,11 +597,11 @@ public class BTree extends AbstractTreeIndex {
                         node = null;
 
                         if (!ctx.getPageLsns().isEmpty()) {
-                            if (ctx.getPageLsns().getLast() == FULL_RESTART_OP) {
+                            if (ctx.getPageLsns().topLong() == FULL_RESTART_OP) {
                                 break;
-                            } else if (ctx.getPageLsns().getLast() == RESTART_OP) {
+                            } else if (ctx.getPageLsns().topLong() == RESTART_OP) {
                                 // Pop the restart op indicator.
-                                ctx.getPageLsns().removeLast();
+                                ctx.getPageLsns().popLong();
                                 node = isConsistent(pageId, ctx);
                                 if (node != null) {
                                     isReadLatched = true;
@@ -613,7 +613,7 @@ public class BTree extends AbstractTreeIndex {
                                     continue;
                                 } else {
                                     // Pop pageLsn of this page (version seen by this op during descent).
-                                    ctx.getPageLsns().removeLast();
+                                    ctx.getPageLsns().popLong();
                                     // This node is not consistent set the restart indicator for upper level.
                                     ctx.getPageLsns().add(RESTART_OP);
                                     break;
@@ -678,7 +678,7 @@ public class BTree extends AbstractTreeIndex {
 
                     // unwind recursion and restart operation, find lowest page
                     // with a pageLsn as seen by this operation during descent
-                    ctx.getPageLsns().removeLast(); // pop current page lsn
+                    ctx.getPageLsns().popLong(); // pop current page lsn
                     // put special value on the stack to inform caller of
                     // restart
                     ctx.getPageLsns().add(RESTART_OP);
@@ -725,7 +725,7 @@ public class BTree extends AbstractTreeIndex {
                     // We didn't release the pin on the page!!
                     treeLatch.readLock().lock();
                     treeLatch.readLock().unlock();
-                    ctx.getPageLsns().removeLast();
+                    ctx.getPageLsns().popLong();
                     ctx.getPageLsns().add(FULL_RESTART_OP);
                 }
             }
@@ -949,11 +949,11 @@ public class BTree extends AbstractTreeIndex {
                 performOp(rootPage, null, true, ctx);
                 // Do we need to restart from the (possibly new) root?
                 if (!ctx.getPageLsns().isEmpty()) {
-                    if (ctx.getPageLsns().getLast() == FULL_RESTART_OP) {
+                    if (ctx.getPageLsns().topLong() == FULL_RESTART_OP) {
                         ctx.getPageLsns().clear();
                         continue;
-                    } else if (ctx.getPageLsns().getLast() == RESTART_OP) {
-                        ctx.getPageLsns().removeLast(); // pop the restart op indicator
+                    } else if (ctx.getPageLsns().topLong() == RESTART_OP) {
+                        ctx.getPageLsns().popLong(); // pop the restart op indicator
                         continue;
                     }
 

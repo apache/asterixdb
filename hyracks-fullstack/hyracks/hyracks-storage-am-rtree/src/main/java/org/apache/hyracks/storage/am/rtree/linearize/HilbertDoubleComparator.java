@@ -22,8 +22,9 @@ import org.apache.hyracks.api.dataflow.value.ILinearizeComparator;
 import org.apache.hyracks.data.std.primitive.DoublePointable;
 import org.apache.hyracks.storage.am.common.api.IPrimitiveValueProvider;
 import org.apache.hyracks.storage.am.rtree.impls.DoublePrimitiveValueProviderFactory;
-import org.apache.hyracks.storage.common.arraylist.DoubleArrayList;
-import org.apache.hyracks.storage.common.arraylist.IntArrayList;
+
+import it.unimi.dsi.fastutil.doubles.DoubleArrayList;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 
 /*
  * This compares two points based on the hilbert curve. Currently, it only supports
@@ -51,8 +52,8 @@ public class HilbertDoubleComparator implements ILinearizeComparator {
     private double[] bounds;
     private double stepsize;
     private int state;
-    private IntArrayList stateStack = new IntArrayList(1000, 200);
-    private DoubleArrayList boundsStack = new DoubleArrayList(2000, 400);
+    private IntArrayList stateStack = new IntArrayList(1000);
+    private DoubleArrayList boundsStack = new DoubleArrayList(2000);
 
     private IPrimitiveValueProvider valueProvider =
             DoublePrimitiveValueProviderFactory.INSTANCE.createPrimitiveValueProvider();
@@ -120,19 +121,15 @@ public class HilbertDoubleComparator implements ILinearizeComparator {
                     break;
                 }
             }
-            state = stateStack.getLast();
-            stateStack.removeLast();
+            state = stateStack.popInt();
             for (int j = dim - 1; j >= 0; j--) {
-                bounds[j] = boundsStack.getLast();
-                boundsStack.removeLast();
+                bounds[j] = boundsStack.popDouble();
             }
             stepsize *= 2;
             if (!zoomOut) {
-                state = stateStack.getLast();
-                stateStack.removeLast();
+                state = stateStack.popInt();
                 for (int j = dim - 1; j >= 0; j--) {
-                    bounds[j] = boundsStack.getLast();
-                    boundsStack.removeLast();
+                    bounds[j] = boundsStack.popDouble();
                 }
                 stepsize *= 2;
                 break;
