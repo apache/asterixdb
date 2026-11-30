@@ -20,8 +20,6 @@ package org.apache.asterix.external.util.aws.s3;
 
 import static org.apache.asterix.common.exceptions.ErrorCode.INVALID_PARAM_VALUE_ALLOWED_VALUE;
 import static org.apache.asterix.common.exceptions.ErrorCode.LONG_LIVED_CREDENTIALS_NEEDED_TO_ASSUME_ROLE;
-import static org.apache.asterix.external.util.ExternalDataConstants.CERTIFICATES_FIELD_NAME;
-import static org.apache.asterix.external.util.ExternalDataUtils.getDisableSslVerify;
 import static org.apache.asterix.external.util.ExternalDataUtils.getPrefix;
 import static org.apache.asterix.external.util.ExternalDataUtils.isDeltaTable;
 import static org.apache.asterix.external.util.ExternalDataUtils.validateDeltaTableExists;
@@ -86,8 +84,6 @@ import java.util.function.BiPredicate;
 import java.util.regex.Matcher;
 import java.util.stream.Collectors;
 
-import javax.net.ssl.TrustManager;
-
 import org.apache.asterix.common.api.IApplicationContext;
 import org.apache.asterix.common.exceptions.CompilationException;
 import org.apache.asterix.common.exceptions.ErrorCode;
@@ -97,7 +93,6 @@ import org.apache.asterix.external.input.record.reader.abstracts.AbstractExterna
 import org.apache.asterix.external.util.ExternalDataConstants;
 import org.apache.asterix.external.util.ExternalDataPrefix;
 import org.apache.asterix.external.util.ExternalDataUtils;
-import org.apache.asterix.external.util.TlsUtils;
 import org.apache.asterix.external.util.aws.AwsUtils;
 import org.apache.asterix.external.util.aws.AwsUtils.CloseableAwsClients;
 import org.apache.asterix.external.util.iceberg.IcebergUtils;
@@ -117,9 +112,6 @@ import software.amazon.awssdk.core.checksums.RequestChecksumCalculation;
 import software.amazon.awssdk.core.checksums.ResponseChecksumValidation;
 import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.http.SdkHttpClient;
-import software.amazon.awssdk.http.SdkHttpConfigurationOption;
-import software.amazon.awssdk.http.TlsTrustManagersProvider;
-import software.amazon.awssdk.http.apache.ApacheHttpClient;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.S3ClientBuilder;
@@ -132,7 +124,6 @@ import software.amazon.awssdk.services.s3.model.S3Exception;
 import software.amazon.awssdk.services.s3.model.S3Object;
 import software.amazon.awssdk.services.s3.model.S3Response;
 import software.amazon.awssdk.services.s3.paginators.ListObjectsV2Iterable;
-import software.amazon.awssdk.utils.AttributeMap;
 
 public class S3Utils {
     private static final Logger LOGGER = LogManager.getLogger();
@@ -140,19 +131,6 @@ public class S3Utils {
             .map(v -> v.name().toLowerCase()).collect(Collectors.joining(", "));
 
     static final String SLASH = "/";
-
-    private static final class StaticTrustManagersProvider implements TlsTrustManagersProvider {
-        private final TrustManager[] trustManagers;
-
-        private StaticTrustManagersProvider(TrustManager[] trustManagers) {
-            this.trustManagers = trustManagers;
-        }
-
-        @Override
-        public TrustManager[] trustManagers() {
-            return trustManagers;
-        }
-    }
 
     private S3Utils() {
         throw new AssertionError("do not instantiate");
@@ -175,8 +153,7 @@ public class S3Utils {
         AwsCredentialsProvider credentialsProvider = buildCredentialsProvider(appCtx, configuration, awsClients);
 
         boolean crossRegion = getCrossRegion(configuration);
-        boolean disableSslVerify = getDisableSslVerify(configuration);
-        String certificates = configuration.get(CERTIFICATES_FIELD_NAME);
+        SdkHttpClient httpClient = AwsUtils.buildHttpClient(configuration);
 
         S3ClientBuilder builder = S3Client.builder();
         builder.region(region);
@@ -186,10 +163,9 @@ public class S3Utils {
 
         boolean pathStyleAddressing = getPathStyleAddressing(configuration);
         builder.forcePathStyle(pathStyleAddressing);
-        if (disableSslVerify) {
-            disableSslVerify(builder);
-        } else if (certificates != null && !certificates.isBlank()) {
-            builder.httpClient(createHttpClient(certificates));
+        if (httpClient != null) {
+            builder.httpClient(httpClient);
+            awsClients.setHttpClient(httpClient);
         }
         applyChecksumBehavior(builder, resolveChecksumBehavior(configuration));
         awsClients.setConsumingClient(builder.build());
@@ -211,27 +187,6 @@ public class S3Utils {
                 builder.responseChecksumValidation(ResponseChecksumValidation.WHEN_SUPPORTED);
                 break;
         }
-    }
-
-    static SdkHttpClient createHttpClient(String pemCertificates) throws CompilationException {
-        TrustManager[] trustManagers = buildTrustManagers(pemCertificates);
-        TlsTrustManagersProvider trustManagersProvider = new StaticTrustManagersProvider(trustManagers);
-        return ApacheHttpClient.builder().tlsTrustManagersProvider(trustManagersProvider).build();
-    }
-
-    static TrustManager[] buildTrustManagers(String pemCertificates) throws CompilationException {
-        try {
-            return TlsUtils.buildTrustManagers(pemCertificates, true);
-        } catch (Exception e) {
-            throw new CompilationException(ErrorCode.EXTERNAL_SOURCE_ERROR, e, getMessageOrToString(e));
-        }
-    }
-
-    private static void disableSslVerify(S3ClientBuilder builder) {
-        AttributeMap.Builder attributeMapBuilder = AttributeMap.builder();
-        attributeMapBuilder.put(SdkHttpConfigurationOption.TRUST_ALL_CERTIFICATES, true);
-        SdkHttpClient httpClient = ApacheHttpClient.builder().buildWithDefaults(attributeMapBuilder.build());
-        builder.httpClient(httpClient);
     }
 
     public static void configureAwsS3HdfsJobConf(IApplicationContext appCtx, JobConf conf,

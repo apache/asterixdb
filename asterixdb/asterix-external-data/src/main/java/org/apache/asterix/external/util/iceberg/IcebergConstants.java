@@ -20,7 +20,9 @@ package org.apache.asterix.external.util.iceberg;
 
 import java.util.List;
 
+import org.apache.asterix.external.util.ExternalDataConstants;
 import org.apache.asterix.external.util.aws.AwsConstants;
+import org.apache.asterix.external.util.aws.s3.S3Constants;
 import org.apache.asterix.external.util.azure.AzureConstants;
 import org.apache.asterix.external.util.google.GCSConstants;
 import org.apache.iceberg.aws.s3.S3FileIO;
@@ -92,4 +94,13 @@ public class IcebergConstants {
     public static final List<String> authParams =
             java.util.stream.Stream.of(AwsConstants.authParams, GCSConstants.authParams, AzureConstants.authParams)
                     .flatMap(java.util.Collection::stream).toList();
+
+    /**
+     * Collection settings, other than credentials, that the storage clients read. They are carried to the catalog
+     * along with {@link #authParams} (see {@link IcebergUtils#filterCatalogProperties}), so the table's FileIO builds
+     * its client with them; without them the client silently runs on its defaults.
+     */
+    public static final List<String> clientParams =
+            List.of(S3Constants.PATH_STYLE_ADDRESSING_FIELD_NAME, S3Constants.CHECKSUM_BEHAVIOR_FIELD_NAME,
+                    ExternalDataConstants.DISABLE_SSL_VERIFY_FIELD_NAME, ExternalDataConstants.CERTIFICATES_FIELD_NAME);
 }

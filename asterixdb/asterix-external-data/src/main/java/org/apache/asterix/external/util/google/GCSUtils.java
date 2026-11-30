@@ -147,7 +147,8 @@ public class GCSUtils {
         return builder.build().getService();
     }
 
-    private static void disableSslVerify(StorageOptions.Builder builder) {
+    // public for our copy of Iceberg's PrefixedStorage, which applies it to the Iceberg FileIO's Storage client
+    public static void disableSslVerify(StorageOptions.Builder builder) {
         try {
             NetHttpTransport.Builder httpTransportBuilder = new NetHttpTransport.Builder();
             httpTransportBuilder.doNotValidateCertificate();

@@ -335,7 +335,7 @@ public class IcebergUtils {
             String key = entry.getKey();
             if (key.startsWith(ICEBERG_CATALOG_PROPERTY_PREFIX_INTERNAL)) {
                 properties.put(key.substring(ICEBERG_CATALOG_PROPERTY_PREFIX_INTERNAL.length()), entry.getValue());
-            } else if (IcebergConstants.authParams.contains(key)) {
+            } else if (IcebergConstants.authParams.contains(key) || IcebergConstants.clientParams.contains(key)) {
                 properties.put(ICEBERG_COLLECTION_PROPERTY_PREFIX_INTERNAL + key, entry.getValue());
             }
         }
