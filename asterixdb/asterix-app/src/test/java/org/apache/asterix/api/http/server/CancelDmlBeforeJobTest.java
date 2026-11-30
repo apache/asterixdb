@@ -29,7 +29,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.concurrent.locks.AbstractQueuedSynchronizer;
+import java.util.concurrent.locks.AbstractOwnableSynchronizer;
 import java.util.concurrent.locks.LockSupport;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 
@@ -275,8 +275,8 @@ public class CancelDmlBeforeJobTest {
         while (System.nanoTime() < deadline) {
             IClientRequest request = appCtx().getRequestTracker().getByClientContextId(clientContextId);
             Thread executor = request instanceof ClientRequest ? ((ClientRequest) request).getExecutor() : null;
-            // parked on a java.util.concurrent lock, not in some other wait
-            if (executor != null && LockSupport.getBlocker(executor) instanceof AbstractQueuedSynchronizer) {
+            // parked on a java.util.concurrent lock, not in some other wait; which synchronizer class varies by JDK
+            if (executor != null && LockSupport.getBlocker(executor) instanceof AbstractOwnableSynchronizer) {
                 return;
             }
             TimeUnit.MILLISECONDS.sleep(50);
