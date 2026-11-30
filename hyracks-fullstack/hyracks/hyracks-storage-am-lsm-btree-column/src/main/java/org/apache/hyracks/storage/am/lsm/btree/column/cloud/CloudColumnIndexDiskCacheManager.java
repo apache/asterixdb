@@ -19,6 +19,7 @@
 package org.apache.hyracks.storage.am.lsm.btree.column.cloud;
 
 import java.util.List;
+import java.util.function.IntSupplier;
 
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.cloud.sweeper.SweepContext;
@@ -47,7 +48,7 @@ public final class CloudColumnIndexDiskCacheManager implements IColumnIndexDiskC
     private final ColumnSweepPlanner planner;
     private final ColumnSweeper sweeper;
 
-    public CloudColumnIndexDiskCacheManager(int numberOfPrimaryKeys, int evictionPlanReevaluationThreshold,
+    public CloudColumnIndexDiskCacheManager(int numberOfPrimaryKeys, IntSupplier evictionPlanReevaluationThreshold,
             IColumnTupleProjector sweepProjector, IPhysicalDrive drive) {
         this.sweepProjector = sweepProjector;
         this.drive = drive;

@@ -19,9 +19,13 @@
 package org.apache.hyracks.cloud.filesystem;
 
 import java.io.File;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 
 import javax.swing.filechooser.FileSystemView;
 
+import org.apache.hyracks.api.io.IODeviceHandle;
+import org.junit.Assert;
 import org.junit.Test;
 
 public class PhysicalDriveTest {
@@ -37,5 +41,19 @@ public class PhysicalDriveTest {
                 System.err.println(root.getAbsolutePath() + " is drive: " + fileSystemView.getSystemDisplayName(root));
             }
         }
+    }
+
+    @Test
+    public void capacitiesFollowAChangeToTheSettings() throws Exception {
+        List<IODeviceHandle> devices = List.of(new IODeviceHandle(new File(".").getAbsoluteFile(), null));
+        AtomicReference<Double> percentage = new AtomicReference<>(0.8d);
+        PhysicalDrive drive = new PhysicalDrive(devices, () -> 0.5d, percentage::get, () -> 0L);
+        long allocated = drive.getAllocatedCapacity();
+        Assert.assertEquals(allocated / 2, drive.getPressureCapacity(), 1);
+
+        percentage.set(0.4d);
+        drive.computeAndCheckIsPressuredQuietly();
+        Assert.assertEquals(allocated / 2, drive.getAllocatedCapacity(), 1);
+        Assert.assertEquals(allocated / 4, drive.getPressureCapacity(), 1);
     }
 }

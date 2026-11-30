@@ -67,7 +67,6 @@ public final class CloudConfigurator {
     private final IDiskCachedPageAllocator pageAllocator;
     private final IBufferCacheReadContext defaultContext;
     private final boolean diskCacheManagerRequired;
-    private final long diskCacheMonitoringInterval;
 
     private CloudConfigurator(CloudProperties cloudProperties, IIOManager ioManager,
             INamespacePathResolver nsPathResolver, ICloudGuardian guardian) throws HyracksDataException {
@@ -81,7 +80,6 @@ public final class CloudConfigurator {
         long readAheadSize = cloudProperties.isStorageRowIndexPageCachingEnabled()
                 ? cloudProperties.getStorageRowIndexReadAheadSize() : 0L;
         defaultContext = createDefaultBufferCachePageOpContext(diskCacheManagerRequired, physicalDrive, readAheadSize);
-        diskCacheMonitoringInterval = cloudProperties.getStorageDiskMonitorInterval();
     }
 
     public IPartitionBootstrapper getPartitionBootstrapper() {
@@ -119,17 +117,18 @@ public final class CloudConfigurator {
         int numOfSweepThreads = ioParallelism * numOfIoDevices;
         // Ensure at least each sweep thread has one entry in the queue
         int maxSweepQueueSize = Math.max(numOfSweepThreads, sweepQueueSize);
-        long inactiveThreshold = cloudProperties.getStorageIndexInactiveDurationThreshold();
         // +1 for the monitorThread
         ExecutorService executor = Executors.newFixedThreadPool(numOfSweepThreads + 1);
         boolean rowIndexPageCaching = cloudProperties.isStorageRowIndexPageCachingEnabled();
-        DiskCacheSweeperThread monitorThread = new DiskCacheSweeperThread(executor, diskCacheMonitoringInterval,
-                resourceCacheManager, cloudIOManager, numOfSweepThreads, maxSweepQueueSize, physicalDrive,
-                diskBufferCache, fileInfoMap, inactiveThreshold, rowIndexPageCaching);
+        // the sweeper and the drive read their settings as they use them, so that a change applies without a restart
+        DiskCacheSweeperThread monitorThread = new DiskCacheSweeperThread(executor,
+                cloudProperties::getStorageDiskMonitorInterval, resourceCacheManager, cloudIOManager, numOfSweepThreads,
+                maxSweepQueueSize, physicalDrive, diskBufferCache, fileInfoMap,
+                cloudProperties::getStorageIndexInactiveDurationThreshold, rowIndexPageCaching);
 
         IDiskCacheMonitoringService diskCacheService =
                 new CloudDiskCacheMonitoringAndPrefetchingService(executor, physicalDrive, monitorThread,
-                        cloudProperties.getEvictionPlanReevaluationThreshold(), rowIndexPageCaching);
+                        cloudProperties::getEvictionPlanReevaluationThreshold, rowIndexPageCaching);
         localIoManager.setSpaceMaker(monitorThread);
         return diskCacheService;
     }
@@ -154,10 +153,9 @@ public final class CloudConfigurator {
     private static IPhysicalDrive createPhysicalDrive(boolean diskCacheManagerRequired, CloudProperties cloudProperties,
             IIOManager ioManager) throws HyracksDataException {
         if (diskCacheManagerRequired) {
-            double storagePercentage = cloudProperties.getStorageAllocationPercentage();
-            double pressureThreshold = cloudProperties.getStorageSweepThresholdPercentage();
-            long pressureDebugSize = cloudProperties.getStorageDebugSweepThresholdSize();
-            return new PhysicalDrive(ioManager.getIODevices(), pressureThreshold, storagePercentage, pressureDebugSize);
+            return new PhysicalDrive(ioManager.getIODevices(), cloudProperties::getStorageSweepThresholdPercentage,
+                    cloudProperties::getStorageAllocationPercentage,
+                    cloudProperties::getStorageDebugSweepThresholdSize);
         }
 
         return DummyPhysicalDrive.INSTANCE;

@@ -20,6 +20,7 @@ package org.apache.hyracks.cloud.cache.service;
 
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
+import java.util.function.IntSupplier;
 
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.storage.common.LocalResource;
@@ -33,11 +34,12 @@ public final class CloudDiskCacheMonitoringAndPrefetchingService
     private final ExecutorService executor;
     private final DiskCacheSweeperThread monitorThread;
     private final IPhysicalDrive drive;
-    private final int evictionPlanReevaluationThreshold;
+    private final IntSupplier evictionPlanReevaluationThreshold;
     private final boolean rowIndexPageCaching;
 
     public CloudDiskCacheMonitoringAndPrefetchingService(ExecutorService executor, IPhysicalDrive drive,
-            DiskCacheSweeperThread monitorThread, int evictionPlanReevaluationThreshold, boolean rowIndexPageCaching) {
+            DiskCacheSweeperThread monitorThread, IntSupplier evictionPlanReevaluationThreshold,
+            boolean rowIndexPageCaching) {
         this.executor = executor;
         this.drive = drive;
         this.monitorThread = monitorThread;
@@ -88,7 +90,7 @@ public final class CloudDiskCacheMonitoringAndPrefetchingService
 
     @Override
     public int getEvictionPlanReevaluationThreshold() {
-        return evictionPlanReevaluationThreshold;
+        return evictionPlanReevaluationThreshold.getAsInt();
     }
 
     @Override

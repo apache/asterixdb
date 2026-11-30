@@ -77,11 +77,12 @@ public class LSMColumnBTreeUtil {
         // Initialize managers
         boolean diskCacheEnabled = diskCacheService.isEnabled();
         IColumnManager columnManager = columnManagerFactory.createColumnManager(storageConfig.getAppConfig());
-        IColumnIndexDiskCacheManager diskCacheManager = diskCacheEnabled
-                ? new CloudColumnIndexDiskCacheManager(columnManager.getNumberOfPrimaryKeys(),
-                        diskCacheService.getEvictionPlanReevaluationThreshold(),
-                        columnManager.getMergeColumnProjector(), diskCacheService.getPhysicalDrive())
-                : NoOpColumnIndexDiskCacheManager.INSTANCE;
+        IColumnIndexDiskCacheManager diskCacheManager =
+                diskCacheEnabled
+                        ? new CloudColumnIndexDiskCacheManager(columnManager.getNumberOfPrimaryKeys(),
+                                diskCacheService::getEvictionPlanReevaluationThreshold,
+                                columnManager.getMergeColumnProjector(), diskCacheService.getPhysicalDrive())
+                        : NoOpColumnIndexDiskCacheManager.INSTANCE;
 
         // Tuple writers
         LSMBTreeTupleWriterFactory insertTupleWriterFactory = new LSMBTreeTupleWriterFactory(typeTraits,

@@ -27,6 +27,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.DoubleSupplier;
+import java.util.function.LongSupplier;
 
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.io.IODeviceHandle;
@@ -40,19 +42,51 @@ import org.apache.logging.log4j.Logger;
 public final class PhysicalDrive implements IPhysicalDrive {
     private static final Logger LOGGER = LogManager.getLogger();
     private final List<FileStore> drivePaths;
-    private final DiskSpace diskSpace;
+    private final DoubleSupplier pressureThreshold;
+    private final DoubleSupplier storagePercentage;
+    private final LongSupplier pressureDebugSize;
     private final AtomicLong usedSpace;
+    private volatile DiskSpace diskSpace;
 
     public PhysicalDrive(List<IODeviceHandle> deviceHandles, double pressureThreshold, double storagePercentage,
             long pressureDebugSize) throws HyracksDataException {
+        this(deviceHandles, () -> pressureThreshold, () -> storagePercentage, () -> pressureDebugSize);
+    }
+
+    /**
+     * The settings are read again each time the drive's usage is computed, and the capacities recomputed when any of
+     * them has changed, so that a change applies without a restart.
+     */
+    public PhysicalDrive(List<IODeviceHandle> deviceHandles, DoubleSupplier pressureThreshold,
+            DoubleSupplier storagePercentage, LongSupplier pressureDebugSize) throws HyracksDataException {
         drivePaths = getDrivePaths(deviceHandles);
-        diskSpace = getPressureSize(drivePaths, pressureThreshold, storagePercentage, pressureDebugSize);
+        this.pressureThreshold = pressureThreshold;
+        this.storagePercentage = storagePercentage;
+        this.pressureDebugSize = pressureDebugSize;
+        diskSpace = getPressureSize(drivePaths, pressureThreshold.getAsDouble(), storagePercentage.getAsDouble(),
+                pressureDebugSize.getAsLong());
         usedSpace = new AtomicLong();
         computeAndCheckIsPressured();
     }
 
+    private void refreshDiskSpace() {
+        double threshold = pressureThreshold.getAsDouble();
+        double percentage = storagePercentage.getAsDouble();
+        long debugSize = pressureDebugSize.getAsLong();
+        DiskSpace current = diskSpace;
+        if (current.matches(threshold, percentage, debugSize)) {
+            return;
+        }
+        try {
+            diskSpace = getPressureSize(drivePaths, threshold, percentage, debugSize);
+        } catch (HyracksDataException e) {
+            LOGGER.warn("keeping the disk cache capacities after failing to recompute them", e);
+        }
+    }
+
     @Override
     public boolean computeAndCheckIsPressured() {
+        refreshDiskSpace();
         long usedSpace = getUsedSpace(drivePaths);
         long pressureCapacity = diskSpace.getPressureCapacity();
         boolean isPressured = usedSpace > pressureCapacity;
@@ -78,6 +112,7 @@ public final class PhysicalDrive implements IPhysicalDrive {
 
     @Override
     public boolean computeAndCheckIsPressuredQuietly() {
+        refreshDiskSpace();
         long usedSpace = getUsedSpace(drivePaths);
         this.usedSpace.set(usedSpace);
         return usedSpace > diskSpace.getPressureCapacity();
@@ -140,7 +175,8 @@ public final class PhysicalDrive implements IPhysicalDrive {
                 StorageUtil.toHumanReadableSize(totalCapacity), StorageUtil.toHumanReadableSize(allocatedCapacity),
                 StorageUtil.toHumanReadableSize(pressureCapacity), StorageUtil.toHumanReadableSize(totalUsedSpace));
 
-        return new DiskSpace(allocatedCapacity, pressureCapacity);
+        return new DiskSpace(allocatedCapacity, pressureCapacity, pressureThreshold, storagePercentage,
+                pressureDebugSize);
     }
 
     public static List<FileStore> getDrivePaths(List<IODeviceHandle> deviceHandles) throws HyracksDataException {
@@ -184,10 +220,24 @@ public final class PhysicalDrive implements IPhysicalDrive {
     private static class DiskSpace {
         private final long allocatedCapacity;
         private final long pressureCapacity;
+        // the settings the capacities were computed from
+        private final double pressureThreshold;
+        private final double storagePercentage;
+        private final long pressureDebugSize;
 
-        private DiskSpace(long allocatedCapacity, long pressureCapacity) {
+        private DiskSpace(long allocatedCapacity, long pressureCapacity, double pressureThreshold,
+                double storagePercentage, long pressureDebugSize) {
             this.allocatedCapacity = allocatedCapacity;
             this.pressureCapacity = pressureCapacity;
+            this.pressureThreshold = pressureThreshold;
+            this.storagePercentage = storagePercentage;
+            this.pressureDebugSize = pressureDebugSize;
+        }
+
+        private boolean matches(double pressureThreshold, double storagePercentage, long pressureDebugSize) {
+            return Double.compare(this.pressureThreshold, pressureThreshold) == 0
+                    && Double.compare(this.storagePercentage, storagePercentage) == 0
+                    && this.pressureDebugSize == pressureDebugSize;
         }
 
         public long getAllocatedCapacity() {

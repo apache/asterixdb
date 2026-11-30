@@ -24,6 +24,7 @@ import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.IntSupplier;
 
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.storage.am.lsm.btree.column.api.projection.IColumnProjectionInfo;
@@ -58,7 +59,7 @@ public final class ColumnSweepPlanner {
     private final BitSet reevaluatedPlan;
     private final IntSet indexedColumns;
     private final ISweepClock clock;
-    private final int evictionPlanReevaluationThreshold;
+    private final IntSupplier evictionPlanReevaluationThreshold;
     private final List<ICachedPage> pageZeroSegmentsTempHolder;
     private int numberOfColumns;
     private long lastAccess;
@@ -71,6 +72,15 @@ public final class ColumnSweepPlanner {
     private int numberOfCloudRequests;
 
     public ColumnSweepPlanner(int numberOfPrimaryKeys, int evictionPlanReevaluationThreshold, ISweepClock clock) {
+        this(numberOfPrimaryKeys, () -> evictionPlanReevaluationThreshold, clock);
+    }
+
+    /**
+     * @param evictionPlanReevaluationThreshold read each time the plan is checked, so that a change applies to an
+     *                                          index already open
+     */
+    public ColumnSweepPlanner(int numberOfPrimaryKeys, IntSupplier evictionPlanReevaluationThreshold,
+            ISweepClock clock) {
         this.clock = clock;
         active = new AtomicBoolean(false);
         this.numberOfPrimaryKeys = numberOfPrimaryKeys;
@@ -253,7 +263,7 @@ public final class ColumnSweepPlanner {
     }
 
     private void resetPlanIfNeeded() {
-        if (numberOfCloudRequests < evictionPlanReevaluationThreshold) {
+        if (numberOfCloudRequests < evictionPlanReevaluationThreshold.getAsInt()) {
             return;
         }
 

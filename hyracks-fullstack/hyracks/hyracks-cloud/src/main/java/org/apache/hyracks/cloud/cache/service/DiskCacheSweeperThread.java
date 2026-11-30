@@ -29,6 +29,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
+import java.util.function.LongSupplier;
 
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.io.IDiskSpaceMaker;
@@ -47,7 +48,8 @@ import org.apache.logging.log4j.Logger;
 
 public class DiskCacheSweeperThread implements Runnable, IDiskSpaceMaker {
     private static final Logger LOGGER = LogManager.getLogger();
-    private final long waitTime;
+    // read on every use, so that a change applies without a restart
+    private final LongSupplier waitTimeSeconds;
     private final CloudDiskResourceCacheLockNotifier resourceManager;
     private final IPhysicalDrive physicalDrive;
     private final List<SweepableIndexUnit> indexes;
@@ -56,14 +58,15 @@ public class DiskCacheSweeperThread implements Runnable, IDiskSpaceMaker {
     private final Sweeper sweeper;
     // null unless row-based indexes are cached page by page
     private final RowIndexSweeper rowIndexSweeper;
-    private final long inactiveTimeThreshold;
+    private final LongSupplier inactiveTimeThreshold;
     private final AtomicBoolean paused;
 
-    public DiskCacheSweeperThread(ExecutorService executorService, long waitTime,
+    public DiskCacheSweeperThread(ExecutorService executorService, LongSupplier waitTimeSeconds,
             CloudDiskResourceCacheLockNotifier resourceManager, ICloudIOManager cloudIOManager, int numOfSweepThreads,
             int sweepQueueSize, IPhysicalDrive physicalDrive, BufferCache bufferCache,
-            Map<Integer, BufferedFileHandle> fileInfoMap, long inactiveTimeThreshold, boolean rowIndexPageCaching) {
-        this.waitTime = TimeUnit.SECONDS.toMillis(waitTime);
+            Map<Integer, BufferedFileHandle> fileInfoMap, LongSupplier inactiveTimeThreshold,
+            boolean rowIndexPageCaching) {
+        this.waitTimeSeconds = waitTimeSeconds;
         this.resourceManager = resourceManager;
         this.physicalDrive = physicalDrive;
         this.inactiveTimeThreshold = inactiveTimeThreshold;
@@ -121,7 +124,7 @@ public class DiskCacheSweeperThread implements Runnable, IDiskSpaceMaker {
             synchronized (this) {
                 try {
                     makeSpace();
-                    wait(waitTime);
+                    wait(TimeUnit.SECONDS.toMillis(waitTimeSeconds.getAsLong()));
                 } catch (InterruptedException e) {
                     LOGGER.warn("DiskCacheSweeperThread interrupted", e);
                     break;
@@ -221,7 +224,7 @@ public class DiskCacheSweeperThread implements Runnable, IDiskSpaceMaker {
 
         // Next evict all inactive indexes
         for (UnsweepableIndexUnit index : unsweepableIndexes) {
-            if (index.isInactive(now, inactiveTimeThreshold)) {
+            if (index.isInactive(now, inactiveTimeThreshold.getAsLong())) {
                 try {
                     cloudIOManager.evict(index.getPath());
                 } catch (HyracksDataException e) {
