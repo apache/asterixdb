@@ -44,6 +44,7 @@ import org.apache.asterix.cloud.clients.ICloudClient;
 import org.apache.asterix.cloud.clients.ICloudGuardian;
 import org.apache.asterix.cloud.clients.ICloudWriter;
 import org.apache.asterix.cloud.clients.IParallelDownloader;
+import org.apache.asterix.cloud.clients.RetiredClients;
 import org.apache.asterix.cloud.clients.profiler.CountRequestProfilerLimiter;
 import org.apache.asterix.cloud.clients.profiler.IRequestProfilerLimiter;
 import org.apache.asterix.cloud.clients.profiler.RequestLimiterNoOpProfiler;
@@ -100,6 +101,8 @@ public final class S3CloudClient implements ICloudClient {
     private volatile S3Client s3Client;
     private final ICloudGuardian guardian;
     private final IRequestProfilerLimiter profiler;
+    private final S3RequestRateLimiter limiter;
+    private final RetiredClients retiredClients = new RetiredClients();
     private final int writeBufferSize;
 
     public S3CloudClient(S3ClientConfig config, ICloudGuardian guardian) {
@@ -113,7 +116,7 @@ public final class S3CloudClient implements ICloudClient {
         this.guardian = guardian;
         this.writeBufferSize = config.getWriteBufferSize();
         long profilerInterval = config.getProfilerLogInterval();
-        S3RequestRateLimiter limiter = new S3RequestRateLimiter(config);
+        limiter = new S3RequestRateLimiter(config);
         if (profilerInterval > 0) {
             profiler = new CountRequestProfilerLimiter(profilerInterval, limiter);
         } else {
@@ -359,6 +362,7 @@ public final class S3CloudClient implements ICloudClient {
 
     @Override
     public void close() {
+        retiredClients.closeAll();
         AwsUtils.closeClients(awsClients);
     }
 
@@ -372,9 +376,10 @@ public final class S3CloudClient implements ICloudClient {
         // parallel downloaders are built per download from config, so it must be swapped too -- otherwise every
         // subsequent download keeps riding the pre-reload endpoint, credentials and certificates
         config = newConfig;
+        limiter.setLimits(newConfig.getWriteMaxRequestsPerSeconds(), newConfig.getReadMaxRequestsPerSeconds(),
+                newConfig.getTokenAcquireTimeout());
         LOGGER.debug("reloaded S3 cloud client with config: {}", newConfig);
-        // TODO(mblow): configurable delay before closing the old clients to allow in-flight requests to complete.
-        AwsUtils.closeClients(oldAwsClients);
+        retiredClients.retire("S3 clients", () -> AwsUtils.closeClients(oldAwsClients));
     }
 
     @Override

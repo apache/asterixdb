@@ -48,6 +48,7 @@ import org.apache.asterix.cloud.clients.ICloudClient;
 import org.apache.asterix.cloud.clients.ICloudGuardian;
 import org.apache.asterix.cloud.clients.ICloudWriter;
 import org.apache.asterix.cloud.clients.IParallelDownloader;
+import org.apache.asterix.cloud.clients.RetiredClients;
 import org.apache.asterix.cloud.clients.profiler.CountRequestProfilerLimiter;
 import org.apache.asterix.cloud.clients.profiler.IRequestProfilerLimiter;
 import org.apache.asterix.cloud.clients.profiler.RequestLimiterNoOpProfiler;
@@ -101,6 +102,8 @@ public class AzBlobStorageCloudClient implements ICloudClient {
     private volatile ConnectionProvider asyncConnProvider;
     private volatile AzBlobStorageClientConfig config;
     private final IRequestProfilerLimiter profiler;
+    private final AzureRequestRateLimiter limiter;
+    private final RetiredClients retiredClients = new RetiredClients();
     private static final Logger LOGGER = LogManager.getLogger();
     private volatile AccessTier accessTier;
 
@@ -120,7 +123,7 @@ public class AzBlobStorageCloudClient implements ICloudClient {
         applyConfig(config, syncClient, asyncClient);
         this.guardian = guardian;
         long profilerInterval = config.getProfilerLogInterval();
-        AzureRequestRateLimiter limiter = new AzureRequestRateLimiter(config);
+        limiter = new AzureRequestRateLimiter(config);
         if (profilerInterval > 0) {
             profiler = new CountRequestProfilerLimiter(profilerInterval, limiter);
         } else {
@@ -391,6 +394,7 @@ public class AzBlobStorageCloudClient implements ICloudClient {
 
     @Override
     public void close() {
+        retiredClients.closeAll();
         syncConnProvider.dispose();
         asyncConnProvider.dispose();
     }
@@ -401,8 +405,12 @@ public class AzBlobStorageCloudClient implements ICloudClient {
         ConnectionProvider oldSyncConnProvider = syncConnProvider;
         ConnectionProvider oldAsyncConnProvider = asyncConnProvider;
         applyConfig(newConfig, buildSyncClient(newConfig), buildAsyncClient(newConfig));
-        oldSyncConnProvider.dispose();
-        oldAsyncConnProvider.dispose();
+        limiter.setLimits(newConfig.getWriteMaxRequestsPerSeconds(), newConfig.getReadMaxRequestsPerSeconds(),
+                newConfig.getTokenAcquireTimeout());
+        retiredClients.retire("Azure connection providers", () -> {
+            oldSyncConnProvider.dispose();
+            oldAsyncConnProvider.dispose();
+        });
         LOGGER.debug("reloaded Azure cloud client with config: {}", config);
     }
 

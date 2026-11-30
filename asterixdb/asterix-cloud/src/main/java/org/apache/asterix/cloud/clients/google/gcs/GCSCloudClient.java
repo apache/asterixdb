@@ -41,6 +41,7 @@ import org.apache.asterix.cloud.clients.ICloudClient;
 import org.apache.asterix.cloud.clients.ICloudGuardian;
 import org.apache.asterix.cloud.clients.ICloudWriter;
 import org.apache.asterix.cloud.clients.IParallelDownloader;
+import org.apache.asterix.cloud.clients.RetiredClients;
 import org.apache.asterix.cloud.clients.profiler.CountRequestProfilerLimiter;
 import org.apache.asterix.cloud.clients.profiler.IRequestProfilerLimiter;
 import org.apache.asterix.cloud.clients.profiler.RequestLimiterNoOpProfiler;
@@ -82,6 +83,8 @@ public class GCSCloudClient implements ICloudClient {
     private volatile GCSClientConfig config;
     private final ICloudGuardian guardian;
     private final IRequestProfilerLimiter profiler;
+    private final GCSRequestRateLimiter limiter;
+    private final RetiredClients retiredClients = new RetiredClients();
     private final int writeBufferSize;
 
     public GCSCloudClient(GCSClientConfig config, Storage gcsClient, ICloudGuardian guardian) {
@@ -90,7 +93,7 @@ public class GCSCloudClient implements ICloudClient {
         this.guardian = guardian;
         this.writeBufferSize = config.getWriteBufferSize();
         long profilerInterval = config.getProfilerLogInterval();
-        GCSRequestRateLimiter limiter = new GCSRequestRateLimiter(config);
+        limiter = new GCSRequestRateLimiter(config);
         if (profilerInterval > 0) {
             profiler = new CountRequestProfilerLimiter(profilerInterval, limiter);
         } else {
@@ -317,6 +320,7 @@ public class GCSCloudClient implements ICloudClient {
 
     @Override
     public void close() throws HyracksDataException {
+        retiredClients.closeAll();
         try {
             gcsClient.close();
         } catch (Exception ex) {
@@ -331,13 +335,16 @@ public class GCSCloudClient implements ICloudClient {
         Storage oldGcsClient = gcsClient;
         gcsClient = newGcsClient;
         config = newConfig;
+        limiter.setLimits(newConfig.getWriteMaxRequestsPerSeconds(), newConfig.getReadMaxRequestsPerSeconds(),
+                newConfig.getTokenAcquireTimeout());
         LOGGER.debug("reloaded GCS cloud client with config: {}", config);
-        try {
-            // TODO(mblow): configurable delay before closing the old clients to allow in-flight requests to complete.
-            oldGcsClient.close();
-        } catch (Exception e) {
-            LOGGER.warn("error closing old GCS client after reload", e);
-        }
+        retiredClients.retire("GCS client", () -> {
+            try {
+                oldGcsClient.close();
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        });
     }
 
     @Override
