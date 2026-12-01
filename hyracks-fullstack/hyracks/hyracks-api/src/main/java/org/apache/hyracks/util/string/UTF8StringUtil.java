@@ -269,66 +269,48 @@ public class UTF8StringUtil {
     }
 
     public static int compareTo(byte[] thisBytes, int thisStart, byte[] thatBytes, int thatStart) {
-        return compareTo(thisBytes, thisStart, thatBytes, thatStart, false, false);
+        return compareTo(thisBytes, thisStart, thatBytes, thatStart, false);
     }
 
     // the start and length of each are the ones calculated by UTF8StringPointable. caller should provide proper values
     public static int compareTo(byte[] thisBytes, int thisStart, int thisLength, byte[] thatBytes, int thatStart,
             int thatLength) {
-        return compareTo(thisBytes, thisStart, thisLength, thatBytes, thatStart, thatLength, false, false);
-    }
-
-    /**
-     * This function provides the raw bytes-based comparison for UTF8 strings.
-     * Note that the comparison may not deliver the correct ordering for certain languages that include 2 or 3 bytes characters.
-     * But it works for single-byte character languages.
-     */
-    public static int rawByteCompareTo(byte[] thisBytes, int thisStart, byte[] thatBytes, int thatStart) {
-        return compareTo(thisBytes, thisStart, thatBytes, thatStart, false, true);
+        return compareTo(thisBytes, thisStart, thisLength, thatBytes, thatStart, thatLength, false);
     }
 
     public static int lowerCaseCompareTo(byte[] thisBytes, int thisStart, byte[] thatBytes, int thatStart) {
-        return compareTo(thisBytes, thisStart, thatBytes, thatStart, true, false);
+        return compareTo(thisBytes, thisStart, thatBytes, thatStart, true);
     }
 
     // Certain type of string does not include lengthByte in the beginning and
     // the length of the given string is given explicitly as a parameter. (e.g., token in a string)
     public static int lowerCaseCompareTo(byte[] thisBytes, int thisStart, int thisLength, byte[] thatBytes,
             int thatStart, int thatLength) {
-        return compareTo(thisBytes, thisStart, thisLength, thatBytes, thatStart, thatLength, true, false);
+        return compareTo(thisBytes, thisStart, thisLength, thatBytes, thatStart, thatLength, true);
     }
 
     public static int hash(byte[] bytes, int start, int coefficient, int r) {
-        return hash(bytes, start, false, false, coefficient, r);
+        return hash(bytes, start, false, coefficient, r);
     }
 
     public static int hash(byte[] bytes, int start) {
-        return hash(bytes, start, false, false, 31, Integer.MAX_VALUE);
+        return hash(bytes, start, false, 31, Integer.MAX_VALUE);
     }
 
-    private static int hash(byte[] bytes, int start, boolean useLowerCase, boolean useRawByte, int coefficient, int r) {
+    private static int hash(byte[] bytes, int start, boolean useLowerCase, int coefficient, int r) {
         int utflen = getUTFLength(bytes, start);
         int sStart = start + getNumBytesToStoreLength(utflen);
-        return hash(bytes, sStart, utflen, useLowerCase, useRawByte, coefficient, r);
-    }
-
-    /**
-     * This function provides the raw bytes-based hash function for UTF8 strings.
-     * Note that the hash values may not deliver the correct ordering for certain languages that include 2 or 3 bytes characters.
-     * But it works for single-byte character languages.
-     */
-    public static int rawBytehash(byte[] bytes, int start) {
-        return hash(bytes, start, false, true, 31, Integer.MAX_VALUE);
+        return hash(bytes, sStart, utflen, useLowerCase, coefficient, r);
     }
 
     public static int lowerCaseHash(byte[] bytes, int start) {
-        return hash(bytes, start, true, false, 31, Integer.MAX_VALUE);
+        return hash(bytes, start, true, 31, Integer.MAX_VALUE);
     }
 
     // Certain type of string does not include lengthByte in the beginning and
     // the length of the given string is given explicitly as a parameter.
     public static int lowerCaseHash(byte[] bytes, int start, int length) {
-        return hash(bytes, start, length, true, false, 31, Integer.MAX_VALUE);
+        return hash(bytes, start, length, true, 31, Integer.MAX_VALUE);
     }
 
     public static String toString(byte[] bytes, int start) {
@@ -431,25 +413,24 @@ public class UTF8StringUtil {
         }
     }
 
-    private static int compareTo(byte[] thisBytes, int thisStart, byte[] thatBytes, int thatStart, boolean useLowerCase,
-            boolean useRawByte) {
+    private static int compareTo(byte[] thisBytes, int thisStart, byte[] thatBytes, int thatStart,
+            boolean useLowerCase) {
         int thisLength = getUTFLength(thisBytes, thisStart);
         int thatLength = getUTFLength(thatBytes, thatStart);
         int thisActualStart = thisStart + getNumBytesToStoreLength(thisLength);
         int thatActualStart = thatStart + getNumBytesToStoreLength(thatLength);
-        return compareTo(thisBytes, thisActualStart, thisLength, thatBytes, thatActualStart, thatLength, useLowerCase,
-                useRawByte);
+        return compareTo(thisBytes, thisActualStart, thisLength, thatBytes, thatActualStart, thatLength, useLowerCase);
     }
 
     private static int compareTo(byte[] thisBytes, int thisActualStart, int thisLength, byte[] thatBytes,
-            int thatActualStart, int thatLength, boolean useLowerCase, boolean useRawByte) {
+            int thatActualStart, int thatLength, boolean useLowerCase) {
         int c1 = 0;
         int c2 = 0;
         // Identical bytes decode to identical chars, so skip the shared prefix with a vectorized mismatch and decode
         // only from the char containing the first differing byte. Sorted keys (e.g. zero-padded ids) share most of
         // their bytes, and decoding them one char at a time dominated LSM merge scans. Strings that differ in their
         // first byte have no prefix to skip, and the loop below settles them faster than a mismatch call would.
-        if (!useLowerCase && !useRawByte && thisLength > 0 && thatLength > 0
+        if (!useLowerCase && thisLength > 0 && thatLength > 0
                 && thisBytes[thisActualStart] == thatBytes[thatActualStart]) {
             int m = Arrays.mismatch(thisBytes, thisActualStart, thisActualStart + thisLength, thatBytes,
                     thatActualStart, thatActualStart + thatLength);
@@ -468,18 +449,11 @@ public class UTF8StringUtil {
         }
 
         while (c1 < thisLength && c2 < thatLength) {
-            char ch1, ch2;
-            if (useRawByte) {
-                ch1 = (char) thisBytes[thisActualStart + c1];
-                ch2 = (char) thatBytes[thatActualStart + c2];
-            } else {
-                ch1 = charAt(thisBytes, thisActualStart + c1);
-                ch2 = charAt(thatBytes, thatActualStart + c2);
-
-                if (useLowerCase) {
-                    ch1 = Character.toLowerCase(ch1);
-                    ch2 = Character.toLowerCase(ch2);
-                }
+            char ch1 = charAt(thisBytes, thisActualStart + c1);
+            char ch2 = charAt(thatBytes, thatActualStart + c2);
+            if (useLowerCase) {
+                ch1 = Character.toLowerCase(ch1);
+                ch2 = Character.toLowerCase(ch2);
             }
 
             if (ch1 != ch2) {
@@ -491,20 +465,14 @@ public class UTF8StringUtil {
         return thisLength - thatLength;
     }
 
-    private static int hash(byte[] bytes, int start, int length, boolean useLowerCase, boolean useRawByte,
-            int coefficient, int r) {
+    private static int hash(byte[] bytes, int start, int length, boolean useLowerCase, int coefficient, int r) {
         int h = 0;
         int c = 0;
 
         while (c < length) {
-            char ch;
-            if (useRawByte) {
-                ch = (char) bytes[start + c];
-            } else {
-                ch = charAt(bytes, start + c);
-                if (useLowerCase) {
-                    ch = Character.toLowerCase(ch);
-                }
+            char ch = charAt(bytes, start + c);
+            if (useLowerCase) {
+                ch = Character.toLowerCase(ch);
             }
             h = (coefficient * h + ch) % r;
             c += charSize(bytes, start + c);

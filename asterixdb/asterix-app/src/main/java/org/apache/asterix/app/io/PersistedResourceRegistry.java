@@ -99,7 +99,6 @@ import org.apache.hyracks.data.std.primitive.FixedLengthTypeTrait;
 import org.apache.hyracks.data.std.primitive.FloatPointable;
 import org.apache.hyracks.data.std.primitive.IntegerPointable;
 import org.apache.hyracks.data.std.primitive.LongPointable;
-import org.apache.hyracks.data.std.primitive.RawUTF8StringPointable;
 import org.apache.hyracks.data.std.primitive.ShortPointable;
 import org.apache.hyracks.data.std.primitive.TaggedValuePointable;
 import org.apache.hyracks.data.std.primitive.UTF8StringLowercasePointable;
@@ -273,8 +272,6 @@ public class PersistedResourceRegistry implements IPersistedResourceRegistry {
         registeredClasses.put("FloatPointableFactory", FloatPointable.FloatPointableFactory.class);
         registeredClasses.put("IntegerPointableFactory", IntegerPointable.IntegerPointableFactory.class);
         registeredClasses.put("LongPointableFactory", LongPointable.LongPointableFactory.class);
-        registeredClasses.put("RawUTF8StringPointableFactory",
-                RawUTF8StringPointable.RawUTF8StringPointableFactory.class);
         registeredClasses.put("ShortPointableFactory", ShortPointable.ShortPointableFactory.class);
         registeredClasses.put("TaggedValuePointableFactory", TaggedValuePointable.TaggedValuePointableFactory.class);
         registeredClasses.put("UTF8StringLowercasePointableFactory",
