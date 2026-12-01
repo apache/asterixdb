@@ -42,8 +42,8 @@ public class FailedJobletCreationCleanupWork extends AbstractWork {
     public void run() {
         LOGGER.debug("Failed joblet creation cleaning up {}", jobId);
         try {
+            // the CC is notified once it asks this node to clean up the job (see CleanupJobletWork)
             ncs.removeJobParameterByteStore(jobId);
-            ncs.getClusterController(jobId.getCcId()).notifyJobletCleanup(jobId, ncs.getId());
         } catch (Exception e) {
             LOGGER.info(e);
         }
