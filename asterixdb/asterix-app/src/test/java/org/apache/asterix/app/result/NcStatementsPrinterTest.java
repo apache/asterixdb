@@ -84,6 +84,29 @@ public class NcStatementsPrinterTest {
         Assert.assertEquals(statements.toString(), 1, statements.get(0).get("statementId").asInt());
     }
 
+    /** Two statements that process the same number of objects each report it. */
+    @Test
+    public void statementsWithEqualMetricsEachReportThem() throws Exception {
+        Stats request = new Stats();
+        StatementInfo first = queryProcessing(1, request, 10);
+        StatementInfo second = queryProcessing(2, request, 10);
+        JsonNode statements = print(List.of(first, second));
+
+        Assert.assertEquals(statements.toString(), 10,
+                statements.get(0).get("metrics").get("processedObjects").asInt());
+        Assert.assertEquals(statements.toString(), 10,
+                statements.get(1).get("metrics").get("processedObjects").asInt());
+    }
+
+    /** A statement as the executor records it: with the stats of its own that the request kept while it ran. */
+    private static StatementInfo queryProcessing(int position, Stats request, long processedObjects) {
+        request.beginStatement();
+        request.setProcessedObjects(processedObjects);
+        StatementInfo statementInfo = new StatementInfo(position, Statement.Kind.QUERY, null, false, false);
+        statementInfo.setStats(request.endStatement());
+        return statementInfo;
+    }
+
     private static StatementInfo statement(int position, Statement.Kind kind) {
         StatementInfo statementInfo = new StatementInfo(position, kind, null, false, false);
         statementInfo.setStats(new Stats());

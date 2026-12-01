@@ -451,12 +451,11 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
                     statementPosition++;
                 }
                 // recorded before the statement runs, so that a statement that fails is reported too
-                StatementInfo statementInfo =
-                        beginStatement(outMetadata, synthetic ? 0 : statementPosition, stmt, multiStatementRequest);
+                StatementInfo statementInfo = beginStatement(outMetadata, stats, synthetic ? 0 : statementPosition,
+                        stmt, multiStatementRequest);
                 // staged for the job this statement submits, so that the request's record says which
                 // statement each of its jobs ran
                 ((ClientRequest) clientRequest).setStatementPosition(synthetic ? 0 : statementPosition);
-                final Stats statsBeforeStatement = stats.snapshot();
                 try {
                     validateStatement(stmt, requestParameters);
                     switch (kind) {
@@ -664,10 +663,10 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
                     }
                 } catch (Exception e) {
                     Exception failure = asCancellation(e, clientRequest, reqId);
-                    endStatement(statementInfo, statsBeforeStatement, stats, failure);
+                    endStatement(statementInfo, stats, failure);
                     throw failure;
                 }
-                endStatement(statementInfo, statsBeforeStatement, stats, null);
+                endStatement(statementInfo, stats, null);
                 if (shouldInvalidateQueryPlanCache(stmt)) {
                     queryPlanCache.clear();
                 }
@@ -704,7 +703,7 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
      * @param position the statement's position among the client's, 0 for the request's own
      * @return the record, or null when the request is not reported statement by statement
      */
-    private StatementInfo beginStatement(ResultMetadata outMetadata, int position, Statement stmt,
+    private StatementInfo beginStatement(ResultMetadata outMetadata, Stats stats, int position, Statement stmt,
             boolean multiStatementRequest) {
         if (outMetadata == null || !multiStatementRequest) {
             return null;
@@ -719,6 +718,7 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
         warningsRaisedBeforeStatement = warningCollector.getTotalWarningsCount();
         allowWarningsForStatement();
         apiFramework.getExecutionPlans().clear();
+        stats.beginStatement();
         return statementInfo;
     }
 
@@ -746,11 +746,11 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
      *
      * @param statementInfo the record, null when the request is not reported statement by statement
      */
-    private void endStatement(StatementInfo statementInfo, Stats statsBeforeStatement, Stats stats, Exception error) {
+    private void endStatement(StatementInfo statementInfo, Stats stats, Exception error) {
         if (statementInfo == null) {
             return;
         }
-        Stats statementStats = stats.since(statsBeforeStatement);
+        Stats statementStats = stats.endStatement();
         statementInfo.setError(error);
         // the statement started from no plans, so what the request holds now is its own; the request's are put back
         ExecutionPlans requestPlans = apiFramework.getExecutionPlans();

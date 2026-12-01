@@ -293,12 +293,31 @@ public interface IStatementExecutor {
         private long cloudPagesReadCount;
         private long cloudPagesPersistedCount;
         private boolean cachedPlan;
+        // the stats of the statement being run: every figure recorded here is recorded there as well
+        private transient Stats statement;
+
+        /** Starts a statement of this request. It gets stats of its own, holding what is recorded until it ends. */
+        public void beginStatement() {
+            statement = new Stats();
+            statement.profileType = profileType;
+            statement.bufferCacheHitRatio = Double.NaN; // as for a job that read no page; a job sets its own
+        }
+
+        /** Ends the statement begun last. Returns what it recorded, null where none was begun. */
+        public Stats endStatement() {
+            Stats ended = statement;
+            statement = null;
+            return ended;
+        }
 
         public long getCount() {
             return count;
         }
 
         public void setCount(long count) {
+            if (statement != null) {
+                statement.count += count - this.count;
+            }
             this.count = count;
         }
 
@@ -307,6 +326,9 @@ public interface IStatementExecutor {
         }
 
         public void setSize(long size) {
+            if (statement != null) {
+                statement.size += size - this.size;
+            }
             this.size = size;
         }
 
@@ -319,6 +341,9 @@ public interface IStatementExecutor {
         }
 
         public void setProcessedObjects(long processedObjects) {
+            if (statement != null) {
+                statement.processedObjects = processedObjects;
+            }
             this.processedObjects = processedObjects;
         }
 
@@ -328,21 +353,34 @@ public interface IStatementExecutor {
 
         /** Replaces the count, for a caller that knows the request's warnings better than its running total. */
         public void setTotalWarningsCount(long totalWarningsCount) {
+            if (statement != null) {
+                statement.totalWarningsCount += totalWarningsCount - this.totalWarningsCount;
+            }
             this.totalWarningsCount = totalWarningsCount;
         }
 
         public void updateTotalWarningsCount(long delta) {
             if (delta <= Long.MAX_VALUE - totalWarningsCount) {
+                if (statement != null) {
+                    statement.totalWarningsCount += delta;
+                }
                 totalWarningsCount += delta;
             }
         }
 
         public void setQueueWaitTimeNanos(long queueWaitTimeNanos) {
+            if (statement != null) {
+                statement.queueWaitTime = queueWaitTimeNanos;
+            }
             this.queueWaitTime = queueWaitTimeNanos;
         }
 
         public void setJobProfile(ObjectNode profile) {
-            this.profile = new Profile(profile);
+            Profile jobProfile = new Profile(profile);
+            if (statement != null) {
+                statement.profile = jobProfile;
+            }
+            this.profile = jobProfile;
         }
 
         public ObjectNode getJobProfile() {
@@ -358,6 +396,9 @@ public interface IStatementExecutor {
         }
 
         public void setCompileTimeNanos(long compileTimeNanos) {
+            if (statement != null) {
+                statement.compileTime = compileTimeNanos;
+            }
             this.compileTime = compileTimeNanos;
         }
 
@@ -366,6 +407,9 @@ public interface IStatementExecutor {
         }
 
         public void setBufferCacheHitRatio(double bufferCacheHitRatio) {
+            if (statement != null) {
+                statement.bufferCacheHitRatio = bufferCacheHitRatio;
+            }
             this.bufferCacheHitRatio = bufferCacheHitRatio;
         }
 
@@ -374,6 +418,9 @@ public interface IStatementExecutor {
         }
 
         public void setBufferCachePageReadCount(long bufferCachePageReadCount) {
+            if (statement != null) {
+                statement.bufferCachePageReadCount = bufferCachePageReadCount;
+            }
             this.bufferCachePageReadCount = bufferCachePageReadCount;
         }
 
@@ -382,6 +429,9 @@ public interface IStatementExecutor {
         }
 
         public void setCloudReadRequestsCount(long cloudReadRequestsCount) {
+            if (statement != null) {
+                statement.cloudReadRequestsCount = cloudReadRequestsCount;
+            }
             this.cloudReadRequestsCount = cloudReadRequestsCount;
         }
 
@@ -390,6 +440,9 @@ public interface IStatementExecutor {
         }
 
         public void setCloudPagesReadCount(long cloudPagesReadCount) {
+            if (statement != null) {
+                statement.cloudPagesReadCount = cloudPagesReadCount;
+            }
             this.cloudPagesReadCount = cloudPagesReadCount;
         }
 
@@ -398,56 +451,10 @@ public interface IStatementExecutor {
         }
 
         public void setCloudPagesPersistedCount(long cloudPagesPersistedCount) {
+            if (statement != null) {
+                statement.cloudPagesPersistedCount = cloudPagesPersistedCount;
+            }
             this.cloudPagesPersistedCount = cloudPagesPersistedCount;
-        }
-
-        /** A copy, to hold the figures reached before a statement ran while this instance goes on accumulating. */
-        public Stats snapshot() {
-            Stats copy = new Stats();
-            copy.count = count;
-            copy.size = size;
-            copy.processedObjects = processedObjects;
-            copy.queueWaitTime = queueWaitTime;
-            copy.profile = profile;
-            copy.profileType = profileType;
-            copy.totalWarningsCount = totalWarningsCount;
-            copy.compileTime = compileTime;
-            copy.bufferCacheHitRatio = bufferCacheHitRatio;
-            copy.bufferCachePageReadCount = bufferCachePageReadCount;
-            copy.cloudReadRequestsCount = cloudReadRequestsCount;
-            copy.cloudPagesReadCount = cloudPagesReadCount;
-            copy.cloudPagesPersistedCount = cloudPagesPersistedCount;
-            return copy;
-        }
-
-        /**
-         * What the statement that ran since {@code before} contributed. Only the row count, size and warning count
-         * accumulate over a request; every other figure describes one job, so it is already this statement's - or,
-         * where it has not changed, belongs to an earlier statement and this one produced none of its own.
-         */
-        public Stats since(Stats before) {
-            Stats delta = snapshot();
-            delta.count -= before.count;
-            delta.size -= before.size;
-            delta.totalWarningsCount -= before.totalWarningsCount;
-            delta.compileTime = ownOrNone(compileTime, before.compileTime);
-            delta.queueWaitTime = ownOrNone(queueWaitTime, before.queueWaitTime);
-            delta.processedObjects = ownOrNone(processedObjects, before.processedObjects);
-            delta.cloudReadRequestsCount = ownOrNone(cloudReadRequestsCount, before.cloudReadRequestsCount);
-            delta.cloudPagesReadCount = ownOrNone(cloudPagesReadCount, before.cloudPagesReadCount);
-            delta.cloudPagesPersistedCount = ownOrNone(cloudPagesPersistedCount, before.cloudPagesPersistedCount);
-            if (bufferCachePageReadCount == before.bufferCachePageReadCount) {
-                delta.bufferCachePageReadCount = 0;
-                delta.bufferCacheHitRatio = Double.NaN;
-            }
-            if (profile == before.profile) {
-                delta.profile = null; // unchanged means the previous statement's profile, not this one's
-            }
-            return delta;
-        }
-
-        private static long ownOrNone(long now, long before) {
-            return now == before ? 0 : now;
         }
 
         public long getCloudPagesPersistedCount() {
@@ -459,6 +466,9 @@ public interface IStatementExecutor {
         }
 
         public void setCachedPlan(boolean cachedPlan) {
+            if (statement != null) {
+                statement.cachedPlan = cachedPlan;
+            }
             this.cachedPlan = cachedPlan;
         }
     }
