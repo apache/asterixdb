@@ -357,6 +357,7 @@ public class QueryServiceServlet extends AbstractQueryApiServlet {
                 stats.getBufferCacheHitRatio(), stats.getBufferCachePageReadCount(), stats.getCloudReadRequestsCount(),
                 stats.getCloudPagesReadCount(), stats.getCloudPagesPersistedCount());
         metrics.setMutationCount(stats.getMutationCount());
+        metrics.setLockWaitTimeNanos(stats.getLockWaitTimeNanos());
         metrics.setRequestQueueTimeNanos(executionState.getRequestQueueTimeNanos());
         responsePrinter.addFooterPrinter(new CachedPlanPrinter(stats.isCachedPlan()));
         if (ResultDelivery.ASYNC != delivery) {
@@ -370,7 +371,8 @@ public class QueryServiceServlet extends AbstractQueryApiServlet {
             responsePrinter.addFooterPrinter(new MetricsPrinter(metrics, resultCharset,
                     Set.of(MetricsPrinter.Metrics.ELAPSED_TIME, MetricsPrinter.Metrics.QUEUE_WAIT_TIME,
                             MetricsPrinter.Metrics.REQUEST_QUEUE_TIME, MetricsPrinter.Metrics.COMPILE_TIME,
-                            MetricsPrinter.Metrics.WARNING_COUNT, MetricsPrinter.Metrics.ERROR_COUNT)));
+                            MetricsPrinter.Metrics.LOCK_WAIT_TIME, MetricsPrinter.Metrics.WARNING_COUNT,
+                            MetricsPrinter.Metrics.ERROR_COUNT)));
         }
 
         if (isPrintingProfile(stats)) {

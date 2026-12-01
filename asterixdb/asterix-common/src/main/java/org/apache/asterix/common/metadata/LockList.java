@@ -36,6 +36,7 @@ public class LockList {
     private final List<MutablePair<IMetadataLock, IMetadataLock.Mode>> locks = new ArrayList<>();
     private final Map<IMetadataLock.LockKey, Integer> indexes = new HashMap<>();
     private boolean lockPhase = true;
+    private long waitNanos;
 
     /**
      * Acquires a lock.
@@ -62,6 +63,7 @@ public class LockList {
         if (isContained(mode, lock)) {
             return;
         }
+        long start = System.nanoTime();
         try {
             if (interruptibly) {
                 lock.lockInterruptibly(mode);
@@ -71,6 +73,8 @@ public class LockList {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new AsterixException(e);
+        } finally {
+            waitNanos += System.nanoTime() - start;
         }
         indexes.put(lock.getKey(), locks.size());
         locks.add(MutablePair.of(lock, mode));
@@ -104,7 +108,12 @@ public class LockList {
         if (from == to) {
             return;
         }
-        lock.upgrade(from, to);
+        long start = System.nanoTime();
+        try {
+            lock.upgrade(from, to);
+        } finally {
+            waitNanos += System.nanoTime() - start;
+        }
         pair.setRight(to);
     }
 
@@ -142,6 +151,24 @@ public class LockList {
     public void reset() {
         unlock();
         lockPhase = true;
+    }
+
+    /**
+     * @return the time spent acquiring locks through this list, in nanoseconds. It is kept across
+     *         {@link #unlock()} and {@link #reset()}, so it covers every pass of a statement that locks again.
+     */
+    public long getWaitNanos() {
+        return waitNanos;
+    }
+
+    /**
+     * Counts time spent acquiring a lock that is not kept in this list.
+     *
+     * @param nanos
+     *            the time waited, in nanoseconds
+     */
+    public void addWaitNanos(long nanos) {
+        waitNanos += nanos;
     }
 
     @Override

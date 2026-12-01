@@ -36,6 +36,7 @@ public class ResponseMetrics {
     private long cloudPagesReadCount;
     private long cloudPagesPersistedCount;
     private long mutationCount = -1;
+    private long lockWaitTime = -1;
     private long requestQueueTime = -1;
 
     private ResponseMetrics() {
@@ -90,6 +91,16 @@ public class ResponseMetrics {
 
     public ResponseMetrics setMutationCount(long mutationCount) {
         this.mutationCount = mutationCount;
+        return this;
+    }
+
+    /** @return the time spent waiting for metadata and compilation locks, negative where that is not reported */
+    public long getLockWaitTimeNanos() {
+        return lockWaitTime;
+    }
+
+    public ResponseMetrics setLockWaitTimeNanos(long lockWaitTimeNanos) {
+        this.lockWaitTime = lockWaitTimeNanos;
         return this;
     }
 

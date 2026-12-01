@@ -62,6 +62,7 @@ public class RequestQueueTimeResponseTest {
     // a request starts waiting some time after the lock is taken, so it reports less than the hold
     private static final long MIN_REPORTED_NANOS = TimeUnit.MILLISECONDS.toNanos(HOLD_MILLIS / 2);
     private static final Pattern REQUEST_QUEUE_TIME = Pattern.compile("\"requestQueueTime\"\\s*:\\s*\"([^\"]+)\"");
+    private static final Pattern LOCK_WAIT_TIME = Pattern.compile("\"lockWaitTime\"\\s*:\\s*\"([^\"]+)\"");
     private static final ExecutorService executor = Executors.newFixedThreadPool(REQUESTS);
 
     @BeforeClass
@@ -122,11 +123,14 @@ public class RequestQueueTimeResponseTest {
             String body = response.get(2, TimeUnit.MINUTES);
             assertSuccess(body);
             long queueWait = nanos(REQUEST_QUEUE_TIME, body);
-            // a request waited for a thread or, having got one, for the lock; only the first is time in the queue
+            long lockWait = nanos(LOCK_WAIT_TIME, body);
+            // a request waited for a thread or, having got one, for the lock; it reports each as what it was
             if (queueWait >= MIN_REPORTED_NANOS) {
                 queued++;
+                Assert.assertTrue(body, lockWait < MIN_REPORTED_NANOS);
             } else {
                 started++;
+                Assert.assertTrue(body, lockWait >= MIN_REPORTED_NANOS);
             }
             // and no more than it could have waited
             Assert.assertTrue(body, queueWait < System.nanoTime() - start);

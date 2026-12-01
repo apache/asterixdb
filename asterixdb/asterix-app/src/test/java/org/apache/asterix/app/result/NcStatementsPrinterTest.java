@@ -84,6 +84,31 @@ public class NcStatementsPrinterTest {
         Assert.assertEquals(statements.toString(), 1, statements.get(0).get("statementId").asInt());
     }
 
+    /** A statement reports the time it waited for its own locks, whatever the statements before it waited. */
+    @Test
+    public void eachStatementReportsItsOwnLockWaitTime() throws Exception {
+        Stats requestStats = new Stats();
+        StatementInfo first = statement(1, Statement.Kind.UPSERT);
+        requestStats.beginStatement();
+        requestStats.addLockWaitTimeNanos(2_000_000_000L);
+        first.setStats(requestStats.endStatement());
+        // the same wait again, which a figure that is set rather than added to would report as none
+        StatementInfo second = statement(2, Statement.Kind.UPSERT);
+        requestStats.beginStatement();
+        requestStats.addLockWaitTimeNanos(2_000_000_000L);
+        second.setStats(requestStats.endStatement());
+        StatementInfo third = statement(3, Statement.Kind.QUERY);
+        requestStats.beginStatement();
+        third.setStats(requestStats.endStatement());
+        JsonNode statements = print(List.of(first, second, third));
+
+        Assert.assertEquals(statements.toString(), "2s", statements.get(0).get("metrics").get("lockWaitTime").asText());
+        Assert.assertEquals(statements.toString(), "2s", statements.get(1).get("metrics").get("lockWaitTime").asText());
+        Assert.assertEquals(statements.toString(), "0ns",
+                statements.get(2).get("metrics").get("lockWaitTime").asText());
+        Assert.assertEquals(4_000_000_000L, requestStats.getLockWaitTimeNanos());
+    }
+
     /** A statement reports the records it wrote itself: zero for DML that wrote nothing, and nothing for a query. */
     @Test
     public void eachStatementReportsItsOwnMutationCount() throws Exception {

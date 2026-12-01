@@ -15,6 +15,7 @@
 \s*\Q"executionTime": "\E[^"]+\Q",\E
 \s*\Q"compileTime": "\E[^"]+\Q",\E
 \s*\Q"queueWaitTime": "\E[^"]+\Q",\E
+\s*\Q"lockWaitTime": "\E[^"]+\Q",\E
 \s*\Q"requestQueueTime": "\E[^"]+\Q",\E
 \s*\Q"resultCount": \E[0-9]+\Q,\E
 \s*\Q"resultSize": \E[0-9]+\Q,\E

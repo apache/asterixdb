@@ -112,6 +112,7 @@ import org.apache.asterix.common.metadata.DataverseName;
 import org.apache.asterix.common.metadata.DependencyFullyQualifiedName;
 import org.apache.asterix.common.metadata.IDataset;
 import org.apache.asterix.common.metadata.IMetadataLockUtil;
+import org.apache.asterix.common.metadata.LockList;
 import org.apache.asterix.common.metadata.MetadataConstants;
 import org.apache.asterix.common.metadata.MetadataUtil;
 import org.apache.asterix.common.metadata.Namespace;
@@ -667,9 +668,11 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
                     }
                 } catch (Exception e) {
                     Exception failure = asCancellation(e, clientRequest, reqId);
+                    stats.addLockWaitTimeNanos(metadataProvider.getLocks().getWaitNanos());
                     endStatement(statementInfo, stats, failure);
                     throw failure;
                 }
+                stats.addLockWaitTimeNanos(metadataProvider.getLocks().getWaitNanos());
                 endStatement(statementInfo, stats, null);
                 if (shouldInvalidateQueryPlanCache(stmt)) {
                     queryPlanCache.clear();
@@ -4604,7 +4607,7 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
         boolean compilationLocked = false;
         Stats stats = requestParameters.getStats();
         try {
-            lockCompilationInterruptibly();
+            lockCompilationInterruptibly(metadataProvider.getLocks());
             compilationLocked = true;
             lockUtil.insertDeleteUpsertBegin(lockManager, metadataProvider.getLocks(), databaseName, dataverseName,
                     datasetName);
@@ -4710,7 +4713,7 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
             @Override
             public void lock() throws RuntimeDataException, InterruptedException {
                 try {
-                    compilationLock.readLock().lockInterruptibly();
+                    lockCompilationInterruptibly(metadataProvider.getLocks());
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     ensureNotCancelled(clientRequest, reqId);
@@ -4817,7 +4820,7 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
         final IMetadataLocker locker = new IMetadataLocker() {
             @Override
             public void lock() throws AlgebricksException, InterruptedException {
-                lockCompilationInterruptibly();
+                lockCompilationInterruptibly(metadataProvider.getLocks());
                 try {
                     lockUtil.insertDeleteUpsertBegin(lockManager, metadataProvider.getLocks(), databaseName,
                             dataverseName, datasetName);
@@ -4940,7 +4943,7 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
         boolean compilationLocked = false;
         Stats stats = requestParameters.getStats();
         try {
-            lockCompilationInterruptibly();
+            lockCompilationInterruptibly(metadataProvider.getLocks());
             compilationLocked = true;
             lockUtil.insertDeleteUpsertBegin(lockManager, metadataProvider.getLocks(), databaseName, dataverseName,
                     datasetName);
@@ -6096,7 +6099,7 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
             @Override
             public void lock() throws RuntimeDataException, InterruptedException {
                 try {
-                    compilationLock.readLock().lockInterruptibly();
+                    lockCompilationInterruptibly(metadataProvider.getLocks());
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     ensureNotCancelled(clientRequest, reqId);
@@ -6890,12 +6893,16 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
     }
 
     /** Takes the compilation read lock, so that a holder of its write lock knows no DML job is compiling or running. */
-    private void lockCompilationInterruptibly() throws InterruptedException {
+    private void lockCompilationInterruptibly(LockList locks) throws InterruptedException {
+        long start = System.nanoTime();
         try {
             compilationLock.readLock().lockInterruptibly();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw e;
+        } finally {
+            // the compilation lock is not kept in a statement's lock list, so the wait for it is added by hand
+            locks.addWaitNanos(System.nanoTime() - start);
         }
     }
 

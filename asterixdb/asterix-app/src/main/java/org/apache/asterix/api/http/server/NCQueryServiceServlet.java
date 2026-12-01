@@ -304,6 +304,7 @@ public class NCQueryServiceServlet extends QueryServiceServlet {
         if (responseStats.getMutationCount() >= 0) {
             stats.addMutationCount(responseStats.getMutationCount());
         }
+        stats.addLockWaitTimeNanos(responseStats.getLockWaitTimeNanos());
         stats.updateTotalWarningsCount(responseStats.getTotalWarningsCount());
         stats.setCompileTimeNanos(responseStats.getCompileTimeNanos());
         stats.setQueueWaitTimeNanos(responseStats.getQueueWaitTimeNanos());

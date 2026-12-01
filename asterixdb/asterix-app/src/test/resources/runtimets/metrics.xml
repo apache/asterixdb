@@ -101,6 +101,11 @@
       </compilation-unit>
     </test-case>
     <test-case FilePath="metrics">
+      <compilation-unit name="lock-wait-time">
+        <output-dir compare="Text">lock-wait-time</output-dir>
+      </compilation-unit>
+    </test-case>
+    <test-case FilePath="metrics">
       <compilation-unit name="request-queue-time">
         <output-dir compare="Text">request-queue-time</output-dir>
       </compilation-unit>

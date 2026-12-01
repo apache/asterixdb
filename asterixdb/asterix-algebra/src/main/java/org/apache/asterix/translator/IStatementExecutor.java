@@ -296,6 +296,7 @@ public interface IStatementExecutor {
         private long mutationCount;
         // tells a statement that wrote nothing from one that is not DML
         private int mutationJobs;
+        private long lockWaitTime;
         // the stats of the statement being run: every figure recorded here is recorded there as well
         private transient Stats statement;
 
@@ -363,6 +364,19 @@ public interface IStatementExecutor {
             }
             mutationCount += count;
             mutationJobs++;
+        }
+
+        /** @return the time spent waiting for metadata and compilation locks so far, in nanoseconds */
+        public long getLockWaitTimeNanos() {
+            return lockWaitTime;
+        }
+
+        /** Adds the time a statement spent waiting for its metadata and compilation locks. */
+        public void addLockWaitTimeNanos(long lockWaitTimeNanos) {
+            if (statement != null) {
+                statement.lockWaitTime += lockWaitTimeNanos;
+            }
+            lockWaitTime += lockWaitTimeNanos;
         }
 
         public long getTotalWarningsCount() {

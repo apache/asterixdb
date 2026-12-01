@@ -9,6 +9,7 @@
 		"executionTime": "R{.*}",
 		"compileTime": "R{.*}",
 		"queueWaitTime": "R{.*}",
+		"lockWaitTime": "R{.*}",
 		"requestQueueTime": "R{.*}",
 		"resultCount": 0,
 		"resultSize": 0,
