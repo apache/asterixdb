@@ -28,6 +28,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.io.UTFDataFormatException;
 import java.lang.ref.SoftReference;
+import java.util.Arrays;
 import java.util.Objects;
 
 import org.apache.hyracks.api.exceptions.HyracksDataException;
@@ -444,6 +445,27 @@ public class UTF8StringUtil {
             int thatActualStart, int thatLength, boolean useLowerCase, boolean useRawByte) {
         int c1 = 0;
         int c2 = 0;
+        // Identical bytes decode to identical chars, so skip the shared prefix with a vectorized mismatch and decode
+        // only from the char containing the first differing byte. Sorted keys (e.g. zero-padded ids) share most of
+        // their bytes, and decoding them one char at a time dominated LSM merge scans. Strings that differ in their
+        // first byte have no prefix to skip, and the loop below settles them faster than a mismatch call would.
+        if (!useLowerCase && !useRawByte && thisLength > 0 && thatLength > 0
+                && thisBytes[thisActualStart] == thatBytes[thatActualStart]) {
+            int m = Arrays.mismatch(thisBytes, thisActualStart, thisActualStart + thisLength, thatBytes,
+                    thatActualStart, thatActualStart + thatLength);
+            if (m < 0) {
+                return 0;
+            }
+            // the shared prefix fixes the char boundaries up to m in both strings; read the byte at m from a string
+            // that has one
+            byte[] b = m < thisLength ? thisBytes : thatBytes;
+            int s = m < thisLength ? thisActualStart : thatActualStart;
+            while (m > 0 && (b[s + m] & 0xC0) == 0x80) {
+                m--;
+            }
+            c1 = m;
+            c2 = m;
+        }
 
         while (c1 < thisLength && c2 < thatLength) {
             char ch1, ch2;
