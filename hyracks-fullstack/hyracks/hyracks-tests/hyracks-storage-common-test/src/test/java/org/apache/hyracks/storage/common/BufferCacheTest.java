@@ -552,6 +552,33 @@ public class BufferCacheTest {
     }
 
     @Test
+    public void loweringTheDescriptorBoundReleasesStraightAwayTest() throws Exception {
+        final int numFiles = 16;
+        BufferCache bufferCache = createDescriptorBoundedCache(NUM_PAGES, 64);
+        List<Integer> fileIds = new ArrayList<>();
+        for (int i = 0; i < numFiles; i++) {
+            fileIds.add(createFileWithPage(bufferCache, true));
+        }
+        Assert.assertEquals(numFiles, bufferCache.getOpenDescriptorCount());
+
+        // nothing further is opened, so only the change itself can start the release
+        bufferCache.setMaxOpenDescriptors(4);
+        Assert.assertEquals(4, bufferCache.getMaxOpenDescriptors());
+        awaitTrue("descriptors to be released", () -> bufferCache.getOpenDescriptorCount() <= 4);
+        Assert.assertEquals(numFiles, bufferCache.getOpenFileCount());
+
+        bufferCache.setMaxOpenDescriptors(Integer.MAX_VALUE);
+        for (int fileId : fileIds) {
+            verifyPage(bufferCache, fileId);
+        }
+        Assert.assertThrows(IllegalArgumentException.class, () -> bufferCache.setMaxOpenDescriptors(0));
+        for (int fileId : fileIds) {
+            bufferCache.closeFile(fileId);
+        }
+        bufferCache.close();
+    }
+
+    @Test
     public void releasedDescriptorsAreReopenedOnNextIoTest() throws Exception {
         final int maxOpenDescriptors = 4;
         final int numFiles = 16;

@@ -25,4 +25,11 @@ import org.apache.hyracks.storage.common.buffercache.IRateLimiter;
 
 public interface IDiskWriteRateLimiterProvider {
     IRateLimiter getRateLimiter(INCServiceContext serviceCtx, IResource resource) throws HyracksDataException;
+
+    /**
+     * Changes the write rate of every limiter handed out, including those already in use.
+     *
+     * @param bytesPerSecond the new rate; 0 or less removes the limit
+     */
+    void setWriteRateLimit(long bytesPerSecond);
 }

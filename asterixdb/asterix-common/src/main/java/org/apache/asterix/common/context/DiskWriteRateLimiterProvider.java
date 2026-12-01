@@ -33,20 +33,48 @@ import org.apache.hyracks.storage.common.buffercache.SleepRateLimiter;
 
 public class DiskWriteRateLimiterProvider implements IDiskWriteRateLimiterProvider {
     // stores the write rate limiter for each NC partition
-    private final Map<Integer, IRateLimiter> limiters = new HashMap<>();
+    private final Map<Integer, AdjustableRateLimiter> limiters = new HashMap<>();
 
     @Override
     public synchronized IRateLimiter getRateLimiter(INCServiceContext serviceCtx, IResource resource)
             throws HyracksDataException {
         int partition = StoragePathUtil.getPartitionNumFromRelativePath(resource.getPath());
-        IRateLimiter limiter = limiters.get(partition);
+        AdjustableRateLimiter limiter = limiters.get(partition);
         if (limiter == null) {
             INcApplicationContext appCtx = (INcApplicationContext) serviceCtx.getApplicationContext();
-            long writeRateLimit = appCtx.getStorageProperties().getWriteRateLimit();
-            limiter = SleepRateLimiter.create(writeRateLimit);
+            limiter = new AdjustableRateLimiter(
+                    SleepRateLimiter.create(appCtx.getStorageProperties().getWriteRateLimit()));
             limiters.put(partition, limiter);
         }
         return limiter;
     }
 
+    @Override
+    public synchronized void setWriteRateLimit(long bytesPerSecond) {
+        for (AdjustableRateLimiter limiter : limiters.values()) {
+            limiter.delegate = SleepRateLimiter.create(bytesPerSecond);
+        }
+    }
+
+    /**
+     * Callers keep the limiter they are given for as long as they write, so a change of rate has to reach them
+     * through it. A rate cannot simply be set on the delegate: an unlimited one has nothing to set it on.
+     */
+    private static final class AdjustableRateLimiter implements IRateLimiter {
+        private volatile IRateLimiter delegate;
+
+        private AdjustableRateLimiter(IRateLimiter delegate) {
+            this.delegate = delegate;
+        }
+
+        @Override
+        public void setRate(double ratePerSecond) {
+            delegate.setRate(ratePerSecond);
+        }
+
+        @Override
+        public void request(int numOfPermits) throws HyracksDataException {
+            delegate.request(numOfPermits);
+        }
+    }
 }

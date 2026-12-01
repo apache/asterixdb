@@ -23,6 +23,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ThreadFactory;
+import java.util.function.IntSupplier;
 
 import org.apache.hyracks.storage.am.lsm.common.api.IIoOperationFailedCallback;
 import org.apache.hyracks.storage.am.lsm.common.api.ILSMIOOperation;
@@ -53,12 +54,20 @@ public class GreedyScheduler extends AbstractAsynchronousScheduler {
         }
 
         @Override
+        public ILSMIOOperationScheduler createIoScheduler(ThreadFactory threadFactory,
+                IIoOperationFailedCallback callback, int maxNumRunningFlushes, IntSupplier maxNumScheduledMerges,
+                int maxNumRunningMerges) {
+            return new GreedyScheduler(threadFactory, callback, maxNumRunningFlushes, maxNumScheduledMerges,
+                    maxNumRunningMerges);
+        }
+
+        @Override
         public String getName() {
             return "greedy";
         }
     };
 
-    private final int maxNumScheduledMerges;
+    private final IntSupplier maxNumScheduledMerges;
     private final int maxNumRunningMerges;
 
     private int numScheduledMerges;
@@ -67,6 +76,16 @@ public class GreedyScheduler extends AbstractAsynchronousScheduler {
 
     public GreedyScheduler(ThreadFactory threadFactory, IIoOperationFailedCallback callback, int maxNumRunningFlushes,
             int maxNumScheduledMerges, int maxNumRunningMerges) {
+        this(threadFactory, callback, maxNumRunningFlushes, () -> maxNumScheduledMerges, maxNumRunningMerges);
+    }
+
+    /**
+     * @param maxNumScheduledMerges
+     *            read each time a merge is scheduled or completes; a lower value takes effect as scheduled merges
+     *            complete, without cancelling any
+     */
+    public GreedyScheduler(ThreadFactory threadFactory, IIoOperationFailedCallback callback, int maxNumRunningFlushes,
+            IntSupplier maxNumScheduledMerges, int maxNumRunningMerges) {
         super(threadFactory, callback, maxNumRunningFlushes);
         this.maxNumScheduledMerges = maxNumScheduledMerges;
         this.maxNumRunningMerges = maxNumRunningMerges;
@@ -76,7 +95,7 @@ public class GreedyScheduler extends AbstractAsynchronousScheduler {
     protected void scheduleMerge(ILSMIOOperation operation) {
         operation.pause();
         synchronized (executor) {
-            if (numScheduledMerges >= maxNumScheduledMerges) {
+            if (numScheduledMerges >= maxNumScheduledMerges.getAsInt()) {
                 waitingMergeOperations.add(operation);
             } else {
                 doScheduleMerge(operation);
@@ -130,7 +149,9 @@ public class GreedyScheduler extends AbstractAsynchronousScheduler {
             runningMergeOperations.remove(id);
             numScheduledMerges--;
 
-            if (!waitingMergeOperations.isEmpty() && numScheduledMerges < maxNumScheduledMerges) {
+            // a loop rather than one at a time, so that a raised limit is taken up as soon as any merge completes
+            int maxScheduled = maxNumScheduledMerges.getAsInt();
+            while (!waitingMergeOperations.isEmpty() && numScheduledMerges < maxScheduled) {
                 doScheduleMerge(waitingMergeOperations.poll());
             }
             if (runningMergeOperations.size() < maxNumRunningMerges) {

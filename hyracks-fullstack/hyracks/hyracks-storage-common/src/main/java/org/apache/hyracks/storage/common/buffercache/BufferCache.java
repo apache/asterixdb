@@ -80,10 +80,10 @@ public class BufferCache implements IBufferCacheInternal, ILifeCycleComponent, I
     public static final boolean DEBUG = false;
 
     private final int pageSize;
-    private final int maxOpenFiles;
+    private volatile int maxOpenFiles;
     private final IBufferCacheReadContext defaultContext;
-    private final int maxOpenDescriptors;
-    private final int descriptorLowWatermark;
+    private volatile int maxOpenDescriptors;
+    private volatile int descriptorLowWatermark;
     final IIOManager ioManager;
     private final CacheBucket[] pageMap;
     private final IPageReplacementStrategy pageReplacementStrategy;
@@ -151,8 +151,7 @@ public class BufferCache implements IBufferCacheInternal, ILifeCycleComponent, I
         this.maxOpenFiles = maxOpenFiles;
         this.defaultContext = defaultContext;
         this.maxOpenDescriptors = maxOpenDescriptors;
-        // release a tenth of the bound at a time, so passes are rare
-        this.descriptorLowWatermark = maxOpenDescriptors - Math.max(1, maxOpenDescriptors / 10);
+        this.descriptorLowWatermark = lowWatermark(maxOpenDescriptors);
         pageReplacementStrategy.setBufferCache(this);
         pageMap = new CacheBucket[pageReplacementStrategy.getMaxAllowedNumPages() * MAP_FACTOR + 1];
         for (int i = 0; i < pageMap.length; ++i) {
@@ -1570,6 +1569,43 @@ public class BufferCache implements IBufferCacheInternal, ILifeCycleComponent, I
      */
     public int getMaxOpenDescriptors() {
         return maxOpenDescriptors;
+    }
+
+    /**
+     * Changes the bound on open descriptors. Lowering it below the number open releases descriptors straight away,
+     * as far as they are releasable, rather than waiting for the next open.
+     *
+     * @param maxOpenDescriptors the new bound; {@link Integer#MAX_VALUE} disables releasing
+     */
+    public void setMaxOpenDescriptors(int maxOpenDescriptors) {
+        if (maxOpenDescriptors <= 0) {
+            throw new IllegalArgumentException("maxOpenDescriptors must be positive: " + maxOpenDescriptors);
+        }
+        // the watermark first, so that a pass started in between never aims above the new bound
+        this.descriptorLowWatermark = lowWatermark(maxOpenDescriptors);
+        this.maxOpenDescriptors = maxOpenDescriptors;
+        if (openDescriptors.get() > maxOpenDescriptors && !closed
+                && descriptorReleaseScheduled.compareAndSet(false, true)) {
+            nextDescriptorReleaseNanos = System.nanoTime();
+            try {
+                executor.execute(this::releaseColdDescriptors);
+            } catch (RejectedExecutionException e) {
+                descriptorReleaseScheduled.set(false);
+            }
+        }
+    }
+
+    /**
+     * Changes the maximum number of files the cache holds open. Lowering it below the number open closes
+     * unreferenced files as further files are opened; it closes none straight away.
+     */
+    public void setMaxOpenFiles(int maxOpenFiles) {
+        this.maxOpenFiles = maxOpenFiles;
+    }
+
+    private static int lowWatermark(int maxOpenDescriptors) {
+        // release a tenth of the bound at a time, so passes are rare
+        return maxOpenDescriptors - Math.max(1, maxOpenDescriptors / 10);
     }
 
     /**

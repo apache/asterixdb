@@ -27,6 +27,7 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.LongSupplier;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -53,8 +54,8 @@ public class ColumnBufferPool implements IColumnBufferPool {
     private final int columnBufferPoolCapacity;
     private final int maxBuffers;
 
-    // Timeout for buffer reservation in milliseconds
-    private final long reserveTimeoutMillis;
+    // Timeout for buffer reservation in milliseconds, read on each reservation
+    private final LongSupplier reserveTimeoutMillis;
 
     /**
      * @param columnBufferInBytes buffer size in bytes
@@ -64,6 +65,14 @@ public class ColumnBufferPool implements IColumnBufferPool {
      */
     public ColumnBufferPool(int columnBufferInBytes, int columnBufferPoolMaxSize, long columnBufferPoolMaxMemory,
             long reserveTimeoutMillis) {
+        this(columnBufferInBytes, columnBufferPoolMaxSize, columnBufferPoolMaxMemory, () -> reserveTimeoutMillis);
+    }
+
+    /**
+     * @param reserveTimeoutMillis read on each reservation, so that a change to it applies to the next one
+     */
+    public ColumnBufferPool(int columnBufferInBytes, int columnBufferPoolMaxSize, long columnBufferPoolMaxMemory,
+            LongSupplier reserveTimeoutMillis) {
         this.totalAllocatedMemoryInBytes = new AtomicLong(0);
         this.columnBufferPoolMaxMemory = columnBufferPoolMaxMemory;
         this.reserveTimeoutMillis = reserveTimeoutMillis;
@@ -81,7 +90,7 @@ public class ColumnBufferPool implements IColumnBufferPool {
         LOGGER.info(
                 "ColumnBufferPool initialized: columnBufferPoolMaxSize={}, maxBufferPoolMemoryLimit={}, maxBuffers={}, columnBufferPoolCapacity={}, columnBufferInBytes={}, reserveTimeoutMillis={}",
                 columnBufferPoolMaxSize, columnBufferPoolMaxMemory, maxBuffers, columnBufferPoolCapacity,
-                columnBufferInBytes, reserveTimeoutMillis);
+                columnBufferInBytes, reserveTimeoutMillis.getAsLong());
     }
 
     /**
@@ -109,19 +118,20 @@ public class ColumnBufferPool implements IColumnBufferPool {
         if (requestedBuffers <= 0) {
             return;
         }
-        boolean acquired = bufferSemaphore.tryAcquire(requestedBuffers, reserveTimeoutMillis, TimeUnit.MILLISECONDS);
+        long timeoutMillis = reserveTimeoutMillis.getAsLong();
+        boolean acquired = bufferSemaphore.tryAcquire(requestedBuffers, timeoutMillis, TimeUnit.MILLISECONDS);
         if (!acquired) {
             LOGGER.error(
                     "Failed to reserve {} buffers within {} ms ({} sec); "
                             + "totalAllocatedMemoryInBytes={}, maxBufferPoolMemoryLimit={}, bufferPoolCapacity={}, columnBufferInBytes={}, "
                             + "columnBufferPoolMaxMemory={}, numAllocNew={}, availableBuffers={}. "
                             + "Consider increasing storageColumnBufferPoolMaxMemory (current: {}).",
-                    requestedBuffers, reserveTimeoutMillis, TimeUnit.MILLISECONDS.toSeconds(reserveTimeoutMillis),
+                    requestedBuffers, timeoutMillis, TimeUnit.MILLISECONDS.toSeconds(timeoutMillis),
                     totalAllocatedMemoryInBytes.get(), bufferPoolMemoryLimit, columnBufferPoolCapacity,
                     columnBufferInBytes, columnBufferPoolMaxMemory, numAllocNew.get(),
                     bufferSemaphore.availablePermits(), columnBufferPoolMaxMemory);
-            throw new IllegalStateException("Timeout while reserving column buffers (" + requestedBuffers + ") after "
-                    + reserveTimeoutMillis + " ms");
+            throw new IllegalStateException(
+                    "Timeout while reserving column buffers (" + requestedBuffers + ") after " + timeoutMillis + " ms");
         }
     }
 

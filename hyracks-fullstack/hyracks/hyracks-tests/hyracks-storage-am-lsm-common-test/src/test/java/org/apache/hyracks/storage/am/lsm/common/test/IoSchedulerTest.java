@@ -20,6 +20,7 @@ package org.apache.hyracks.storage.am.lsm.common.test;
 
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.storage.am.lsm.common.api.ILSMIOOperation;
@@ -203,6 +204,48 @@ public class IoSchedulerTest {
         // op3_2 is running because index3 has more merges than index4
         op3_2.waitForRunning();
         Assert.assertFalse(op3_1.running.get());
+
+        scheduler.close();
+    }
+
+    @Test
+    public void testGreedyMergeLimitChange() throws Exception {
+        AtomicInteger maxScheduledMerges = new AtomicInteger(1);
+        GreedyScheduler scheduler = (GreedyScheduler) GreedyScheduler.FACTORY.createIoScheduler(r -> new Thread(r),
+                NoOpIoOperationFailedCallback.INSTANCE, 0, maxScheduledMerges::get, 1);
+
+        MockedOperation op1 = mockMergeOperation(INDEX_1, 10);
+        scheduler.scheduleOperation(op1.operation);
+        op1.waitForScheduled();
+        MockedOperation op2 = mockMergeOperation(INDEX_2, 10);
+        scheduler.scheduleOperation(op2.operation);
+        MockedOperation op3 = mockMergeOperation(INDEX_3, 10);
+        scheduler.scheduleOperation(op3.operation);
+        // both wait behind the limit of 1
+        Assert.assertFalse(op2.scheduled.get());
+        Assert.assertFalse(op3.scheduled.get());
+
+        // a raised limit admits a new merge straight away
+        maxScheduledMerges.set(4);
+        MockedOperation op4 = mockMergeOperation(INDEX_4, 10);
+        scheduler.scheduleOperation(op4.operation);
+        op4.waitForScheduled();
+
+        // and when a merge completes, takes up every waiting one it now has room for, not only the next
+        op1.completedSemaphore.release();
+        op2.waitForScheduled();
+        op3.waitForScheduled();
+
+        // a lowered limit holds new merges back until enough of those scheduled have completed
+        maxScheduledMerges.set(1);
+        MockedOperation op5 = mockMergeOperation(INDEX_1, 10);
+        scheduler.scheduleOperation(op5.operation);
+        op2.completedSemaphore.release();
+        op3.completedSemaphore.release();
+        Assert.assertFalse(op5.scheduled.get());
+        op4.completedSemaphore.release();
+        op5.waitForScheduled();
+        op5.completedSemaphore.release();
 
         scheduler.close();
     }

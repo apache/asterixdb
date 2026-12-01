@@ -29,6 +29,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.ExecutorService;
+import java.util.function.IntSupplier;
 
 import org.apache.asterix.active.ActiveManager;
 import org.apache.asterix.app.external.ExternalStatsTracker;
@@ -286,14 +287,11 @@ public class NCAppRuntimeContext implements INcApplicationContext {
             }
             localResourceRepository.deleteStorageData();
         }
-        int maxScheduledFlushes = storageProperties.getMaxScheduledFlushes();
-        if (maxScheduledFlushes <= 0) {
-            maxScheduledFlushes = ioManager.getIODevices().size();
-            if (LOGGER.isInfoEnabled()) {
-                LOGGER.info("The value of maxScheduledFlushes is not provided. Setting maxConcurrentFlushes = {}.",
-                        maxScheduledFlushes);
-            }
-        }
+        int numIoDevices = ioManager.getIODevices().size();
+        IntSupplier maxScheduledFlushes = () -> {
+            int configured = storageProperties.getMaxScheduledFlushes();
+            return configured > 0 ? configured : numIoDevices;
+        };
         virtualBufferCache = new GlobalVirtualBufferCache(bufferAllocator, storageProperties, maxScheduledFlushes);
         // Must start vbc now instead of by life cycle component manager (lccm) because lccm happens after
         // the metadata bootstrap task
@@ -345,7 +343,7 @@ public class NCAppRuntimeContext implements INcApplicationContext {
         } else {
             this.columnBufferPool = new ColumnBufferPool(storageProperties.getColumnBufferSize(),
                     storageProperties.getColumnBufferPoolMaxSize(), storageProperties.getColumnBufferPoolMaxMemory(),
-                    storageProperties.getColumnBufferAcquireTimeout());
+                    storageProperties::getColumnBufferAcquireTimeout);
         }
 
         if (cloudConfigurator != null) {
@@ -737,7 +735,7 @@ public class NCAppRuntimeContext implements INcApplicationContext {
         int numPartitions = ioManager.getIODevices().size();
 
         int maxConcurrentFlushes = storageProperties.getMaxConcurrentFlushes(numPartitions);
-        int maxScheduledMerges = storageProperties.getMaxScheduledMerges(numPartitions);
+        IntSupplier maxScheduledMerges = () -> storageProperties.getMaxScheduledMerges(numPartitions);
         int maxConcurrentMerges = storageProperties.getMaxConcurrentMerges(numPartitions);
 
         ILSMIOOperationScheduler ioScheduler = null;

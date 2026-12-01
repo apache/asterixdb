@@ -19,10 +19,21 @@
 package org.apache.hyracks.storage.am.lsm.common.api;
 
 import java.util.concurrent.ThreadFactory;
+import java.util.function.IntSupplier;
 
 public interface ILSMIOOperationSchedulerFactory {
     ILSMIOOperationScheduler createIoScheduler(ThreadFactory threadFactory, IIoOperationFailedCallback callback,
             int maxNumRunningFlushes, int maxNumScheduledMerges, int maxNumRunningMerges);
+
+    /**
+     * Creates a scheduler which reads its limit on scheduled merges each time it admits one, so that a change to it
+     * applies without recreating the scheduler. A scheduler without that limit ignores it.
+     */
+    default ILSMIOOperationScheduler createIoScheduler(ThreadFactory threadFactory, IIoOperationFailedCallback callback,
+            int maxNumRunningFlushes, IntSupplier maxNumScheduledMerges, int maxNumRunningMerges) {
+        return createIoScheduler(threadFactory, callback, maxNumRunningFlushes, maxNumScheduledMerges.getAsInt(),
+                maxNumRunningMerges);
+    }
 
     String getName();
 }

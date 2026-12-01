@@ -33,6 +33,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.IntSupplier;
 
 import org.apache.asterix.common.config.StorageProperties;
 import org.apache.asterix.common.metadata.MetadataIndexImmutableProperties;
@@ -76,28 +77,42 @@ public class GlobalVirtualBufferCache implements IVirtualBufferCache, ILifeCycle
     private final Int2ObjectMap<AtomicInteger> fileIdUsageMap =
             Int2ObjectMaps.synchronize(new Int2ObjectOpenHashMap<>());
 
-    private final int maxConcurrentFlushes;
+    private final IntSupplier maxConcurrentFlushes;
     private final List<ILSMIndex> primaryIndexes = new ArrayList<>();
 
     private final Set<ILSMIndex> flushingIndexes = Collections.synchronizedSet(new HashSet<>());
     private final Set<ILSMMemoryComponent> flushingComponents = Collections.synchronizedSet(new HashSet<>());
 
     private final int filteredMemoryComponentMaxNumPages;
-    private final int flushPageBudget;
+    private final StorageProperties storageProperties;
+    private final double globalBudgetPages;
     private final VirtualBufferCache vbc;
     private final AtomicBoolean isOpen = new AtomicBoolean(false);
     private final FlushThread flushThread = new FlushThread();
 
     public GlobalVirtualBufferCache(ICacheMemoryAllocator allocator, StorageProperties storageProperties,
             int maxConcurrentFlushes) {
-        this.vbc = new VirtualBufferCache(allocator, storageProperties.getBufferCachePageSize(),
-                (int) (storageProperties.getMemoryComponentGlobalBudget()
-                        / storageProperties.getMemoryComponentPageSize()));
-        this.flushPageBudget = (int) ((double) storageProperties.getMemoryComponentGlobalBudget()
-                / storageProperties.getMemoryComponentPageSize()
-                * storageProperties.getMemoryComponentFlushThreshold());
+        this(allocator, storageProperties, () -> maxConcurrentFlushes);
+    }
+
+    /**
+     * @param maxConcurrentFlushes
+     *            read each time the flush thread picks indexes to flush. The flush threshold is likewise read from
+     *            the storage properties each time it is checked, so a change to either applies without a restart.
+     */
+    public GlobalVirtualBufferCache(ICacheMemoryAllocator allocator, StorageProperties storageProperties,
+            IntSupplier maxConcurrentFlushes) {
+        this.globalBudgetPages = (double) storageProperties.getMemoryComponentGlobalBudget()
+                / storageProperties.getMemoryComponentPageSize();
+        this.vbc =
+                new VirtualBufferCache(allocator, storageProperties.getBufferCachePageSize(), (int) globalBudgetPages);
+        this.storageProperties = storageProperties;
         this.filteredMemoryComponentMaxNumPages = storageProperties.getFilteredMemoryComponentMaxNumPages();
         this.maxConcurrentFlushes = maxConcurrentFlushes;
+    }
+
+    private int flushPageBudget() {
+        return (int) (globalBudgetPages * storageProperties.getMemoryComponentFlushThreshold());
     }
 
     @Override
@@ -283,6 +298,7 @@ public class GlobalVirtualBufferCache implements IVirtualBufferCache, ILifeCycle
     }
 
     private void checkAndNotifyFlushThread(boolean log) {
+        int flushPageBudget = flushPageBudget();
         if (vbc.getUsage() < flushPageBudget) {
             if (log) {
                 LOGGER.info("not notifying the flush thread vbcUsage({}) < flushPageBudget({})", vbc.getUsage(),
@@ -493,8 +509,8 @@ public class GlobalVirtualBufferCache implements IVirtualBufferCache, ILifeCycle
         private void scheduleFlush() throws HyracksDataException {
             ILSMIndex selectedIndex = null;
             synchronized (GlobalVirtualBufferCache.this) {
-                while (flushingIndexes.size() < maxConcurrentFlushes
-                        && ((selectedIndex = selectFlushIndex()) != null)) {
+                int maxFlushes = maxConcurrentFlushes.getAsInt();
+                while (flushingIndexes.size() < maxFlushes && ((selectedIndex = selectFlushIndex()) != null)) {
                     LOGGER.debug("Waiting for flushing primary index {} to complete...", selectedIndex);
                     flushingIndexes.add(selectedIndex);
                 }
@@ -507,6 +523,7 @@ public class GlobalVirtualBufferCache implements IVirtualBufferCache, ILifeCycle
             // budget stays exceeded and the next one is flushed straight away- the components written that way are
             // small, numerous, and leave a merge apiece behind them. for the same reason a component holding only
             // metadata is a victim of last resort; see candidatesByDescendingUsage
+            int flushPageBudget = flushPageBudget();
             for (ILSMIndex primaryIndex : candidatesByDescendingUsage()) {
                 if (vbc.getUsage() < flushPageBudget) {
                     break;

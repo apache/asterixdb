@@ -31,6 +31,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.apache.hyracks.storage.common.buffercache.ColumnBufferPool;
 import org.junit.After;
@@ -112,6 +113,21 @@ public class ColumnBufferPoolTest {
             shortTimeoutPool.reserve(1);
         } finally {
             shortTimeoutPool.close();
+        }
+    }
+
+    @Test(expected = IllegalStateException.class, timeout = 10000)
+    public void testReserveTimeoutChange() throws InterruptedException {
+        AtomicLong timeoutMillis = new AtomicLong(TimeUnit.HOURS.toMillis(1));
+        ColumnBufferPool pool = new ColumnBufferPool(COLUMN_BUFFER_GRANULE_BYTES, POOL_SIZE,
+                COLUMN_BUFFER_MAX_MEMORY_LIMIT, timeoutMillis::get);
+        try {
+            pool.reserve(pool.getMaxReservedBuffers());
+            // created with an hour's timeout, so only the changed value can end this wait within the test's timeout
+            timeoutMillis.set(100);
+            pool.reserve(1);
+        } finally {
+            pool.close();
         }
     }
 
