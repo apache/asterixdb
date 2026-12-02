@@ -298,6 +298,11 @@ public final class ColumnLsmHarness implements AutoCloseable {
         throwIfFailed(accessor.scheduleFullMerge());
     }
 
+    /** Merges the newest {@code count} disk components into one, as a merge policy picks a run of them. */
+    public void mergeNewest(int count) throws HyracksDataException {
+        throwIfFailed(accessor.scheduleMerge(new ArrayList<>(diskComponents().subList(0, count))));
+    }
+
     // The scheduler is synchronous, so the operation is done; a failed one only records its failure.
     private static void throwIfFailed(ILSMIOOperation op) throws HyracksDataException {
         if (op.getStatus() == ILSMIOOperation.LSMIOOperationStatus.FAILURE) {

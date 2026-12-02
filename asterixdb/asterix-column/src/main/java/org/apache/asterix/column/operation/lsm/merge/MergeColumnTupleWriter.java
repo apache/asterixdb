@@ -393,9 +393,10 @@ public class MergeColumnTupleWriter extends AbstractColumnTupleWriter {
                             fillFromEntry(k, componentTuple);
                         }
                     }
-                    next(keys, values);
+                    nextInGroup(keys, values);
                 }
             }
+            failIfStillInGroup(keys, values);
             for (int k : nodeKeys) {
                 if (!keyWritten[k]) {
                     int column = movableKeys.get(k).column;
@@ -422,6 +423,38 @@ public class MergeColumnTupleWriter extends AbstractColumnTupleWriter {
             keyWritten[k] = true;
         } else {
             columnMetadata.leftInMap(k);
+        }
+    }
+
+    /**
+     * Advances the key reader to the record's next entry, and with it each value reader that holds this record's
+     * entries. A value column can instead hold a single missing level for the whole record: a page without the
+     * column reads that way, and a merge writes it back that way (a union arm born in a later component). Advanced per
+     * entry, such a reader would run ahead into later records' values, or past its last value, where skipping a
+     * replaced record then fails.
+     */
+    private static void nextInGroup(IColumnValuesReader keys, IColumnValuesReader[] values)
+            throws HyracksDataException {
+        keys.next();
+        for (IColumnValuesReader value : values) {
+            if (value.isRepeatedValue() && !value.isLastDelimiter()) {
+                value.next();
+            }
+        }
+    }
+
+    /**
+     * The key column ends the record's walk, so a value reader still inside a group holds more entries than the key
+     * column: it would start the next record misaligned and copy another record's value. Fail the merge instead.
+     */
+    private static void failIfStillInGroup(IColumnValuesReader keys, IColumnValuesReader[] values) {
+        for (IColumnValuesReader value : values) {
+            if (value.isRepeatedValue()) {
+                ColumnarValueException e = new ColumnarValueException();
+                value.appendReaderInformation(e.createNode("misalignedMapValue"));
+                keys.appendReaderInformation(e.createNode("mapKey"));
+                throw e;
+            }
         }
     }
 
