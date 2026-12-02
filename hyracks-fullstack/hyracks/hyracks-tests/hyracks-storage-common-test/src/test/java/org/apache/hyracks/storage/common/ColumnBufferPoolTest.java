@@ -116,6 +116,31 @@ public class ColumnBufferPoolTest {
         }
     }
 
+    /** More buffers than the pool can ever hold fail at once, not after the timeout. */
+    @Test(expected = IllegalStateException.class, timeout = 10000)
+    public void testReserveBeyondPoolMaximumFailsAtOnce() throws InterruptedException {
+        ColumnBufferPool pool = new ColumnBufferPool(COLUMN_BUFFER_GRANULE_BYTES, POOL_SIZE,
+                COLUMN_BUFFER_MAX_MEMORY_LIMIT, TimeUnit.HOURS.toMillis(1));
+        try {
+            pool.reserve(pool.getMaxReservedBuffers() + 1);
+        } finally {
+            pool.close();
+        }
+    }
+
+    /** A request the pool could hold still waits for its permits, so the bound does not reject it. */
+    @Test(timeout = 10000)
+    public void testReserveOfEveryBufferStillSucceeds() throws InterruptedException {
+        ColumnBufferPool pool = new ColumnBufferPool(COLUMN_BUFFER_GRANULE_BYTES, POOL_SIZE,
+                COLUMN_BUFFER_MAX_MEMORY_LIMIT, TimeUnit.HOURS.toMillis(1));
+        try {
+            pool.reserve(pool.getMaxReservedBuffers());
+            pool.release(pool.getMaxReservedBuffers());
+        } finally {
+            pool.close();
+        }
+    }
+
     @Test(expected = IllegalStateException.class, timeout = 10000)
     public void testReserveTimeoutChange() throws InterruptedException {
         AtomicLong timeoutMillis = new AtomicLong(TimeUnit.HOURS.toMillis(1));

@@ -111,12 +111,22 @@ public class ColumnBufferPool implements IColumnBufferPool {
      * Reserve the specified number of buffers, blocking up to the configured timeout if necessary.
      * @param requestedBuffers number of buffers to reserve
      * @throws InterruptedException if interrupted while waiting
-     * @throws IllegalStateException if unable to reserve within the timeout
+     * @throws IllegalStateException if unable to reserve within the timeout, or at once if the request exceeds the
+     *             buffers the pool can ever hold
      */
     @Override
     public void reserve(int requestedBuffers) throws InterruptedException {
         if (requestedBuffers <= 0) {
             return;
+        }
+        if (requestedBuffers > maxBuffers) {
+            // No release can make this many permits available: waiting out the timeout only delays the same failure.
+            LOGGER.error(
+                    "Cannot reserve {} buffers: the pool holds at most {} ({} bytes each). "
+                            + "Consider increasing storageColumnBufferPoolMaxMemory (current: {}).",
+                    requestedBuffers, maxBuffers, columnBufferInBytes, columnBufferPoolMaxMemory);
+            throw new IllegalStateException("Cannot reserve column buffers (" + requestedBuffers
+                    + "): exceeds the pool's maximum of " + maxBuffers);
         }
         long timeoutMillis = reserveTimeoutMillis.getAsLong();
         boolean acquired = bufferSemaphore.tryAcquire(requestedBuffers, timeoutMillis, TimeUnit.MILLISECONDS);
