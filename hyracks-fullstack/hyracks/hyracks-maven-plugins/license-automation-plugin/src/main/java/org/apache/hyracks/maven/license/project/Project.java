@@ -20,8 +20,11 @@ package org.apache.hyracks.maven.license.project;
 
 import java.io.File;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
+import java.util.SortedSet;
+import java.util.TreeSet;
 
 import org.apache.maven.project.MavenProject;
 
@@ -40,7 +43,7 @@ public class Project {
     private String noticeText;
     private String licenseText;
     private String sourcePointer;
-    private String classifier;
+    private final SortedSet<String> classifiers = new TreeSet<>();
     private final boolean shadowed;
 
     @JsonIgnore
@@ -49,14 +52,19 @@ public class Project {
     public static final Comparator<Project> PROJECT_COMPARATOR =
             (o1, o2) -> o1.compareToken().compareTo(o2.compareToken());
 
-    public Project(MavenProject project, String location, File artifactPath, boolean shadowed) {
+    /**
+     * @param classifiers the classifiers of every artifact of this project to be listed, with the empty string
+     *            standing for the unclassified artifact
+     */
+    public Project(MavenProject project, String location, File artifactPath, boolean shadowed,
+            Collection<String> classifiers) {
         mavenProject = project;
         name = project.getName();
         groupId = project.getGroupId();
         artifactId = project.getArtifactId();
         version = project.getVersion();
         url = project.getUrl();
-        classifier = project.getArtifact().getClassifier();
+        this.classifiers.addAll(classifiers);
         this.artifactPath = artifactPath.getPath();
         this.shadowed = shadowed;
         setLocation(location);
@@ -67,8 +75,8 @@ public class Project {
             @JsonProperty("artifactId") String artifactId, @JsonProperty("url") String url,
             @JsonProperty("version") String version, @JsonProperty("location") String location,
             @JsonProperty("artifactPath") String artifactPath, @JsonProperty("noticeText") String noticeText,
-            @JsonProperty("licenseText") String licenseText, @JsonProperty("classifier") String classifier,
-            @JsonProperty("shadowed") boolean shadowed) {
+            @JsonProperty("licenseText") String licenseText,
+            @JsonProperty("classifiers") Collection<String> classifiers, @JsonProperty("shadowed") boolean shadowed) {
         this.name = name;
         this.groupId = groupId;
         this.artifactId = artifactId;
@@ -78,7 +86,9 @@ public class Project {
         this.artifactPath = artifactPath;
         this.noticeText = noticeText;
         this.licenseText = licenseText;
-        this.classifier = classifier;
+        if (classifiers != null) {
+            this.classifiers.addAll(classifiers);
+        }
         this.shadowed = shadowed;
     }
 
@@ -98,8 +108,8 @@ public class Project {
         return url;
     }
 
-    public String getClassifier() {
-        return classifier;
+    public SortedSet<String> getClassifiers() {
+        return classifiers;
     }
 
     public String getVersion() {
@@ -119,8 +129,15 @@ public class Project {
     }
 
     @JsonIgnore
-    public String getJarName() {
-        return artifactId + "-" + version + (classifier != null ? "-" + classifier : "") + ".jar";
+    public List<String> getJarNames() {
+        if (classifiers.isEmpty()) {
+            return List.of(getJarName(""));
+        }
+        return classifiers.stream().map(this::getJarName).toList();
+    }
+
+    private String getJarName(String classifier) {
+        return artifactId + "-" + version + (classifier.isEmpty() ? "" : "-" + classifier) + ".jar";
     }
 
     @JsonIgnore
@@ -143,10 +160,6 @@ public class Project {
 
     public void setUrl(String url) {
         this.url = url;
-    }
-
-    public void setClassifier(String classifier) {
-        this.classifier = classifier;
     }
 
     public void setVersion(String version) {

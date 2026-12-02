@@ -39,7 +39,9 @@ AsterixDB utilizes many libraries, which come with the following applicable NOTI
      </#if>
 ${p.name} (${p.groupId}:${p.artifactId}:${p.version})
        <#list p.locations as loc>
-- ${loc}${p.jarName}
+         <#list p.jarNames as jarName>
+- ${loc}${jarName}
+         </#list>
        </#list>
    </#list>
 
