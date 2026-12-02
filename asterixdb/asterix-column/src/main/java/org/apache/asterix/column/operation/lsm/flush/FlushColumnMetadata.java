@@ -97,6 +97,8 @@ public class FlushColumnMetadata extends AbstractColumnMetadata {
      * works on a copy of the schema and cannot follow such a change, so its writer copies the schema again on each.
      */
     private int routingChanges;
+    /** The last number {@link #nextTupleNumber} gave. */
+    private long tuplesNumbered;
     /** The collapse detector's thresholds for this index; see {@link CollapseDetectorSettings}. */
     private final CollapseDetectorSettings collapseDetectorSettings;
     /** Where this schema's collapses and promotions are counted; see {@link #setSchemaStats}. */
@@ -676,6 +678,23 @@ public class FlushColumnMetadata extends AbstractColumnMetadata {
     /** Whether the schema nodes of this metadata run the collapse detector. */
     public boolean isCollapseDetectorEnabled() {
         return collapseDetectorSettings.enabled;
+    }
+
+    /**
+     * Numbers the next tuple a transformer visits this schema's nodes for. The nodes count the names each tuple mints
+     * in them, and outlive the flush (and its transformers) that made them, so the numbers never restart: numbered
+     * per transformer, a flush's first tuple would continue the count of the previous flush's last.
+     */
+    public long nextTupleNumber() {
+        return ++tuplesNumbered;
+    }
+
+    /**
+     * The names one tuple may mint in an uncollapsed object before the node collapses and the rest route to its map;
+     * unbounded when this flush never collapses. The flush enforces it, and its sizing pass counts with it.
+     */
+    public long getWideDocumentNames() {
+        return collapseDetectorSettings.enabled ? collapseDetectorSettings.wideWindowNames() : Long.MAX_VALUE;
     }
 
     /**

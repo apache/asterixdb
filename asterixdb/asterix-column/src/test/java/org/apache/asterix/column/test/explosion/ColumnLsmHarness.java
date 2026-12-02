@@ -118,6 +118,27 @@ public final class ColumnLsmHarness implements AutoCloseable {
     private final ObjectMapper mapper = new ObjectMapper();
     private final IBufferCache diskBufferCache;
     private final ColumnBufferPool columnBufferPool;
+    /** Column buffers the flush holds now, and the most it has held at once. */
+    private int reservedBuffers;
+    private int largestReservation;
+
+    /**
+     * The most column buffers the flushes have held at once. A leaf's first tuple reserves its buffers, and each later
+     * tuple tries to reserve only what it needs beyond them, so both paths add to what is held.
+     */
+    public int largestReservation() {
+        return largestReservation;
+    }
+
+    private synchronized void onReserved(int buffers) {
+        reservedBuffers += Math.max(buffers, 0);
+        largestReservation = Math.max(largestReservation, reservedBuffers);
+    }
+
+    private synchronized void onReleased(int buffers) {
+        reservedBuffers -= Math.max(buffers, 0);
+    }
+
     private static final IBinaryComparatorFactory[] KEY_COMPARATORS = new IBinaryComparatorFactory[] {
             BinaryComparatorFactoryProvider.INSTANCE.getBinaryComparatorFactory(BuiltinType.AINT64, true) };
     private final LSMBTree lsmBtree;
@@ -152,7 +173,28 @@ public final class ColumnLsmHarness implements AutoCloseable {
                 new DelayPageCleanerPolicy(1000), new FileMapManager(), Integer.MAX_VALUE, 10, Thread::new,
                 new HashMap<>(), DefaultBufferCacheReadContextProvider.DEFAULT);
         // As a node's defaults: a 4 KB buffer per column, not a page, and 3% of a 32 GB heap, so a wide flush fits.
-        columnBufferPool = new ColumnBufferPool(4 * 1024, 8000, 1024L * 1024 * 1024, TimeUnit.MINUTES.toMillis(2));
+        columnBufferPool = new ColumnBufferPool(4 * 1024, 8000, 1024L * 1024 * 1024, TimeUnit.MINUTES.toMillis(2)) {
+            @Override
+            public void reserve(int requestedBuffers) throws InterruptedException {
+                super.reserve(requestedBuffers);
+                onReserved(requestedBuffers);
+            }
+
+            @Override
+            public boolean tryReserve(int requestedBuffers) {
+                boolean reserved = super.tryReserve(requestedBuffers);
+                if (reserved) {
+                    onReserved(requestedBuffers);
+                }
+                return reserved;
+            }
+
+            @Override
+            public void release(int buffers) {
+                onReleased(buffers);
+                super.release(buffers);
+            }
+        };
         List<IVirtualBufferCache> virtualBufferCaches = new ArrayList<>();
         for (int i = 0; i < MUTABLE_COMPONENTS; i++) {
             virtualBufferCaches

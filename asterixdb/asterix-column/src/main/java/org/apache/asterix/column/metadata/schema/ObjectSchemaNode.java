@@ -368,6 +368,51 @@ public final class ObjectSchemaNode extends AbstractSchemaNestedNode {
     }
 
     /**
+     * Routes this node's later new names to its map in a schema that only sizes a flush's pages and buffers, as the
+     * flush's own schema will once its detector collapses the node. Nothing is recorded: no routing change, no
+     * collapse count, no log line. The sizing schema is a copy the flush discards.
+     */
+    public void collapseForSizing() {
+        collapsePending = true;
+        detector = null;
+    }
+
+    /**
+     * Collapses this node because one document has minted {@link CollapseDetectorSettings#wideWindowNames} names in
+     * it, however many visits that took. The detector's own wide window counts one window's names, and a window can
+     * close between two items of an array, letting a document mint any number of names in a node it visits often.
+     */
+    public void collapseForWideDocument(FlushColumnMetadata columnMetadata) {
+        markCollapsed(columnMetadata, CollapseTrigger.WIDE_WINDOW);
+    }
+
+    /** The tuple that {@link #tupleMintedNames} counts for; see {@link #onTupleVisit}. */
+    private long countedTuple;
+    /** Names the current tuple has minted in this node, over every visit of it. */
+    private int tupleMintedNames;
+
+    /**
+     * Called as a transformer visits this node for its tuple {@code tuple}: starts the count of the names that tuple
+     * mints here, unless an earlier visit by the same tuple already has. An array's items share one node, so one tuple
+     * visits it once per item. The schema numbers the tuples ({@link FlushColumnMetadata#nextTupleNumber}), never
+     * reusing a number, so no tuple, in this flush or a later one, continues another's count.
+     */
+    public void onTupleVisit(long tuple) {
+        if (countedTuple != tuple) {
+            countedTuple = tuple;
+            tupleMintedNames = 0;
+        }
+    }
+
+    public void onTupleNameMinted() {
+        tupleMintedNames++;
+    }
+
+    public int getTupleMintedNames() {
+        return tupleMintedNames;
+    }
+
+    /**
      * @return true when this field must be written through the map rather than getting a column of its own. Resolved
      *         without interning the name, so map keys never enter the field-name dictionary.
      */
