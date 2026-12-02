@@ -33,6 +33,7 @@ import org.apache.hyracks.storage.common.buffercache.CachedPage;
 import org.apache.hyracks.storage.common.buffercache.IBufferCache;
 import org.apache.hyracks.storage.common.buffercache.ICachedPage;
 import org.apache.hyracks.storage.common.buffercache.context.IBufferCacheReadContext;
+import org.apache.hyracks.storage.common.buffercache.context.IBufferCacheWriteContext;
 import org.apache.hyracks.storage.common.disk.IPhysicalDrive;
 import org.apache.hyracks.storage.common.file.BufferedFileHandle;
 import org.apache.hyracks.util.IThreadStats;
@@ -51,6 +52,7 @@ import org.apache.hyracks.util.annotations.ThreadSafe;
 public class DefaultCloudReadContext implements IBufferCacheReadContext {
     private final IPhysicalDrive drive;
     private final long readAheadSize;
+    private final IBufferCacheWriteContext mergeWriteContext;
 
     /**
      * @param readAheadSize how many bytes to read from the cloud storage in one request for a page that is a hole in
@@ -60,6 +62,12 @@ public class DefaultCloudReadContext implements IBufferCacheReadContext {
     public DefaultCloudReadContext(IPhysicalDrive drive, long readAheadSize) {
         this.drive = drive;
         this.readAheadSize = readAheadSize;
+        mergeWriteContext = new SpaceAwareMergeWriteContext(drive);
+    }
+
+    @Override
+    public IBufferCacheWriteContext getMergeWriteContext() {
+        return mergeWriteContext;
     }
 
     @Override

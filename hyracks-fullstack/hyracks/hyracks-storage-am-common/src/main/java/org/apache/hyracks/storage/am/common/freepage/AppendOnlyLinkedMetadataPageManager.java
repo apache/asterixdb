@@ -318,6 +318,8 @@ public class AppendOnlyLinkedMetadataPageManager implements IMetadataPageManager
     }
 
     private void persist(IPageWriteFailureCallback failureCallback) throws HyracksDataException {
+        // Always written locally, as the file's last pages: a merge may write its data pages to cloud storage only,
+        // leaving holes in the local file, which are recognised as holes only when a locally written page follows
         IFIFOPageWriter pageWriter = bufferCache.createFIFOWriter(NoOpPageWriteCallback.INSTANCE, failureCallback,
                 DefaultBufferCacheWriteContext.INSTANCE);
         ITreeIndexMetadataFrame metaFrame = frameFactory.createFrame();

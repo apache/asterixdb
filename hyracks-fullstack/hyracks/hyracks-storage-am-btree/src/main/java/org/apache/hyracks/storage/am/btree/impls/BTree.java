@@ -68,6 +68,7 @@ import org.apache.hyracks.storage.common.NoOpIndexCursorStats;
 import org.apache.hyracks.storage.common.buffercache.IBufferCache;
 import org.apache.hyracks.storage.common.buffercache.ICachedPage;
 import org.apache.hyracks.storage.common.buffercache.IPageWriteCallback;
+import org.apache.hyracks.storage.common.buffercache.context.IBufferCacheWriteContext;
 import org.apache.hyracks.storage.common.file.BufferedFileHandle;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -987,6 +988,12 @@ public class BTree extends AbstractTreeIndex {
             boolean checkIfEmptyIndex, ISketchSampler sampler, IPageWriteCallback callback)
             throws HyracksDataException {
         return new BTreeNSMBulkLoader(fillFactor, verifyInput, callback, sampler, this);
+    }
+
+    public IIndexBulkLoader createBulkLoader(float fillFactor, boolean verifyInput, ISketchSampler sampler,
+            IPageWriteCallback callback, IBufferCacheWriteContext writeContext) throws HyracksDataException {
+        return new BTreeNSMBulkLoader(fillFactor, verifyInput, callback, this, getLeafFrameFactory().createFrame(),
+                sampler, writeContext);
     }
 
     @SuppressWarnings("rawtypes")

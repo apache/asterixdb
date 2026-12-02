@@ -23,6 +23,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -42,7 +43,7 @@ import org.apache.hyracks.control.nc.io.IOManager;
 
 /**
  * Serves cloud reads from an in-memory copy of each file, recording each request as {offset, length}, records local
- * writes the same way, and punches holes by writing zeros.
+ * writes and cloud-only writes the same way, and punches holes by writing zeros.
  */
 public final class FakeCloudIOManager extends IOManager implements ICloudIOManager {
     /**
@@ -52,6 +53,12 @@ public final class FakeCloudIOManager extends IOManager implements ICloudIOManag
     public final List<long[]> cloudRequests = new ArrayList<>();
     public final List<long[]> localWrites = new ArrayList<>();
     public final List<long[]> punches = new ArrayList<>();
+    public final List<long[]> cloudWrites = new ArrayList<>();
+    /**
+     * What cloud storage would hold for each file, by its relative path, from the writes that go to it: every write
+     * but those the read path makes to save a page locally
+     */
+    public final Map<String, byte[]> uploaded = new HashMap<>();
     /**
      * Gives, by the size of a local write, the error it fails with; null to let it succeed
      */
@@ -82,13 +89,13 @@ public final class FakeCloudIOManager extends IOManager implements ICloudIOManag
             throw HyracksDataException.create(failure);
         }
         localWrites.add(new long[] { offset, data.remaining() });
-        return doSyncWrite(fHandle, offset, data);
+        return super.doSyncWrite(fHandle, offset, data);
     }
 
     @Override
     public int punchHole(IFileHandle fHandle, long offset, long length) throws HyracksDataException {
         punches.add(new long[] { offset, length });
-        doSyncWrite(fHandle, offset, ByteBuffer.allocate(Math.toIntExact(length)));
+        super.doSyncWrite(fHandle, offset, ByteBuffer.allocate(Math.toIntExact(length)));
         return (int) length;
     }
 
@@ -113,13 +120,48 @@ public final class FakeCloudIOManager extends IOManager implements ICloudIOManag
     }
 
     @Override
+    public int doSyncWrite(IFileHandle fHandle, long offset, ByteBuffer data) throws HyracksDataException {
+        upload(fHandle, offset, data);
+        return super.doSyncWrite(fHandle, offset, data);
+    }
+
+    @Override
+    public long doSyncWrite(IFileHandle fHandle, long offset, ByteBuffer[] data) throws HyracksDataException {
+        long position = offset;
+        for (ByteBuffer buffer : data) {
+            upload(fHandle, position, buffer);
+            position += buffer.remaining();
+        }
+        return super.doSyncWrite(fHandle, offset, data);
+    }
+
+    @Override
     public int cloudWrite(IFileHandle fHandle, long offset, ByteBuffer data) {
-        throw new UnsupportedOperationException();
+        int length = data.remaining();
+        cloudWrites.add(new long[] { offset, length });
+        upload(fHandle, offset, data);
+        data.position(data.limit());
+        return length;
     }
 
     @Override
     public long cloudWrite(IFileHandle fHandle, long offset, ByteBuffer[] data) {
-        throw new UnsupportedOperationException();
+        long position = offset;
+        for (ByteBuffer buffer : data) {
+            position += cloudWrite(fHandle, position, buffer);
+        }
+        return position - offset;
+    }
+
+    private void upload(IFileHandle fHandle, long offset, ByteBuffer data) {
+        String path = fHandle.getFileReference().getRelativePath();
+        byte[] copy = uploaded.getOrDefault(path, new byte[0]);
+        int end = Math.toIntExact(offset + data.remaining());
+        if (copy.length < end) {
+            copy = Arrays.copyOf(copy, end);
+        }
+        data.duplicate().get(copy, Math.toIntExact(offset), data.remaining());
+        uploaded.put(path, copy);
     }
 
     @Override
