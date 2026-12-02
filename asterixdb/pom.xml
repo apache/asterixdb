@@ -1871,7 +1871,7 @@
       <dependency>
         <groupId>org.codehaus.jettison</groupId>
         <artifactId>jettison</artifactId>
-        <version>1.5.7</version>
+        <version>1.5.8</version>
       </dependency>
       <!-- CVE-2024-8184 -->
       <dependency>
