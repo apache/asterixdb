@@ -174,6 +174,27 @@ public class LockWaitTimeResponseTest {
         Assert.assertFalse(result, LOCK_WAIT_TIME.matcher(result).find());
     }
 
+    /**
+     * The NC gives up on a request that outlasts its timeout, and cancels it. What the request did until then is
+     * in the answer the CC sends once it has stopped, so the NC has to wait for that answer to report it.
+     */
+    @Test
+    public void upsertTimingOutOnNcReportsItsWait() throws Exception {
+        ICcApplicationContext appCtx = (ICcApplicationContext) integrationUtil.cc.getApplicationContext();
+        LockList held = new LockList();
+        appCtx.getMetadataLockManager().acquireDatasetExclusiveModificationLock(held,
+                MetadataConstants.DEFAULT_DATABASE, DataverseName.createSinglePartName(DATAVERSE), DATASET);
+        String body;
+        try {
+            body = post(NC_QUERY_SERVICE, request("UPSERT INTO " + DATAVERSE + "." + DATASET + " ([{\"id\": 7}]);",
+                    null, null, HOLD_MILLIS + "ms"));
+        } finally {
+            held.unlock();
+        }
+        Assert.assertTrue(body, body.contains("\"status\": \"timeout\"") || body.contains("\"status\":\"timeout\""));
+        Assert.assertTrue(body, lockWaitNanos(body) >= MIN_REPORTED_NANOS);
+    }
+
     private static void assertReportsWait(String endpoint, String statement, String mode) throws Exception {
         ICcApplicationContext appCtx = (ICcApplicationContext) integrationUtil.cc.getApplicationContext();
         IMetadataLockManager lockManager = appCtx.getMetadataLockManager();
@@ -238,9 +259,14 @@ public class LockWaitTimeResponseTest {
     }
 
     private static String request(String statement, String mode, String contextId) {
+        return request(statement, mode, contextId, null);
+    }
+
+    private static String request(String statement, String mode, String contextId, String timeout) {
         String escaped = statement.replace("\\", "\\\\").replace("\"", "\\\"");
         return "{\"statement\": \"" + escaped + "\"" + (mode != null ? ", \"mode\": \"" + mode + "\"" : "")
-                + (contextId != null ? ", \"client_context_id\": \"" + contextId + "\"" : "") + "}";
+                + (contextId != null ? ", \"client_context_id\": \"" + contextId + "\"" : "")
+                + (timeout != null ? ", \"timeout\": \"" + timeout + "\"" : "") + "}";
     }
 
     private static String post(String endpoint, String body) throws Exception {

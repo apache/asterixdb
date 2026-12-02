@@ -75,6 +75,8 @@ public class ClientRequest extends BaseClientRequest implements ILockWaitListene
     private volatile int statementPosition;
     private volatile boolean multiStatement;
     private volatile LockWait lockWait = new LockWait(0, false, 0);
+    /** The lock waits of the statement being executed that have ended. Guarded by {@link #jobsLock}. */
+    private long statementLockWaitNanos;
 
     public ClientRequest(ICommonRequestParameters requestParameters) {
         super(requestParameters.getRequestReference());
@@ -125,8 +127,7 @@ public class ClientRequest extends BaseClientRequest implements ILockWaitListene
             // registers the job as well, so that a handle of it is authorised whether or not the creation
             // notification has been delivered yet
             RequestJob job = jobOf(jobId);
-            job.state.compileTimeNanos = compileTimeNanos;
-            job.statementPosition = statementPosition;
+            stamp(job);
             statementJob = job;
         }
         setRunning();
@@ -290,7 +291,7 @@ public class ClientRequest extends BaseClientRequest implements ILockWaitListene
     }
 
     /**
-     * Staged here and copied onto the job by {@link #addJob}: a statement compiles before it submits, so
+     * Staged here and recorded on the job as it appears, see {@link #stamp}: a statement compiles before it submits, so
      * the value last staged is the submitting statement's. The compile time is known inside the compiler,
      * where there is no job id yet. It is also added to the request's total, which counts the statements that
      * compile and submit no job as well.
@@ -301,7 +302,7 @@ public class ClientRequest extends BaseClientRequest implements ILockWaitListene
     }
 
     /**
-     * Staged and copied onto the job by {@link #addJob}, as the compile time is: it is set as each statement
+     * Staged and recorded on the job as it appears, as the compile time is: it is set as each statement
      * starts, so the value last staged is the submitting statement's.
      *
      * @param statementPosition the statement's position among the client's, counting from 1; 0 for a statement
@@ -314,6 +315,7 @@ public class ClientRequest extends BaseClientRequest implements ILockWaitListene
         // set as each statement starts: the job of the one before is no longer the statement's
         synchronized (jobsLock) {
             statementJob = null;
+            statementLockWaitNanos = 0;
         }
     }
 
@@ -330,7 +332,15 @@ public class ClientRequest extends BaseClientRequest implements ILockWaitListene
 
     @Override
     public void lockWaitEnded(long startNanos, long endNanos) {
-        lockWait = new LockWait(lockWait.endedNanos() + endNanos - startNanos, false, 0);
+        long waited = endNanos - startNanos;
+        lockWait = new LockWait(lockWait.endedNanos() + waited, false, 0);
+        synchronized (jobsLock) {
+            statementLockWaitNanos += waited;
+            // a statement that waits for a lock after submitting its job is still that job's statement
+            if (statementJob != null) {
+                statementJob.state.lockWaitNanos = statementLockWaitNanos;
+            }
+        }
     }
 
     /** @return the time the request's statements have waited for locks so far, in nanoseconds */
@@ -426,9 +436,23 @@ public class ClientRequest extends BaseClientRequest implements ILockWaitListene
         RequestJob job = findJob(jobId);
         if (job == null) {
             job = new RequestJob(jobId);
+            // by its creation notification or by addJob, whichever comes first: a request cancelled in between
+            // never reaches addJob, and its record must still say which statement the job belongs to
+            stamp(job);
             jobs.add(job);
         }
         return job;
+    }
+
+    /**
+     * Records what is staged for the statement being executed on its job. A statement compiles and takes its locks
+     * before it submits, and the request's statements run one at a time, so a job that appears is the statement's.
+     */
+    // must be called while holding jobsLock
+    private void stamp(RequestJob job) {
+        job.state.compileTimeNanos = compileTimeNanos;
+        job.state.lockWaitNanos = statementLockWaitNanos;
+        job.statementPosition = statementPosition;
     }
 
     // must be called while holding jobsLock
@@ -453,7 +477,7 @@ public class ClientRequest extends BaseClientRequest implements ILockWaitListene
             json.put("jobId", requestJob != null ? requestJob.jobId.toString() : null);
             JobState requestState = rollUp(requestJobs);
             putJobState(json, requestState, queueTimeMillis(requestJobs), redact);
-            // of the request only: an entry of the jobs array keeps to the fields a job has always reported
+            // the request's total: it also counts the statements that compiled and submitted no job
             json.put("compileTime", seconds(totalCompileTimeNanos.get()));
             // written for every request, one job or not, so that a reader has one place that is always right
             ArrayNode jobsJson = json.putArray("jobs");
@@ -466,6 +490,8 @@ public class ClientRequest extends BaseClientRequest implements ILockWaitListene
                 }
                 jobJson.put("jobId", job.jobId.toString());
                 putJobState(jobJson, job.state, queueTimeMillis(job.state), redact);
+                jobJson.put("compileTime", seconds(job.state.compileTimeNanos));
+                jobJson.put("lockWaitTime", seconds(job.state.lockWaitNanos));
                 if (job.state.plan != null) {
                     jobJson.put("plan", redact ? LogRedactionUtil.userData(job.state.plan) : job.state.plan);
                 }
@@ -647,6 +673,8 @@ public class ClientRequest extends BaseClientRequest implements ILockWaitListene
         volatile String plan; // can be null
         // the compile time of the statement that submitted the job
         volatile long compileTimeNanos;
+        // the time the statement that submitted the job waited for locks
+        volatile long lockWaitNanos;
         // the client holds a handle for these results and may still fetch them
         volatile boolean resultPending;
         // set only for a job without a result set, and only until the statement that ran it takes them

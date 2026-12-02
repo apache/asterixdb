@@ -273,11 +273,11 @@ public class ClientRequestTest {
 
     /**
      * A request with several jobs reports them in creation order, each entry carrying the fields the one
-     * flat job block carried and no others - the per-job compile time is not reported here, and was not.
+     * flat job block carried, the compile time and lock wait of its statement, and no others.
      * The flat fields describe the request, so a later statement's failure is the request's failure.
      */
     @Test
-    public void severalJobsAreReportedInOrderWithTheFieldsAJobAlwaysHad() {
+    public void severalJobsAreReportedInOrderWithAFixedSetOfFields() {
         ClientRequest request = newRequest();
         runJob(request, JOB_1, JobStatus.TERMINATED, null);
         runJob(request, JOB_2, JobStatus.FAILURE, List.of(new Exception("statement two failed")));
@@ -289,7 +289,7 @@ public class ClientRequestTest {
         assertEquals(JOB_1.toString(), json.get("jobs").get(0).get("jobId").asText());
         assertEquals(JOB_2.toString(), json.get("jobs").get(1).get("jobId").asText());
         Set<String> jobFields = Set.of("jobId", "jobCreateTime", "jobStartTime", "jobEndTime", "jobQueueTime",
-                "jobStatus", "jobRequiredCPUs", "jobRequiredMemory");
+                "jobStatus", "jobRequiredCPUs", "jobRequiredMemory", "compileTime", "lockWaitTime");
         assertEquals(jobFields, fieldsOf(json.get("jobs").get(0)));
         // a failed job adds its error, as the flat block did
         Set<String> failed = new HashSet<>(jobFields);
@@ -384,7 +384,7 @@ public class ClientRequestTest {
         return fields;
     }
 
-    /** The request reports the compile time of all its statements; a job entry keeps to its own fields. */
+    /** The request reports the compile time of all its statements, and each job that of its own. */
     @Test
     public void theRequestReportsTheCompileTimeOfItsStatements() {
         ClientRequest request = newRequest();
@@ -395,7 +395,10 @@ public class ClientRequestTest {
         request.setCompileTimeNanos(500_000_000L);
         request.addJob(JOB_2);
 
-        assertEquals(2.0, request.asJson().get("compileTime").asDouble(), 0);
+        JsonNode json = request.asJson();
+        assertEquals(2.0, json.get("compileTime").asDouble(), 0);
+        assertEquals(1.5, json.get("jobs").get(0).get("compileTime").asDouble(), 0);
+        assertEquals(0.5, json.get("jobs").get(1).get("compileTime").asDouble(), 0);
         assertEquals("a request that has compiled nothing says so", 0.0,
                 newRequest().asJson().get("compileTime").asDouble(), 0);
     }
@@ -412,7 +415,9 @@ public class ClientRequestTest {
 
         assertEquals(1_500_000_000L, request.getCompileTimeNanos(JOB_1));
         assertEquals(0, request.getCompileTimeNanos(JOB_2));
-        assertEquals(1.5, request.asJson().get("compileTime").asDouble(), 0);
+        JsonNode json = request.asJson();
+        assertEquals(1.5, json.get("compileTime").asDouble(), 0);
+        assertEquals(0.0, json.get("jobs").get(1).get("compileTime").asDouble(), 0);
     }
 
     /** A statement that compiles and submits no job, as an EXPLAIN does, still spent the request's time. */
@@ -425,8 +430,59 @@ public class ClientRequestTest {
         request.setCompileTimeNanos(500_000_000L);
         request.addJob(JOB_1);
 
-        assertEquals(2.0, request.asJson().get("compileTime").asDouble(), 0);
-        assertEquals("the job keeps its own statement's", 500_000_000L, request.getCompileTimeNanos(JOB_1));
+        JsonNode json = request.asJson();
+        assertEquals(2.0, json.get("compileTime").asDouble(), 0);
+        assertEquals("the job reports its own statement's", 0.5, json.get("jobs").get(0).get("compileTime").asDouble(),
+                0);
+    }
+
+    /**
+     * A job's creation is notified while its submission is still in flight. A request cancelled in between never
+     * adopts the job, and its record must still say which statement the job was and what that statement compiled.
+     */
+    @Test
+    public void aJobOfARequestCancelledBeforeAdoptingItReportsItsStatement() throws Exception {
+        ClientRequest request = newRequest();
+        request.setStatementPosition(1);
+        request.setCompileTimeNanos(1_500_000_000L);
+        request.markCancellable();
+        request.jobCreated(JOB_1, capacity(1, 172032L), IJobCapacityController.JobSubmissionStatus.EXECUTE);
+        assertEquals("a listing taken before the job is adopted", 1.5,
+                request.asJson().get("jobs").get(0).get("compileTime").asDouble(), 0);
+        assertTrue(request.cancel(appCtx(mock(IHyracksClientConnection.class))));
+        assertFalse(request.addJob(JOB_1));
+
+        JsonNode job = request.asJson().get("jobs").get(0);
+        assertEquals(1.5, job.get("compileTime").asDouble(), 0);
+        assertEquals(1, job.get("statementId").asInt());
+    }
+
+    /** Each job reports the lock wait of its own statement, a wait after the job was submitted included. */
+    @Test
+    public void eachJobReportsTheLockWaitOfItsStatement() {
+        ClientRequest request = newRequest();
+        request.setStatementPosition(1);
+        LockList first = new LockList();
+        first.setWaitListener(request);
+        first.endWait(System.nanoTime() - TimeUnit.SECONDS.toNanos(2));
+        request.addJob(JOB_1);
+        first.endWait(System.nanoTime() - TimeUnit.SECONDS.toNanos(1));
+        request.setStatementPosition(2);
+        request.addJob(JOB_2);
+        request.setStatementPosition(3);
+        LockList third = new LockList();
+        third.setWaitListener(request);
+        third.endWait(System.nanoTime() - TimeUnit.SECONDS.toNanos(4));
+        request.addJob(JOB_3);
+
+        JsonNode json = request.asJson();
+        double firstWait = json.get("jobs").get(0).get("lockWaitTime").asDouble();
+        assertTrue(String.valueOf(firstWait), firstWait >= 3 && firstWait < 4);
+        assertEquals("a statement that did not wait", 0.0, json.get("jobs").get(1).get("lockWaitTime").asDouble(), 0);
+        double thirdWait = json.get("jobs").get(2).get("lockWaitTime").asDouble();
+        assertTrue(String.valueOf(thirdWait), thirdWait >= 4 && thirdWait < 5);
+        double total = json.get("lockWaitTime").asDouble();
+        assertTrue("the request reports them all: " + total, total >= 7 && total < 8);
     }
 
     /** The lock wait is the sum over the statements, and includes a wait that is still under way. */

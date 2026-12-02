@@ -32,6 +32,7 @@ import java.util.function.Function;
 
 import org.apache.asterix.algebra.base.ILangExtension;
 import org.apache.asterix.app.message.CancelQueryRequest;
+import org.apache.asterix.app.message.CancelQueryResponse;
 import org.apache.asterix.app.message.ExecuteStatementRequestMessage;
 import org.apache.asterix.app.message.ExecuteStatementResponseMessage;
 import org.apache.asterix.app.result.ResponsePrinter;
@@ -48,6 +49,7 @@ import org.apache.asterix.common.exceptions.ErrorCode;
 import org.apache.asterix.common.exceptions.RuntimeDataException;
 import org.apache.asterix.common.messaging.api.INCMessageBroker;
 import org.apache.asterix.common.messaging.api.MessageFuture;
+import org.apache.asterix.common.utils.RequestStatus;
 import org.apache.asterix.compiler.provider.ILangCompilationProvider;
 import org.apache.asterix.translator.IStatementExecutor;
 import org.apache.asterix.translator.ResultProperties;
@@ -78,6 +80,8 @@ public class NCQueryServiceServlet extends QueryServiceServlet {
     private static final Set<MetricsPrinter.Metrics> REQUEST_METRICS =
             EnumSet.of(MetricsPrinter.Metrics.ELAPSED_TIME, MetricsPrinter.Metrics.EXECUTION_TIME,
                     MetricsPrinter.Metrics.REQUEST_QUEUE_TIME, MetricsPrinter.Metrics.ERROR_COUNT);
+    // how long a request that timed out and was cancelled is given to say what it did
+    private static final long CANCELLED_REQUEST_RESPONSE_WAIT_MILLIS = TimeUnit.SECONDS.toMillis(5);
 
     public NCQueryServiceServlet(ConcurrentMap<String, Object> ctx, String[] paths, IApplicationContext appCtx,
             ILangExtension.Language queryLanguage, ILangCompilationProvider compilationProvider,
@@ -133,8 +137,9 @@ public class NCQueryServiceServlet extends QueryServiceServlet {
                 RuntimeDataException hde = new RuntimeDataException(ErrorCode.REQUEST_TIMEOUT);
                 hde.addSuppressed(exception);
                 // cancel query
-                cancelQuery(ncMb, ncCtx.getNodeId(), requestReference.getUuid(), param.getClientContextID(), hde, true,
-                        "timeout");
+                boolean cancelled = cancelQuery(ncMb, ncCtx.getNodeId(), requestReference.getUuid(),
+                        param.getClientContextID(), hde, true, "timeout");
+                updateStatsFromCC(stats, awaitStoppedRequest(responseFuture, cancelled));
                 throw hde;
             }
             executionState.end();
@@ -249,10 +254,31 @@ public class NCQueryServiceServlet extends QueryServiceServlet {
         return requestMessage;
     }
 
-    private void cancelQuery(INCMessageBroker messageBroker, String nodeId, String uuid, String clientContextID,
+    /**
+     * The CC answers a request once it has stopped, and the answer carries what the request did until then. A
+     * request that was cancelled stops shortly, so its answer is waited for, briefly: the client has already
+     * waited for as long as it asked to.
+     *
+     * @return the CC's answer to the request, null if there is none yet
+     */
+    private static ExecuteStatementResponseMessage awaitStoppedRequest(MessageFuture responseFuture,
+            boolean cancelled) {
+        try {
+            long waitMillis = cancelled ? CANCELLED_REQUEST_RESPONSE_WAIT_MILLIS : 0;
+            return (ExecuteStatementResponseMessage) responseFuture.get(waitMillis, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (Exception e) {
+            // the request has not stopped yet, so it reports nothing of what it did
+        }
+        return null;
+    }
+
+    /** @return true if the CC confirmed that it cancelled the request */
+    private boolean cancelQuery(INCMessageBroker messageBroker, String nodeId, String uuid, String clientContextID,
             Exception exception, boolean wait, String reason) {
         if (uuid == null && clientContextID == null) {
-            return;
+            return false;
         }
         MessageFuture cancelQueryFuture = messageBroker.registerMessageFuture();
         try {
@@ -262,14 +288,16 @@ public class NCQueryServiceServlet extends QueryServiceServlet {
             LOGGER.info("Cancelling query with uuid:{}, clientContextID:{} due to {}", uuid, clientContextID, reason);
             messageBroker.sendMessageToPrimaryCC(cancelQueryMessage);
             if (wait) {
-                cancelQueryFuture.get(ExecuteStatementRequestMessage.DEFAULT_QUERY_CANCELLATION_WAIT_MILLIS,
-                        TimeUnit.MILLISECONDS);
+                CancelQueryResponse response = (CancelQueryResponse) cancelQueryFuture.get(
+                        ExecuteStatementRequestMessage.DEFAULT_QUERY_CANCELLATION_WAIT_MILLIS, TimeUnit.MILLISECONDS);
+                return response.getStatus() == RequestStatus.SUCCESS;
             }
         } catch (Exception e) {
             exception.addSuppressed(e);
         } finally {
             messageBroker.deregisterMessageFuture(cancelQueryFuture.getFutureId());
         }
+        return false;
     }
 
     @Override
@@ -294,7 +322,7 @@ public class NCQueryServiceServlet extends QueryServiceServlet {
     }
 
     private static void updateStatsFromCC(IStatementExecutor.Stats stats, ExecuteStatementResponseMessage responseMsg) {
-        IStatementExecutor.Stats responseStats = responseMsg.getStats();
+        IStatementExecutor.Stats responseStats = responseMsg != null ? responseMsg.getStats() : null;
         if (responseStats == null) {
             // a request the CC rejected, or whose response it could not send, ran nothing
             return;
