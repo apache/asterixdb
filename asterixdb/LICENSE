@@ -887,6 +887,20 @@
 
    http://www.apache.org/licenses/LICENSE-2.0
 ---
+   Portions of the AsterixDB tests
+       located at:
+         asterix-app/src/test/java/org/apache/asterix/test/external_dataset/parquet/JsonUtil.java,
+       and
+         asterix-app/src/test/java/org/apache/asterix/test/external_dataset/parquet/SchemaUtil.java
+
+   are available under The Apache Software License, Version 2.0:
+---
+   Adapted from the Kite SDK (https://github.com/kite-sdk/kite)
+
+   Copyright 2013 Cloudera Inc.
+
+   http://www.apache.org/licenses/LICENSE-2.0
+---
    Portions of the AsterixDB External Data tests
        located at:
          asterix-external-data/src/test/resources/ICanEatGlass.txt

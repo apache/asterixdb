@@ -151,6 +151,15 @@ Copyright (2023) The Delta Lake Project Authors.
 
 http://www.apache.org/licenses/LICENSE-2.0
 </@license>
+<@license files=["asterix-app/src/test/java/org/apache/asterix/test/external_dataset/parquet/JsonUtil.java",
+                 "asterix-app/src/test/java/org/apache/asterix/test/external_dataset/parquet/SchemaUtil.java"]
+          component="AsterixDB tests" licenseName="The Apache Software License, Version 2.0">
+Adapted from the Kite SDK (https://github.com/kite-sdk/kite)
+
+Copyright 2013 Cloudera Inc.
+
+http://www.apache.org/licenses/LICENSE-2.0
+</@license>
 <@license files="asterix-external-data/src/test/resources/ICanEatGlass.txt"
           component="AsterixDB External Data tests" licenseName="a Modified BSD license">
 Revised 3-Clause BSD License for Columbia University Kermit Software
