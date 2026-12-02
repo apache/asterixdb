@@ -43,7 +43,9 @@ import org.apache.hyracks.util.annotations.ThreadSafe;
  * and {@link IBufferCache#unpin(ICachedPage, IBufferCacheReadContext)} in a cloud deployment.
  * <p>
  * The default behavior of this context is persisting the pages read from cloud if {@link IPhysicalDrive}
- * reports that the local drive(s) are not pressured.
+ * reports that the local drive(s) are not pressured. When the disk has no room for a page, the reader still gets the
+ * whole page as read from the cloud storage; only its local copy stays a hole, read from the cloud storage again next
+ * time.
  */
 @ThreadSafe
 public class DefaultCloudReadContext implements IBufferCacheReadContext {
@@ -148,11 +150,15 @@ public class DefaultCloudReadContext implements IBufferCacheReadContext {
 
                 // A large page is persisted by readHoleExtraPages, once its extra pages are read, so that its
                 // header is written after them
+                boolean saved = true;
                 if (persist && headerBuf.getInt(FRAME_MULTIPLIER_OFF) == 1) {
-                    BufferCacheCloudReadContextUtil.persist(cloudIOManager, fileHandle, headerBuf, offset);
-                    threadStats.cloudPagePersist();
+                    saved = BufferCacheCloudReadContextUtil.persist(cloudIOManager, fileHandle, headerBuf, offset);
+                    if (saved) {
+                        threadStats.cloudPagePersist();
+                    }
                 }
-                if (stream != null) {
+                // the pages read ahead are read only to be saved
+                if (stream != null && saved) {
                     persistPagesAhead(cloudIOManager, fileHandle, stream, pageId + 1, headerBuf.capacity(),
                             threadStats);
                 }
@@ -187,7 +193,8 @@ public class DefaultCloudReadContext implements IBufferCacheReadContext {
     /**
      * Saves the pages left in {@code stream}, which starts at the page with id {@code firstPageId}, as they are in
      * the cloud storage. A large page is left a hole: its header must not be written before all of its extra pages,
-     * which may be elsewhere in the file. Rewriting a page that is already saved writes the same bytes again.
+     * which may be elsewhere in the file. Rewriting a page that is already saved writes the same bytes again. Stops
+     * at the first page that cannot be saved for lack of space.
      */
     private static void persistPagesAhead(ICloudIOManager cloudIOManager, BufferedFileHandle handle,
             CloudInputStream stream, int firstPageId, int pageCapacity, IThreadStats threadStats)
@@ -202,8 +209,10 @@ public class DefaultCloudReadContext implements IBufferCacheReadContext {
             threadStats.cloudPageRead();
             page.flip();
             if (page.getInt(FRAME_MULTIPLIER_OFF) == 1) {
-                BufferCacheCloudReadContextUtil.persist(cloudIOManager, handle, page,
-                        handle.getStartPageOffset(pageId));
+                if (!BufferCacheCloudReadContextUtil.persist(cloudIOManager, handle, page,
+                        handle.getStartPageOffset(pageId))) {
+                    return;
+                }
                 threadStats.cloudPagePersist();
             }
         }
@@ -221,10 +230,13 @@ public class DefaultCloudReadContext implements IBufferCacheReadContext {
         if (drive.hasSpace()) {
             ByteBuffer read = extraPages.duplicate();
             read.position(start);
-            fileHandle.doCacheWriteOnHandle(handle -> cloudIOManager.localWriter(handle, extraPagesOffset, read));
-            // Writes the first page's header last, committing the whole page
-            BufferCacheCloudReadContextUtil.persist(cloudIOManager, fileHandle, firstPage, firstPageOffset);
-            threadStats.cloudPagePersist();
+            // Writes the first page's header last, committing the whole page: until then it is a hole
+            if (BufferCacheCloudReadContextUtil.writeUnlessFull(fileHandle, read.remaining(),
+                    handle -> cloudIOManager.localWriter(handle, extraPagesOffset, read))
+                    && BufferCacheCloudReadContextUtil.persist(cloudIOManager, fileHandle, firstPage,
+                            firstPageOffset)) {
+                threadStats.cloudPagePersist();
+            }
         }
     }
 }

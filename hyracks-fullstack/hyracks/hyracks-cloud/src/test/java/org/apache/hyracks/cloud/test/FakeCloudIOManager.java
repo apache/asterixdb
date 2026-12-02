@@ -19,6 +19,7 @@
 package org.apache.hyracks.cloud.test;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -26,6 +27,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.IntFunction;
 
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.io.FileReference;
@@ -50,6 +52,10 @@ public final class FakeCloudIOManager extends IOManager implements ICloudIOManag
     public final List<long[]> cloudRequests = new ArrayList<>();
     public final List<long[]> localWrites = new ArrayList<>();
     public final List<long[]> punches = new ArrayList<>();
+    /**
+     * Gives, by the size of a local write, the error it fails with; null to let it succeed
+     */
+    public volatile IntFunction<IOException> writeFailure = size -> null;
 
     public FakeCloudIOManager(List<IODeviceHandle> devices) throws HyracksDataException {
         super(devices, new DefaultDeviceResolver(), 1, 10);
@@ -71,6 +77,10 @@ public final class FakeCloudIOManager extends IOManager implements ICloudIOManag
 
     @Override
     public int localWriter(IFileHandle fHandle, long offset, ByteBuffer data) throws HyracksDataException {
+        IOException failure = writeFailure.apply(data.remaining());
+        if (failure != null) {
+            throw HyracksDataException.create(failure);
+        }
         localWrites.add(new long[] { offset, data.remaining() });
         return doSyncWrite(fHandle, offset, data);
     }
