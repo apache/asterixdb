@@ -874,6 +874,19 @@
    IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
    CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ---
+   Portions of the AsterixDB External Data
+       located at:
+         asterix-external-data/src/main/java/org/apache/asterix/external/input/record/reader/delta/DataTypeJsonSerDe.java,
+         asterix-external-data/src/main/java/org/apache/asterix/external/input/record/reader/delta/PredicateSerDe.java,
+       and
+         asterix-external-data/src/main/java/org/apache/asterix/external/input/record/reader/delta/RowSerDe.java
+
+   are available under The Apache Software License, Version 2.0:
+---
+   Copyright (2023) The Delta Lake Project Authors.
+
+   http://www.apache.org/licenses/LICENSE-2.0
+---
    Portions of the AsterixDB External Data tests
        located at:
          asterix-external-data/src/test/resources/ICanEatGlass.txt

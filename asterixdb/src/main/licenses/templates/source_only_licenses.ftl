@@ -143,6 +143,14 @@ The above copyright notice and this permission notice shall be included in all c
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 </@license>
+<@license files=["asterix-external-data/src/main/java/org/apache/asterix/external/input/record/reader/delta/DataTypeJsonSerDe.java",
+                 "asterix-external-data/src/main/java/org/apache/asterix/external/input/record/reader/delta/PredicateSerDe.java",
+                 "asterix-external-data/src/main/java/org/apache/asterix/external/input/record/reader/delta/RowSerDe.java"]
+          component="AsterixDB External Data" licenseName="The Apache Software License, Version 2.0">
+Copyright (2023) The Delta Lake Project Authors.
+
+http://www.apache.org/licenses/LICENSE-2.0
+</@license>
 <@license files="asterix-external-data/src/test/resources/ICanEatGlass.txt"
           component="AsterixDB External Data tests" licenseName="a Modified BSD license">
 Revised 3-Clause BSD License for Columbia University Kermit Software
