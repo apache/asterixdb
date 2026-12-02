@@ -88,7 +88,8 @@
           </licenses>
           <templateProperties>
             <asterixAppResourcesPrefix>asterix-app/src/main/resources/</asterixAppResourcesPrefix>
-            <asterixDashboardResourcesPrefix>asterix-dashboard/src/main/resources/</asterixDashboardResourcesPrefix>
+            <asterixDashboardResourcesPrefix>asterix-dashboard/src/node/src/</asterixDashboardResourcesPrefix>
+            <asterixOmSourcePrefix>asterix-om/src/main/java/</asterixOmSourcePrefix>
             <packageName />
           </templateProperties>
         </configuration>

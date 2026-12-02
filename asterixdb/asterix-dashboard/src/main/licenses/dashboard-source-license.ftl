@@ -52,7 +52,7 @@ filePrefix="${licenseFilePrefix}" licenseName="the following license" extraText=
 ---
 </#macro>
 <@license licenseName="The Apache License, Version 2.0" component="AsterixDB Dashboard fonts"
-    location="${asterixAppLocation!}" filePrefix="${asterixDashboardResourcesPrefix!'dashboard/'}"
+    location="${asterixDashboardLocation!}" filePrefix="${asterixDashboardResourcesPrefix!'dashboard/'}"
     files=[
     "assets/fonts/material-icons/MaterialIcons-Regular.eot",
     "assets/fonts/material-icons/MaterialIcons-Regular.svg",

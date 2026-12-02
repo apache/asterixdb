@@ -134,7 +134,7 @@
 <#if !asterixDashboardSkip!false>
     <#include "../../../../asterix-dashboard/src/main/licenses/dashboard-source-license.ftl">
 </#if>
-<@license component="AsterixDB OM" files=[
+<@license component="AsterixDB OM" location="${asterixOmLocation!}" filePrefix="${asterixOmSourcePrefix!}" files=[
                     "org/apache/asterix/dataflow/data/nontagged/serde/jacksonjts/JtsModule.java",
                     "org/apache/asterix/dataflow/data/nontagged/serde/jacksonjts/parsers/MultiLineStringParser.java",
                     "org/apache/asterix/dataflow/data/nontagged/serde/jacksonjts/parsers/PointParser.java",

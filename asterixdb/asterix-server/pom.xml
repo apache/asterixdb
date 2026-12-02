@@ -831,6 +831,7 @@
             <asterixAppLocation>repo/asterix-app-${project.version}.jar, within this assembly</asterixAppLocation>
             <hyracksControlCcLocation>repo/hyracks-control-cc-${project.version}.jar, within this assembly</hyracksControlCcLocation>
             <asterixDashboardLocation>repo/asterix-dashboard-${project.version}.jar, within this assembly</asterixDashboardLocation>
+            <asterixOmLocation>repo/asterix-om-${project.version}.jar, within this assembly</asterixOmLocation>
           </templateProperties>
         </configuration>
       </plugin>
