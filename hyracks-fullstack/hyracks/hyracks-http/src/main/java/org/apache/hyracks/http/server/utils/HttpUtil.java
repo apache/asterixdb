@@ -52,6 +52,7 @@ import org.apache.hyracks.util.ThrowingFunction;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.handler.codec.http.DefaultHttpResponse;
 import io.netty.handler.codec.http.FullHttpRequest;
@@ -61,6 +62,8 @@ import io.netty.handler.codec.http.HttpMethod;
 import io.netty.handler.codec.http.HttpRequest;
 import io.netty.handler.codec.http.HttpScheme;
 import io.netty.util.AsciiString;
+import io.netty.util.Attribute;
+import io.netty.util.AttributeKey;
 
 public class HttpUtil {
     private static final Logger LOGGER = LogManager.getLogger();
@@ -69,6 +72,7 @@ public class HttpUtil {
 
     public static final AsciiString X_FORWARDED_PROTO = AsciiString.cached("x-forwarded-proto");
     public static final AsciiString PERMANENT = AsciiString.cached("permanent");
+    private static final AttributeKey<Long> QUEUE_WAIT_NANOS = AttributeKey.valueOf("hyracks.http.queueWaitNanos");
 
     private HttpUtil() {
     }
@@ -279,6 +283,27 @@ public class HttpUtil {
                 .filter(pair -> pair.getName().equals(parameterName)).map(NameValuePair::getValue)
                 .toArray(String[]::new);
         return values.length == 0 ? Optional.empty() : Optional.of(values);
+    }
+
+    /**
+     * Records how long the request a channel is about to handle waited for a thread. It is kept on the channel,
+     * which serves one request at a time, so that a request wrapping the server's own reports it too.
+     *
+     * @param channel the channel the request arrived on
+     * @param nanos the time waited, in nanoseconds
+     */
+    public static void setQueueWaitNanos(Channel channel, long nanos) {
+        channel.attr(QUEUE_WAIT_NANOS).set(nanos);
+    }
+
+    /**
+     * @return the time the request waited for a thread to handle it, in nanoseconds; negative if that is not known
+     */
+    public static long getQueueWaitNanos(IServletRequest request) {
+        Channel channel = request.getChannel();
+        Attribute<Long> wait = channel == null ? null : channel.attr(QUEUE_WAIT_NANOS);
+        Long nanos = wait == null ? null : wait.get();
+        return nanos == null ? -1 : nanos;
     }
 
     public static class ContentType {

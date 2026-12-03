@@ -323,6 +323,10 @@ public interface IStatementExecutor {
         private long cloudPagesReadCount;
         private long cloudPagesPersistedCount;
         private boolean cachedPlan;
+        private long mutationCount;
+        // tells a statement that wrote nothing from one that is not DML
+        private int mutationJobs;
+        private long lockWaitTime;
         // the stats of the statement being run: every figure recorded here is recorded there as well
         private transient Stats statement;
 
@@ -375,6 +379,34 @@ public interface IStatementExecutor {
                 statement.processedObjects = processedObjects;
             }
             this.processedObjects = processedObjects;
+        }
+
+        /** @return the records written by the DML run so far, negative if none ran */
+        public long getMutationCount() {
+            return mutationJobs > 0 ? mutationCount : -1;
+        }
+
+        /** Adds the records written by a DML job. */
+        public void addMutationCount(long count) {
+            if (statement != null) {
+                statement.mutationCount += count;
+                statement.mutationJobs++;
+            }
+            mutationCount += count;
+            mutationJobs++;
+        }
+
+        /** @return the time spent waiting for metadata and compilation locks so far, in nanoseconds */
+        public long getLockWaitTimeNanos() {
+            return lockWaitTime;
+        }
+
+        /** Adds the time a statement spent waiting for its metadata and compilation locks. */
+        public void addLockWaitTimeNanos(long lockWaitTimeNanos) {
+            if (statement != null) {
+                statement.lockWaitTime += lockWaitTimeNanos;
+            }
+            lockWaitTime += lockWaitTimeNanos;
         }
 
         public long getTotalWarningsCount() {

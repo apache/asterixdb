@@ -262,6 +262,9 @@ public class LSMPrimaryUpsertOperatorNodePushable extends LSMIndexInsertUpdateDe
                             // need to update the filter of the new component with the previous value
                             lsmAccessor.updateFilter(prevTuple);
                         }
+                        if (recordWasInserted || recordWasDeleted) {
+                            modifiedTuples++;
+                        }
                         writeOutput(index, recordWasInserted, recordWasDeleted, searchCallback);
                     } catch (Exception e) {
                         throw HyracksDataException.create(e);
@@ -551,6 +554,7 @@ public class LSMPrimaryUpsertOperatorNodePushable extends LSMIndexInsertUpdateDe
     @Override
     public void close() throws HyracksDataException {
         traceLastRecordIn();
+        reportModifiedTuples();
         Throwable failure = CleanupUtils.close(null, frameOpCallbacks);
         failure = CleanupUtils.destroy(failure, cursors);
         failure = CleanupUtils.close(writer, failure);

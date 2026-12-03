@@ -25,10 +25,13 @@ import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 import org.apache.asterix.common.dataflow.ICcApplicationContext;
+import org.apache.asterix.translator.ClientRequest;
 import org.apache.asterix.translator.ResultMetadata;
 import org.apache.hyracks.api.exceptions.Warning;
+import org.apache.hyracks.api.job.HyracksJobProperty;
 import org.apache.hyracks.api.job.JobFlag;
 import org.apache.hyracks.api.job.JobId;
+import org.apache.hyracks.api.job.JobKind;
 import org.apache.hyracks.api.result.IJobResultCallback;
 import org.apache.hyracks.api.result.ResultJobRecord;
 import org.apache.hyracks.api.result.ResultSetMetaData;
@@ -70,17 +73,41 @@ public class JobResultCallback implements IJobResultCallback {
     private void updateResultMetadata(JobId jobId, ResultJobRecord resultJobRecord) {
         final ResultSetMetaData resultSetMetaData = resultJobRecord.getResultSetMetaData();
         if (resultSetMetaData == null) {
+            keepStatsOnRequest(jobId, resultJobRecord.getRequestId());
             return;
         }
         final ResultMetadata metadata = (ResultMetadata) resultSetMetaData.getMetadata();
         metadata.setJobDuration(resultJobRecord.getJobDuration());
         metadata.setResultCount(resultJobRecord.getResultCount());
         metadata.setResultSetOrdered(resultJobRecord.isResultSetOrdered());
-        aggregateJobStats(jobId, metadata);
+        aggregateJobStats(jobId, metadata, true);
     }
 
-    private void aggregateJobStats(JobId jobId, ResultMetadata metadata) {
+    // a job without a result set has no result metadata to carry its statistics, and its run cannot be read
+    // back later since only the last few are retained; the request that ran it keeps them instead, without
+    // the profile, which such a statement does not report
+    private void keepStatsOnRequest(JobId jobId, String requestId) {
+        if (requestId == null || !isDml(jobId)) {
+            return;
+        }
+        if (appCtx.getRequestTracker().get(requestId) instanceof ClientRequest request) {
+            ResultMetadata stats = new ResultMetadata(null);
+            aggregateJobStats(jobId, stats, false);
+            request.setJobStats(jobId, stats);
+        }
+    }
+
+    // only the statement that runs a DML job reads the statistics back; nothing would take another job's
+    private boolean isDml(JobId jobId) {
+        IJobManager jobManager =
+                ((ClusterControllerService) appCtx.getServiceContext().getControllerService()).getJobManager();
+        JobRun run = jobManager.get(jobId);
+        return run != null && run.getJobSpecification().getProperty(HyracksJobProperty.JOB_KIND) == JobKind.DML;
+    }
+
+    private void aggregateJobStats(JobId jobId, ResultMetadata metadata, boolean withProfile) {
         long processedObjects = 0;
+        long mutationCount = 0;
         long aggregateTotalWarningsCount = 0;
         long pagesRead = 0;
         long nonPagedReads = 0;
@@ -99,6 +126,7 @@ public class JobResultCallback implements IJobResultCallback {
                 final Collection<TaskProfile> jobletTasksProfile = jp.getTaskProfiles().values();
                 for (TaskProfile tp : jobletTasksProfile) {
                     processedObjects += tp.getStatsCollector().getAggregatedStats().getInputTupleCounter().get();
+                    mutationCount += tp.getStatsCollector().getAggregatedStats().getModifiedTupleCounter().get();
                     pagesRead += tp.getStatsCollector().getAggregatedStats().getPageReadCounter().get();
                     nonPagedReads += tp.getStatsCollector().getAggregatedStats().coldReadCounter().get();
                     cloudReadRequestsCount +=
@@ -119,6 +147,7 @@ public class JobResultCallback implements IJobResultCallback {
             metadata.setQueueWaitTimeNanos(TimeUnit.MILLISECONDS.toNanos(run.getQueueWaitTime()));
         }
         metadata.setProcessedObjects(processedObjects);
+        metadata.setMutationCount(mutationCount);
         metadata.setBufferCacheHitRatio(pagesRead > 0 ? (pagesRead - nonPagedReads) / (double) pagesRead : Double.NaN);
         metadata.setBufferCachePageReadCount(pagesRead);
         metadata.setCloudReadRequestsCount(cloudReadRequestsCount);
@@ -126,7 +155,7 @@ public class JobResultCallback implements IJobResultCallback {
         metadata.setCloudPagesPersistedCount(cloudPagesPersisted);
         metadata.setWarnings(AggregateWarnings);
         metadata.setTotalWarningsCount(aggregateTotalWarningsCount);
-        if (run != null && run.getFlags() != null && run.getFlags().contains(JobFlag.PROFILE_RUNTIME)) {
+        if (withProfile && run != null && run.getFlags() != null && run.getFlags().contains(JobFlag.PROFILE_RUNTIME)) {
             metadata.setJobProfile(run.getJobProfile().toJSON());
         } else {
             metadata.setJobProfile(null);

@@ -18,6 +18,8 @@
  */
 package org.apache.asterix.translator;
 
+import java.util.concurrent.TimeUnit;
+
 import org.apache.asterix.common.api.IClientRequest;
 import org.apache.asterix.common.api.IRequestReference;
 import org.apache.asterix.common.dataflow.ICcApplicationContext;
@@ -128,12 +130,22 @@ public abstract class BaseClientRequest implements IClientRequest {
         json.put("uuid", requestReference.getUuid());
         json.put("requestTime", new ADateTime(requestReference.getTime()).toSimpleString());
         json.put("elapsedTime", getElapsedTimeInSecs());
+        long queueWaitNanos = requestReference.getQueueWaitNanos();
+        // not known for a request that did not arrive over HTTP
+        if (queueWaitNanos >= 0) {
+            json.put("requestQueueTime", seconds(queueWaitNanos));
+        }
         json.put("node", requestReference.getNode());
         json.put("state", state.getLabel());
         json.put("userAgent", requestReference.getUserAgent());
         json.put("remoteAddr", requestReference.getRemoteAddr());
         json.put("cancellable", cancellable);
         return json;
+    }
+
+    /** @return the time in seconds, to the microsecond */
+    protected static double seconds(long nanos) {
+        return TimeUnit.NANOSECONDS.toMicros(nanos) / 1e6;
     }
 
     private double getElapsedTimeInSecs() {

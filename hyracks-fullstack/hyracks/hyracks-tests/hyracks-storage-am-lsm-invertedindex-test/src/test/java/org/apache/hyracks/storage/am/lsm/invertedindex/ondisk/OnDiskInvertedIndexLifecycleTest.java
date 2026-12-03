@@ -32,6 +32,10 @@ import org.apache.hyracks.storage.am.common.api.ITreeIndexFrame;
 import org.apache.hyracks.storage.am.lsm.invertedindex.api.IInvertedListBuilder;
 import org.apache.hyracks.storage.am.lsm.invertedindex.common.LSMInvertedIndexTestHarness;
 import org.apache.hyracks.storage.am.lsm.invertedindex.ondisk.fixedsize.FixedSizeElementInvertedListBuilder;
+import org.apache.hyracks.storage.common.buffercache.DebugBufferCache;
+import org.apache.hyracks.storage.common.buffercache.IBufferCache;
+import org.apache.hyracks.storage.common.compression.file.ICompressedPageWriter;
+import org.junit.Assert;
 import org.junit.Test;
 
 public class OnDiskInvertedIndexLifecycleTest extends AbstractIndexLifecycleTest {
@@ -56,6 +60,10 @@ public class OnDiskInvertedIndexLifecycleTest extends AbstractIndexLifecycleTest
     @Override
     public void setup() throws Exception {
         harness.setUp();
+        index = createIndex(harness.getDiskBufferCache());
+    }
+
+    private OnDiskInvertedIndex createIndex(IBufferCache bufferCache) throws Exception {
         ITypeTraits[] tokenTypeTraits = new ITypeTraits[] { UTF8StringPointable.TYPE_TRAITS };
         IBinaryComparatorFactory[] tokenCmpFactories =
                 new IBinaryComparatorFactory[] { UTF8StringBinaryComparatorFactory.INSTANCE };
@@ -65,10 +73,9 @@ public class OnDiskInvertedIndexLifecycleTest extends AbstractIndexLifecycleTest
         IInvertedListBuilder invListBuilder = new FixedSizeElementInvertedListBuilder(invListTypeTraits);
         FileReference btreeFile = harness.getIOManager()
                 .resolveAbsolutePath(harness.getInvListsFileRef().getFile().getAbsolutePath() + "_btree");
-        index = new OnDiskInvertedIndex(harness.getDiskBufferCache(), invListBuilder, invListTypeTraits,
-                invListCmpFactories, tokenTypeTraits, tokenCmpFactories, harness.getInvListsFileRef(), btreeFile,
+        return new OnDiskInvertedIndex(bufferCache, invListBuilder, invListTypeTraits, invListCmpFactories,
+                tokenTypeTraits, tokenCmpFactories, harness.getInvListsFileRef(), btreeFile,
                 harness.getMetadataPageManagerFactory(), null, null);
-
     }
 
     @Override
@@ -91,16 +98,49 @@ public class OnDiskInvertedIndexLifecycleTest extends AbstractIndexLifecycleTest
         // Do nothing.
     }
 
-    @Test(expected = HyracksDataException.class)
-    @Override
-    public void invalidSequenceTest6() throws Exception {
+    @Test
+    public void deactivateAfterFailedActivateTest() throws Exception {
+        FailingOpenBufferCache bufferCache = new FailingOpenBufferCache(harness.getDiskBufferCache());
+        OnDiskInvertedIndex invIndex = createIndex(bufferCache);
+        index = invIndex;
         index.create();
-        index.activate();
-        index.deactivate();
+        // fails activate() after it has activated the B-tree
+        bufferCache.failOpenOf = invIndex.getInvListsFileId();
         try {
-            index.deactivate();
-        } finally {
-            index.destroy();
+            index.activate();
+            Assert.fail("activate was expected to fail");
+        } catch (HyracksDataException e) {
+            // expected
+        }
+        bufferCache.failOpenOf = -1;
+
+        index.deactivate();
+        // refused with CANNOT_PURGE_ACTIVE_INDEX if the B-tree were left active
+        index.purge();
+        index.destroy();
+        Assert.assertFalse(persistentStateExists());
+    }
+
+    private static class FailingOpenBufferCache extends DebugBufferCache {
+        private final IBufferCache delegate;
+        private volatile int failOpenOf = -1;
+
+        FailingOpenBufferCache(IBufferCache bufferCache) {
+            super(bufferCache);
+            delegate = bufferCache;
+        }
+
+        @Override
+        public ICompressedPageWriter getCompressedPageWriter(int fileId) {
+            return delegate.getCompressedPageWriter(fileId);
+        }
+
+        @Override
+        public void openFile(int fileId) throws HyracksDataException {
+            if (fileId == failOpenOf) {
+                throw HyracksDataException.create(new RuntimeException("injected failure: open " + fileId));
+            }
+            super.openFile(fileId);
         }
     }
 }

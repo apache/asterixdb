@@ -99,6 +99,12 @@ public interface IOperatorStats extends IWritable, Serializable {
 
     ICounter getInputTupleCounter();
 
+    /**
+     * @return A counter used to track the number of tuples written to a primary index by operators that
+     *         modify data
+     */
+    ICounter getModifiedTupleCounter();
+
     ICounter getLevel();
 
     ICounter getBytesRead();

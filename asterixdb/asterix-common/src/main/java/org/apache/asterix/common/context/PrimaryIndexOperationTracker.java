@@ -38,8 +38,10 @@ import org.apache.asterix.common.transactions.AbstractOperationCallback;
 import org.apache.asterix.common.transactions.ILogManager;
 import org.apache.asterix.common.transactions.LogRecord;
 import org.apache.asterix.common.utils.TransactionUtil;
+import org.apache.hyracks.api.exceptions.ErrorCode;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.io.FileReference;
+import org.apache.hyracks.api.util.ExceptionUtils;
 import org.apache.hyracks.storage.am.common.impls.NoOpIndexAccessParameters;
 import org.apache.hyracks.storage.am.common.impls.NoOpOperationCallback;
 import org.apache.hyracks.storage.am.lsm.common.api.ILSMComponent;
@@ -75,6 +77,7 @@ public class PrimaryIndexOperationTracker extends BaseOperationTracker implement
     private long lastFlushTime = System.nanoTime();
     private final Map<String, FlushOperation> lastFlushOperation = new HashMap<>();
     private final IIndexCheckpointManagerProvider indexCheckpointManagerProvider;
+    private volatile boolean clearFailed;
 
     public PrimaryIndexOperationTracker(int datasetID, int partition, ILogManager logManager, DatasetInfo dsInfo,
             ILSMComponentIdGenerator idGenerator, IIndexCheckpointManagerProvider indexCheckpointManagerProvider) {
@@ -274,6 +277,11 @@ public class PrimaryIndexOperationTracker extends BaseOperationTracker implement
     }
 
     public synchronized void commit() throws HyracksDataException {
+        // checked before any index commits: one that commits ahead of an index refusing to cannot be rolled back
+        if (clearFailed) {
+            throw HyracksDataException.create(ErrorCode.ILLEGAL_STATE, "cannot commit dataset " + dsInfo.getDatasetID()
+                    + " partition " + partition + " until a failed abort is retried successfully");
+        }
         Set<ILSMIndex> indexes = dsInfo.getDatasetPartitionOpenIndexes(partition);
         for (ILSMIndex lsmIndex : indexes) {
             lsmIndex.commit();
@@ -294,14 +302,30 @@ public class PrimaryIndexOperationTracker extends BaseOperationTracker implement
     }
 
     public void clear() throws HyracksDataException {
+        // reset only on success: a memory component left behind holds aborted records the next flush would commit
+        clearFailed = true;
         List<FlushOperation> flushes = new ArrayList<>(getScheduledFlushes());
         LSMIndexUtil.waitFor(flushes);
-        deleteMemoryComponent(false);
+        Throwable failure = null;
+        try {
+            deleteMemoryComponent(false);
+        } catch (Exception e) {
+            failure = e;
+        }
         Set<ILSMIndex> indexes = dsInfo.getDatasetPartitionOpenIndexes(partition);
+        // one index failing must not leave the others holding components a later commit would publish
         for (ILSMIndex lsmIndex : indexes) {
-            lsmIndex.abort();
+            try {
+                lsmIndex.abort();
+            } catch (Exception e) {
+                failure = ExceptionUtils.suppress(failure, e);
+            }
         }
         lastFlushOperation.clear();
+        if (failure != null) {
+            throw HyracksDataException.create(failure);
+        }
+        clearFailed = false;
     }
 
     @Override

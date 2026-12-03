@@ -84,6 +84,54 @@ public class NcStatementsPrinterTest {
         Assert.assertEquals(statements.toString(), 1, statements.get(0).get("statementId").asInt());
     }
 
+    /** A statement reports the time it waited for its own locks, whatever the statements before it waited. */
+    @Test
+    public void eachStatementReportsItsOwnLockWaitTime() throws Exception {
+        Stats requestStats = new Stats();
+        StatementInfo first = statement(1, Statement.Kind.UPSERT);
+        requestStats.beginStatement();
+        requestStats.addLockWaitTimeNanos(2_000_000_000L);
+        first.setStats(requestStats.endStatement());
+        // the same wait again, which a figure that is set rather than added to would report as none
+        StatementInfo second = statement(2, Statement.Kind.UPSERT);
+        requestStats.beginStatement();
+        requestStats.addLockWaitTimeNanos(2_000_000_000L);
+        second.setStats(requestStats.endStatement());
+        StatementInfo third = statement(3, Statement.Kind.QUERY);
+        requestStats.beginStatement();
+        third.setStats(requestStats.endStatement());
+        JsonNode statements = print(List.of(first, second, third));
+
+        Assert.assertEquals(statements.toString(), "2s", statements.get(0).get("metrics").get("lockWaitTime").asText());
+        Assert.assertEquals(statements.toString(), "2s", statements.get(1).get("metrics").get("lockWaitTime").asText());
+        Assert.assertEquals(statements.toString(), "0ns",
+                statements.get(2).get("metrics").get("lockWaitTime").asText());
+        Assert.assertEquals(4_000_000_000L, requestStats.getLockWaitTimeNanos());
+    }
+
+    /** A statement reports the records it wrote itself: zero for DML that wrote nothing, and nothing for a query. */
+    @Test
+    public void eachStatementReportsItsOwnMutationCount() throws Exception {
+        Stats requestStats = new Stats();
+        StatementInfo insert = statement(1, Statement.Kind.INSERT);
+        requestStats.beginStatement();
+        requestStats.addMutationCount(2);
+        insert.setStats(requestStats.endStatement());
+        StatementInfo delete = statement(2, Statement.Kind.DELETE);
+        requestStats.beginStatement();
+        requestStats.addMutationCount(0);
+        delete.setStats(requestStats.endStatement());
+        StatementInfo query = statement(3, Statement.Kind.QUERY);
+        requestStats.beginStatement();
+        query.setStats(requestStats.endStatement());
+        JsonNode statements = print(List.of(insert, delete, query));
+
+        Assert.assertEquals(statements.toString(), 2, statements.get(0).get("metrics").get("mutationCount").asLong());
+        Assert.assertEquals(statements.toString(), 0, statements.get(1).get("metrics").get("mutationCount").asLong());
+        Assert.assertNull(statements.toString(), statements.get(2).get("metrics").get("mutationCount"));
+        Assert.assertEquals(2, requestStats.getMutationCount());
+    }
+
     /** Two statements that process the same number of objects each report it. */
     @Test
     public void statementsWithEqualMetricsEachReportThem() throws Exception {
@@ -111,6 +159,15 @@ public class NcStatementsPrinterTest {
         StatementInfo statementInfo = new StatementInfo(position, kind, null, false, false);
         statementInfo.setStats(new Stats());
         return statementInfo;
+    }
+
+    /** The wait for a request thread belongs to the request, so no statement reports it. */
+    @Test
+    public void noStatementReportsTheRequestQueueTime() throws Exception {
+        JsonNode statements = print(List.of(statement(1, Statement.Kind.QUERY)));
+
+        Assert.assertNotNull(statements.toString(), statements.get(0).get("metrics").get("compileTime"));
+        Assert.assertNull(statements.toString(), statements.get(0).get("metrics").get("requestQueueTime"));
     }
 
     /** Prints the statements and returns the array that was written. */

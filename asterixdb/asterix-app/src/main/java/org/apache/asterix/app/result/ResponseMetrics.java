@@ -35,6 +35,9 @@ public class ResponseMetrics {
     private long cloudReadRequestsCount;
     private long cloudPagesReadCount;
     private long cloudPagesPersistedCount;
+    private long mutationCount = -1;
+    private long lockWaitTime = -1;
+    private long requestQueueTime = -1;
 
     private ResponseMetrics() {
     }
@@ -79,6 +82,36 @@ public class ResponseMetrics {
 
     public long getProcessedObjects() {
         return processedObjects;
+    }
+
+    /** @return the records written by DML, negative if none ran */
+    public long getMutationCount() {
+        return mutationCount;
+    }
+
+    public ResponseMetrics setMutationCount(long mutationCount) {
+        this.mutationCount = mutationCount;
+        return this;
+    }
+
+    /** @return the time spent waiting for metadata and compilation locks, negative where that is not reported */
+    public long getLockWaitTimeNanos() {
+        return lockWaitTime;
+    }
+
+    public ResponseMetrics setLockWaitTimeNanos(long lockWaitTimeNanos) {
+        this.lockWaitTime = lockWaitTimeNanos;
+        return this;
+    }
+
+    /** @return the time the request waited for a thread to handle it, negative where that is not reported */
+    public long getRequestQueueTimeNanos() {
+        return requestQueueTime;
+    }
+
+    public ResponseMetrics setRequestQueueTimeNanos(long requestQueueTimeNanos) {
+        this.requestQueueTime = requestQueueTimeNanos;
+        return this;
     }
 
     public long getErrorCount() {

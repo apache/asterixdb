@@ -140,6 +140,11 @@ public class NoOpOperatorStats implements IOperatorStats {
     }
 
     @Override
+    public ICounter getModifiedTupleCounter() {
+        return NOOP_COUNTER;
+    }
+
+    @Override
     public ICounter getLevel() {
         return NOOP_COUNTER;
     }

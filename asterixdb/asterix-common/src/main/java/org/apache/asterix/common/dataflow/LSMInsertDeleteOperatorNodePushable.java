@@ -169,6 +169,9 @@ public class LSMInsertDeleteOperatorNodePushable extends LSMIndexInsertUpdateDel
                                 op.toString(), LSMInsertDeleteOperatorNodePushable.class.getSimpleName());
                     }
                 }
+                if (isPrimary) {
+                    modifiedTuples++;
+                }
             }
         } catch (HyracksDataException e) {
             if (e.matches(ErrorCode.INVALID_OPERATOR_OPERATION)) {
@@ -212,6 +215,7 @@ public class LSMInsertDeleteOperatorNodePushable extends LSMIndexInsertUpdateDel
 
     @Override
     public void close() throws HyracksDataException {
+        reportModifiedTuples();
         Throwable failure = closeIndexHelpers(null);
         if (writerOpen) {
             try {

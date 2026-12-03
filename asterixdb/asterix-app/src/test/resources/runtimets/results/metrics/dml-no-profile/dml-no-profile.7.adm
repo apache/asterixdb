@@ -1,0 +1,5 @@
+{ "plan": false, "jobPlans": 0, "id": "dml_no_profile_copy" }
+{ "plan": false, "jobPlans": 0, "id": "dml_no_profile_delete" }
+{ "plan": false, "jobPlans": 0, "id": "dml_no_profile_insert" }
+{ "plan": true, "jobPlans": 1, "id": "dml_no_profile_query" }
+{ "plan": false, "jobPlans": 0, "id": "dml_no_profile_upsert" }

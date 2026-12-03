@@ -50,6 +50,7 @@ public class OperatorStats implements IOperatorStats {
     public final ICounter level;
     public final ICounter bytesRead;
     public final ICounter bytesWritten;
+    public final ICounter modifiedTupleCounter;
     private final Map<String, IndexStats> indexesStats;
 
     //TODO: this is quickly becoming gross it should just be a map where the value is obliged to be a Counter
@@ -75,6 +76,7 @@ public class OperatorStats implements IOperatorStats {
         level = new Counter("level");
         bytesRead = new Counter("bytesRead");
         bytesWritten = new Counter("bytesWritten");
+        modifiedTupleCounter = new Counter("modifiedTupleCounter");
         level.set(-1);
         indexesStats = new HashMap<>();
     }
@@ -140,6 +142,11 @@ public class OperatorStats implements IOperatorStats {
     }
 
     @Override
+    public ICounter getModifiedTupleCounter() {
+        return modifiedTupleCounter;
+    }
+
+    @Override
     public ICounter getLevel() {
         return level;
     }
@@ -190,6 +197,7 @@ public class OperatorStats implements IOperatorStats {
     public void updateFrom(IOperatorStats stats) {
         tupleCounter.update(stats.getTupleCounter().get());
         inputTupleCounter.update(stats.getInputTupleCounter().get());
+        modifiedTupleCounter.update(stats.getModifiedTupleCounter().get());
         timeCounter.update(stats.getTimeCounter().get());
         pageReads.update(stats.getPageReadCounter().get());
         tupleBytes.update(stats.getTupleBytes().get());
@@ -217,6 +225,7 @@ public class OperatorStats implements IOperatorStats {
         output.writeLong(level.get());
         output.writeLong(bytesRead.get());
         output.writeLong(bytesWritten.get());
+        output.writeLong(modifiedTupleCounter.get());
         writeIndexesStats(output);
     }
 
@@ -237,6 +246,7 @@ public class OperatorStats implements IOperatorStats {
         level.set(input.readLong());
         bytesRead.set(input.readLong());
         bytesWritten.set(input.readLong());
+        modifiedTupleCounter.set(input.readLong());
         readIndexesStats(input);
     }
 
@@ -269,7 +279,8 @@ public class OperatorStats implements IOperatorStats {
                 + minTupleSz.get() + ", \"" + maxTupleSz.getName() + "\": " + maxTupleSz.get() + ", \""
                 + inputTupleCounter.getName() + "\": " + inputTupleCounter.get() + ", \"" + frameCounter.getName()
                 + "\": " + frameCounter.get() + ", \"" + bytesRead.getName() + "\": " + bytesRead.get() + ", \""
-                + bytesWritten.getName() + "\": " + bytesWritten.get() + ", \"" + level.getName() + "\": " + level.get()
+                + bytesWritten.getName() + "\": " + bytesWritten.get() + ", \"" + modifiedTupleCounter.getName()
+                + "\": " + modifiedTupleCounter.get() + ", \"" + level.getName() + "\": " + level.get()
                 + ", \"indexStats\": \"" + indexesStats + "\" }";
     }
 

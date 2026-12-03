@@ -13,6 +13,8 @@
 		"executionTime": "R{.*}",
 		"compileTime": "R{.*}",
 		"queueWaitTime": "R{.*}",
+		"lockWaitTime": "R{.*}",
+		"requestQueueTime": "R{.*}",
 		"resultCount": 1,
 		"resultSize": "R{.*}",
 		"processedObjects": "R{.*}",

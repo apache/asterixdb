@@ -32,6 +32,7 @@ import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -47,11 +48,14 @@ import org.apache.http.entity.StringEntity;
 import org.apache.http.impl.client.CloseableHttpClient;
 import org.apache.http.impl.client.HttpClients;
 import org.apache.http.util.EntityUtils;
+import org.apache.hyracks.http.api.IServletRequest;
+import org.apache.hyracks.http.api.IServletResponse;
 import org.apache.hyracks.http.server.HttpServer;
 import org.apache.hyracks.http.server.HttpServerConfig;
 import org.apache.hyracks.http.server.HttpServerConfigBuilder;
 import org.apache.hyracks.http.server.InterruptOnCloseHandler;
 import org.apache.hyracks.http.server.WebManager;
+import org.apache.hyracks.http.server.utils.HttpUtil;
 import org.apache.hyracks.test.http.servlet.ChattyServlet;
 import org.apache.hyracks.test.http.servlet.EchoServlet;
 import org.apache.hyracks.test.http.servlet.ErrorAfterHeaderServlet;
@@ -64,6 +68,7 @@ import org.apache.logging.log4j.Logger;
 import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Test;
+import org.mockito.Mockito;
 
 import io.netty.channel.Channel;
 import io.netty.handler.codec.http.HttpResponseStatus;
@@ -166,6 +171,49 @@ public class HttpServerTest {
             }
             Assert.assertEquals(numExecutors + serverQueueSize, SUCCESS_COUNT.get());
             Assert.assertEquals(0, OTHER_COUNT.get());
+        } finally {
+            webMgr.stop();
+        }
+    }
+
+    /** A request with no channel has no recorded wait, which is not the same as having waited no time. */
+    @Test
+    public void testUnknownQueueWaitIsNegative() {
+        IServletRequest request = Mockito.mock(IServletRequest.class);
+        Assert.assertTrue(HttpUtil.getQueueWaitNanos(request) < 0);
+    }
+
+    @Test
+    public void testRequestReportsItsQueueWait() throws Exception {
+        WebManager webMgr = new WebManager();
+        long holdNanos = TimeUnit.SECONDS.toNanos(2);
+        final HttpServerConfig config =
+                HttpServerConfigBuilder.custom().setThreadCount(1).setRequestQueueSize(1).build();
+        HttpServer server = new HttpServer(webMgr.getBosses(), webMgr.getWorkers(), PORT, config);
+        List<Long> waits = Collections.synchronizedList(new ArrayList<>());
+        SleepyServlet servlet = new SleepyServlet(server.ctx(), new String[] { PATH }) {
+            @Override
+            protected void get(IServletRequest request, IServletResponse response) throws Exception {
+                waits.add(HttpUtil.getQueueWaitNanos(request));
+                super.get(request, response);
+            }
+        };
+        server.addServlet(servlet);
+        webMgr.add(server);
+        webMgr.start();
+        try {
+            // the only thread sleeps in the first request, so the second waits in the queue until it wakes up
+            request(2);
+            waitTillQueued(server, 1);
+            TimeUnit.NANOSECONDS.sleep(holdNanos);
+            servlet.wakeUp();
+            for (Future<Void> f : started()) {
+                f.get();
+            }
+            Assert.assertEquals(2, SUCCESS_COUNT.get());
+            Assert.assertEquals(waits.toString(), 2, waits.size());
+            Assert.assertTrue(waits.toString(), waits.get(0) < holdNanos / 2);
+            Assert.assertTrue(waits.toString(), waits.get(1) >= holdNanos);
         } finally {
             webMgr.stop();
         }

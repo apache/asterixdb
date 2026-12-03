@@ -256,10 +256,13 @@ public class NcStatementsPrinter implements IResponseFieldPrinter {
      * reported there. Public because a deployment recording a statement elsewhere records the same figures.
      */
     public static ResponseMetrics statementMetrics(Stats stats, boolean failed) {
-        return ResponseMetrics.of(0, 0, stats.getCount(), stats.getSize(), stats.getProcessedObjects(), failed ? 1 : 0,
-                stats.getTotalWarningsCount(), stats.getCompileTimeNanos(), stats.getQueueWaitTimeNanos(),
-                stats.getBufferCacheHitRatio(), stats.getBufferCachePageReadCount(), stats.getCloudReadRequestsCount(),
-                stats.getCloudPagesReadCount(), stats.getCloudPagesPersistedCount());
+        return ResponseMetrics
+                .of(0, 0, stats.getCount(), stats.getSize(), stats.getProcessedObjects(), failed ? 1 : 0,
+                        stats.getTotalWarningsCount(), stats.getCompileTimeNanos(), stats.getQueueWaitTimeNanos(),
+                        stats.getBufferCacheHitRatio(), stats.getBufferCachePageReadCount(),
+                        stats.getCloudReadRequestsCount(), stats.getCloudPagesReadCount(),
+                        stats.getCloudPagesPersistedCount())
+                .setMutationCount(stats.getMutationCount()).setLockWaitTimeNanos(stats.getLockWaitTimeNanos());
     }
 
     private static void printField(PrintWriter pw, String name, String rawValue) {

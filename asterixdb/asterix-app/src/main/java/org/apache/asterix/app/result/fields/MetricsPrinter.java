@@ -40,10 +40,13 @@ public class MetricsPrinter implements IResponseFieldPrinter {
         EXECUTION_TIME("executionTime"),
         COMPILE_TIME("compileTime"),
         QUEUE_WAIT_TIME("queueWaitTime"),
+        LOCK_WAIT_TIME("lockWaitTime"),
+        REQUEST_QUEUE_TIME("requestQueueTime"),
         RESULT_COUNT("resultCount"),
         RESULT_SIZE("resultSize"),
         ERROR_COUNT("errorCount"),
         PROCESSED_OBJECTS_COUNT("processedObjects"),
+        MUTATION_COUNT("mutationCount"),
         WARNING_COUNT("warningCount"),
         BUFFERCACHE_HIT_RATIO("bufferCacheHitRatio"),
         BUFFERCACHE_PAGEREAD_COUNT("bufferCachePageReadCount"),
@@ -150,12 +153,20 @@ public class MetricsPrinter implements IResponseFieldPrinter {
         if (isSelected(Metrics.QUEUE_WAIT_TIME))
             entries.add(new StringEntry(Metrics.QUEUE_WAIT_TIME,
                     Duration.formatNanos(metrics.getQueueWaitTimeNanos(), useAscii)));
+        if (metrics.getLockWaitTimeNanos() >= 0 && isSelected(Metrics.LOCK_WAIT_TIME))
+            entries.add(new StringEntry(Metrics.LOCK_WAIT_TIME,
+                    Duration.formatNanos(metrics.getLockWaitTimeNanos(), useAscii)));
+        if (metrics.getRequestQueueTimeNanos() >= 0 && isSelected(Metrics.REQUEST_QUEUE_TIME))
+            entries.add(new StringEntry(Metrics.REQUEST_QUEUE_TIME,
+                    Duration.formatNanos(metrics.getRequestQueueTimeNanos(), useAscii)));
         if (isSelected(Metrics.RESULT_COUNT))
             entries.add(new LongEntry(Metrics.RESULT_COUNT, metrics.getResultCount()));
         if (isSelected(Metrics.RESULT_SIZE))
             entries.add(new LongEntry(Metrics.RESULT_SIZE, metrics.getResultSize()));
         if (isSelected(Metrics.PROCESSED_OBJECTS_COUNT))
             entries.add(new LongEntry(Metrics.PROCESSED_OBJECTS_COUNT, metrics.getProcessedObjects()));
+        if (metrics.getMutationCount() >= 0 && isSelected(Metrics.MUTATION_COUNT))
+            entries.add(new LongEntry(Metrics.MUTATION_COUNT, metrics.getMutationCount()));
 
         if (usedCache) {
             if (isSelected(Metrics.BUFFERCACHE_HIT_RATIO)) {

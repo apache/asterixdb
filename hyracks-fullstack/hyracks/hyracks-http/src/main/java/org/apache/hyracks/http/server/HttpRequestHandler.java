@@ -18,6 +18,8 @@
  */
 package org.apache.hyracks.http.server;
 
+import static org.apache.hyracks.http.server.utils.HttpUtil.setQueueWaitNanos;
+
 import java.io.IOException;
 import java.util.concurrent.Callable;
 
@@ -65,7 +67,9 @@ public class HttpRequestHandler implements Callable<Void> {
             }
             started = true;
         }
-        handler.server.requestStarted(System.nanoTime() - createdNanos);
+        final long queueWaitNanos = System.nanoTime() - createdNanos;
+        handler.server.requestStarted(queueWaitNanos);
+        setQueueWaitNanos(ctx.channel(), queueWaitNanos);
         try {
             ChannelFuture lastContentFuture = handle();
             if (!HttpUtil.isKeepAlive(request.getHttpRequest())) {

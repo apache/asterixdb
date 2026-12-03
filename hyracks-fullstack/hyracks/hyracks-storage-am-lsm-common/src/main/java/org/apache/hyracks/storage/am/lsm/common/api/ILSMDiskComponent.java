@@ -85,7 +85,9 @@ public interface ILSMDiskComponent extends ILSMComponent {
     void activate(boolean create) throws HyracksDataException;
 
     /**
-     * Deactivate and destroy the component (Deletes it from disk)
+     * Deactivate and destroy the component (Deletes it from disk).
+     * Must be safe to call again after it failed part-way, since {@link ILSMIndex#abort()} retries it; so every
+     * sub-index's deactivate, purge and destroy must tolerate being repeated.
      *
      * @throws HyracksDataException
      */
@@ -107,7 +109,9 @@ public interface ILSMDiskComponent extends ILSMComponent {
     void deactivate() throws HyracksDataException;
 
     /**
-     * Deactivate the component and purge it out of the buffer cache
+     * Deactivate the component and purge it out of the buffer cache.
+     * Must be safe to call again, whether the previous call failed part-way or succeeded; see
+     * {@link #deactivateAndDestroy()}.
      *
      * @throws HyracksDataException
      */
