@@ -86,6 +86,7 @@ import org.apache.hyracks.api.exceptions.IError;
 import org.apache.hyracks.api.exceptions.IFormattedException;
 import org.apache.hyracks.api.exceptions.Warning;
 import org.apache.hyracks.api.result.IResultSet;
+import org.apache.hyracks.api.util.ExceptionUtils;
 import org.apache.hyracks.control.common.controllers.CCConfig;
 import org.apache.hyracks.http.api.IServletRequest;
 import org.apache.hyracks.http.api.IServletResponse;
@@ -434,13 +435,12 @@ public class QueryServiceServlet extends AbstractQueryApiServlet {
                     executionState.setStatus(ResultStatus.FATAL, HttpResponseStatus.BAD_REQUEST);
                     return true;
                 case REQUEST_TIMEOUT:
-                    logException(Level.INFO, "request execution timed out", param.getRequestId(),
-                            param.getClientContextID());
+                    logException(Level.INFO, "request execution timed out", param);
                     executionState.setStatus(ResultStatus.TIMEOUT, HttpResponseStatus.OK);
                     return true;
                 case REJECT_NODE_UNREGISTERED:
                 case REJECT_BAD_CLUSTER_STATE:
-                    logException(Level.WARN, ex.getMessage(), param.getRequestId(), param.getClientContextID());
+                    logException(Level.WARN, ex.getMessage(), param);
                     executionState.setStatus(ResultStatus.FATAL, HttpResponseStatus.SERVICE_UNAVAILABLE);
                     return true;
                 default:
@@ -460,9 +460,9 @@ public class QueryServiceServlet extends AbstractQueryApiServlet {
             QueryServiceRequestParameters param, IServletResponse response) {
         if (t instanceof org.apache.asterix.lang.sqlpp.parser.TokenMgrError || t instanceof AlgebricksException) {
             if (LOGGER.isDebugEnabled()) {
-                logException(Level.DEBUG, t.getMessage(), param.getRequestId(), param.getClientContextID(), t);
+                logException(Level.DEBUG, t.getMessage(), param, t);
             } else {
-                logException(Level.INFO, t.getMessage(), param.getRequestId(), param.getClientContextID());
+                logException(Level.INFO, t.getMessage(), param);
             }
             executionState.setStatus(ResultStatus.FATAL, HttpResponseStatus.BAD_REQUEST);
             return;
@@ -474,7 +474,12 @@ public class QueryServiceServlet extends AbstractQueryApiServlet {
                 return;
             }
         }
-        logException(Level.WARN, "unexpected exception", param.getRequestId(), param.getClientContextID(), t);
+        if (ExceptionUtils.causedByInterrupt(t, true)) {
+            // a request is interrupted when its client closes the connection or the server stops, not by a fault
+            logException(Level.INFO, "request interrupted", param);
+        } else {
+            logException(Level.WARN, "unexpected exception", param, t);
+        }
         executionState.setStatus(ResultStatus.FATAL, HttpResponseStatus.INTERNAL_SERVER_ERROR);
     }
 
@@ -547,11 +552,13 @@ public class QueryServiceServlet extends AbstractQueryApiServlet {
         return ApplicationConfigurator.getApplicationVersion(appCtx.getBuildProperties());
     }
 
-    private void logException(Level lvl, String msg, String clientCtxId, String uuid) {
-        LOGGER.log(lvl, "handleException: {}: uuid={}, clientContextID={}", msg, uuid, clientCtxId);
+    private void logException(Level lvl, String msg, QueryServiceRequestParameters param) {
+        LOGGER.log(lvl, "handleException: uuid={}, clientContextID={}, {}", param.getRequestId(),
+                param.getClientContextID(), msg);
     }
 
-    private void logException(Level lvl, String msg, String clientCtxId, String uuid, Throwable t) {
-        LOGGER.log(lvl, "handleException: {}: uuid={}, clientContextID={}", msg, uuid, clientCtxId, t);
+    private void logException(Level lvl, String msg, QueryServiceRequestParameters param, Throwable t) {
+        LOGGER.log(lvl, "handleException: uuid={}, clientContextID={}, {}", param.getRequestId(),
+                param.getClientContextID(), msg, t);
     }
 }
