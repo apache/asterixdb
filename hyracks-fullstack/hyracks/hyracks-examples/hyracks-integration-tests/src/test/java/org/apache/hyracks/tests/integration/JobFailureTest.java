@@ -18,6 +18,7 @@
  */
 package org.apache.hyracks.tests.integration;
 
+import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.apache.hyracks.api.constraints.PartitionConstraintHelper;
 import org.apache.hyracks.api.dataflow.IConnectorDescriptor;
 import org.apache.hyracks.api.job.JobId;
@@ -27,6 +28,7 @@ import org.apache.hyracks.dataflow.std.connectors.OneToOneConnectorDescriptor;
 import org.apache.hyracks.dataflow.std.misc.SinkOperatorDescriptor;
 import org.apache.hyracks.tests.util.ExceptionOnCreatePushRuntimeOperatorDescriptor;
 import org.apache.hyracks.tests.util.FailOnInitializeDeInitializeOperatorDescriptor;
+import org.apache.hyracks.tests.util.FailOnJobletCreationListenerFactory;
 import org.junit.Assert;
 import org.junit.Test;
 
@@ -85,6 +87,37 @@ public class JobFailureTest extends AbstractMultiNCIntegrationTest {
         connectToSinkAndRun(spec, new FailOnInitializeDeInitializeOperatorDescriptor(spec, false, false), null);
     }
 
+    /**
+     * A node that fails to create the joblet must still answer the CC's clean-up request, or the job never
+     * completes and its submitter waits forever instead of seeing the failure.
+     */
+    @Test(timeout = 30_000)
+    public void failureOnJobletCreation() throws Exception {
+        for (int i = 0; i < 10; i++) {
+            JobSpecification spec = new JobSpecification();
+            spec.setJobletEventListenerFactory(new FailOnJobletCreationListenerFactory(ASTERIX_IDS[i % 2]));
+            connectToSink(spec, new FailOnInitializeDeInitializeOperatorDescriptor(spec, false, false));
+            JobId jobId = startJob(spec);
+            assertJobletCreationFailure(jobId);
+            // Waiting a second time should lead to the same behavior
+            assertJobletCreationFailure(jobId);
+        }
+        // Ensure you can run the next job
+        JobSpecification spec = new JobSpecification();
+        connectToSinkAndRun(spec, new FailOnInitializeDeInitializeOperatorDescriptor(spec, false, false), null);
+    }
+
+    private void assertJobletCreationFailure(JobId jobId) {
+        try {
+            waitForCompletion(jobId);
+            Assert.fail("job should have failed on joblet creation");
+        } catch (Exception e) {
+            // the injected error is the cause of the node failure the CC reports
+            Assert.assertTrue(ExceptionUtils.getStackTrace(e), ExceptionUtils.getThrowableList(e).stream().anyMatch(
+                    t -> String.valueOf(t.getMessage()).contains(FailOnJobletCreationListenerFactory.ERROR_MESSAGE)));
+        }
+    }
+
     private JobId runTest(JobSpecification spec, AbstractSingleActivityOperatorDescriptor sourceOpDesc)
             throws Exception {
         try {
@@ -101,17 +134,21 @@ public class JobFailureTest extends AbstractMultiNCIntegrationTest {
 
     private JobId connectToSinkAndRun(JobSpecification spec, AbstractSingleActivityOperatorDescriptor sourceOpDesc,
             String expectedError) throws Exception {
-        PartitionConstraintHelper.addAbsoluteLocationConstraint(spec, sourceOpDesc, ASTERIX_IDS);
-        SinkOperatorDescriptor sinkOpDesc = new SinkOperatorDescriptor(spec, 1);
-        PartitionConstraintHelper.addAbsoluteLocationConstraint(spec, sinkOpDesc, ASTERIX_IDS);
-        IConnectorDescriptor conn = new OneToOneConnectorDescriptor(spec);
-        spec.connect(conn, sourceOpDesc, 0, sinkOpDesc, 0);
-        spec.addRoot(sinkOpDesc);
+        connectToSink(spec, sourceOpDesc);
         try {
             return runTest(spec, expectedError);
         } catch (Exception e) {
             e.printStackTrace();
             throw e;
         }
+    }
+
+    private void connectToSink(JobSpecification spec, AbstractSingleActivityOperatorDescriptor sourceOpDesc) {
+        PartitionConstraintHelper.addAbsoluteLocationConstraint(spec, sourceOpDesc, ASTERIX_IDS);
+        SinkOperatorDescriptor sinkOpDesc = new SinkOperatorDescriptor(spec, 1);
+        PartitionConstraintHelper.addAbsoluteLocationConstraint(spec, sinkOpDesc, ASTERIX_IDS);
+        IConnectorDescriptor conn = new OneToOneConnectorDescriptor(spec);
+        spec.connect(conn, sourceOpDesc, 0, sinkOpDesc, 0);
+        spec.addRoot(sinkOpDesc);
     }
 }

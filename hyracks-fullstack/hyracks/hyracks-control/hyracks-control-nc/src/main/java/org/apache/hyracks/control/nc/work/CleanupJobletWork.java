@@ -53,7 +53,17 @@ public class CleanupJobletWork extends AbstractWork {
         Map<JobId, Joblet> jobletMap = ncs.getJobletMap();
         Joblet joblet = jobletMap.remove(jobId);
         if (joblet != null) {
+            // the joblet notifies the CC once its tasks are done and it has been cleaned up
             joblet.cleanup(status);
+        } else {
+            // no joblet on this node (e.g. its creation failed); nothing else would answer the CC, which
+            // waits for this node's notification before completing the job
+            LOGGER.info("no joblet for {}; notifying cleanup", jobId);
+            try {
+                ncs.getClusterController(jobId.getCcId()).notifyJobletCleanup(jobId, ncs.getId());
+            } catch (Exception e) {
+                LOGGER.info(e);
+            }
         }
     }
 
