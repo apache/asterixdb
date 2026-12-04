@@ -44,6 +44,7 @@ import org.apache.hyracks.api.exceptions.IError;
 import org.apache.hyracks.api.exceptions.IFormattedException;
 import org.apache.hyracks.api.job.JobId;
 import org.apache.hyracks.api.result.IResultSet;
+import org.apache.hyracks.api.util.ExceptionUtils;
 import org.apache.hyracks.http.api.IServletRequest;
 import org.apache.hyracks.http.api.IServletResponse;
 import org.apache.hyracks.http.server.AbstractServlet;
@@ -131,16 +132,21 @@ public class AbstractQueryApiServlet extends AbstractServlet {
                 }
             }
         }
-        logException(Level.WARN, "unexpected exception", requestId, clientContextId, t);
+        if (ExceptionUtils.causedByInterrupt(t, true)) {
+            // a request is interrupted when its client closes the connection or the server stops, not by a fault
+            logException(Level.INFO, "request interrupted", requestId, clientContextId);
+        } else {
+            logException(Level.WARN, "unexpected exception", requestId, clientContextId, t);
+        }
         executionState.setStatus(ResultStatus.FATAL, HttpResponseStatus.INTERNAL_SERVER_ERROR);
     }
 
-    protected void logException(Level lvl, String msg, String clientCtxId, String uuid) {
-        LOGGER.log(lvl, "handleException: {}: uuid={}, clientContextID={}", msg, uuid, clientCtxId);
+    protected void logException(Level lvl, String msg, String uuid, String clientCtxId) {
+        LOGGER.log(lvl, "handleException: uuid={}, clientContextID={}, {}", uuid, clientCtxId, msg);
     }
 
-    protected void logException(Level lvl, String msg, String clientCtxId, String uuid, Throwable t) {
-        LOGGER.log(lvl, "handleException: {}: uuid={}, clientContextID={}", msg, uuid, clientCtxId, t);
+    protected void logException(Level lvl, String msg, String uuid, String clientCtxId, Throwable t) {
+        LOGGER.log(lvl, "handleException: uuid={}, clientContextID={}, {}", uuid, clientCtxId, msg, t);
     }
 
     protected boolean handleIFormattedException(IError error, IFormattedException ex,
