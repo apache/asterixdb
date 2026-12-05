@@ -123,6 +123,10 @@ public class OptimizationConfUtil {
                 compilerProperties.isOrderedFields(), sourceLoc);
         boolean useFileSplits = getBoolean(querySpecificConfig, CompilerProperties.COMPILER_PARQUET_FILESPLITS_KEY,
                 compilerProperties.isParquetFileSplitsEnabled(), sourceLoc);
+        // only validated here, so that a misspelt SET value fails the query instead of silently meaning false;
+        // DatasetDataSource passes the value on to the Iceberg reader
+        getBoolean(querySpecificConfig, CompilerProperties.COMPILER_ICEBERG_ROWFILTER_KEY,
+                compilerProperties.isIcebergRowFilterEnabled(), sourceLoc);
         int hdfsSplitParallelism = getHdfsSplitParellelism(compilerProperties, querySpecificConfig, sourceLoc);
 
         PhysicalOptimizationConfig physOptConf = new PhysicalOptimizationConfig();

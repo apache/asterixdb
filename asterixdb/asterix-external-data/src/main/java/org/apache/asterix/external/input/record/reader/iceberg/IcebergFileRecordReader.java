@@ -23,6 +23,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 
+import org.apache.asterix.common.config.CompilerProperties;
 import org.apache.asterix.common.exceptions.CompilationException;
 import org.apache.asterix.common.exceptions.ErrorCode;
 import org.apache.asterix.external.api.IRawRecord;
@@ -54,6 +55,7 @@ import org.apache.iceberg.data.GenericDeleteFilter;
 import org.apache.iceberg.data.Record;
 import org.apache.iceberg.data.parquet.GenericParquetReaders;
 import org.apache.iceberg.deletes.PositionDeleteIndex;
+import org.apache.iceberg.expressions.Expression;
 import org.apache.iceberg.io.CloseableIterable;
 import org.apache.iceberg.io.FileIO;
 import org.apache.iceberg.io.InputFile;
@@ -98,6 +100,8 @@ public class IcebergFileRecordReader implements IRecordReader<Record> {
     // is the only one of the variant pushdowns whose failure mode is a wrong answer rather than extra IO.
     private final boolean variantProjectionPushdownWithDeletes;
     private final IWarningCollector warningCollector;
+    // null when compiler.iceberg.rowfilter is off
+    private final IcebergWhereRowFilter whereRowFilter;
 
     /**
      * @param schemaAtSnapshot the table schema at the pinned snapshot, and {@code fileIoDescriptor} the table's FileIO,
@@ -121,6 +125,8 @@ public class IcebergFileRecordReader implements IRecordReader<Record> {
         this.variantProjectionPushdownWithDeletes = Boolean.parseBoolean(configuration.getOrDefault(
                 ExternalDataConstants.IcebergOptions.VARIANT_PROJECTION_PUSHDOWN_WITH_DELETES, Boolean.toString(
                         ExternalDataConstants.IcebergOptions.DEFAULT_VARIANT_PROJECTION_PUSHDOWN_WITH_DELETES)));
+        this.whereRowFilter = Boolean.parseBoolean(configuration.get(CompilerProperties.COMPILER_ICEBERG_ROWFILTER_KEY))
+                ? new IcebergWhereRowFilter() : null;
     }
 
     // Best-effort: any problem decoding the requested-fields type just disables pushdown for this scan (empty plan),
@@ -275,6 +281,9 @@ public class IcebergFileRecordReader implements IRecordReader<Record> {
 
     @Override
     public void close() throws IOException {
+        if (whereRowFilter != null) {
+            whereRowFilter.logSummary(fileScanTasks.size());
+        }
         Throwable throwable = CleanupUtils.closeSilently(iterable, null);
         throwable = CleanupUtils.closeSilently(tableFileIo, throwable);
         try {
@@ -311,14 +320,16 @@ public class IcebergFileRecordReader implements IRecordReader<Record> {
         FileScanTask task = fileScanTasks.get(nextTaskIndex++);
         // the manifest records the length, and not passing it costs a storage request per file to find it out
         InputFile inFile = readFileIo.newInputFile(task.file().location(), task.file().fileSizeInBytes());
+        // decided before either read path is opened, so that a fallback to the standard read counts the task once
+        Expression rowFilter = whereRowFilter == null ? null : whereRowFilter.filterFor(task.residual());
 
         CloseableIterable<Record> prunedRead = null;
         try {
             prunedRead = openPrunedReadIfEligible(readFileIo, inFile, task, schemaAtSnapshot, projectedSchema,
                     variantProjectionPlan, variantProjectionPushdownWithDeletes, deleteCache);
             if (prunedRead != null) {
-                iterable = prunedRead;
-                recordsIterator = prunedRead.iterator();
+                iterable = whereRowFilter == null ? prunedRead : whereRowFilter.apply(rowFilter, prunedRead);
+                recordsIterator = iterable.iterator();
                 return;
             }
         } catch (Exception e) {
@@ -330,6 +341,9 @@ public class IcebergFileRecordReader implements IRecordReader<Record> {
         }
 
         iterable = openStandardRead(readFileIo, inFile, task, schemaAtSnapshot, projectedSchema, deleteCache);
+        if (whereRowFilter != null) {
+            iterable = whereRowFilter.apply(rowFilter, iterable);
+        }
         recordsIterator = iterable.iterator();
     }
 
