@@ -62,6 +62,8 @@ public class AbstractQueryApiServlet extends AbstractServlet {
         QUEUED("queued"),
         RUNNING("running"),
         SUCCESS("success"),
+        /** A request reported statement by statement in which one statement failed after others had taken effect. */
+        PARTIAL_SUCCESS("partial_success"),
         TIMEOUT("timeout"),
         FAILED("failed"),
         FATAL("fatal");
