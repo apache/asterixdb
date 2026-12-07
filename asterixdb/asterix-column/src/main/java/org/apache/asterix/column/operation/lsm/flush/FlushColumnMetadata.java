@@ -751,17 +751,23 @@ public class FlushColumnMetadata extends AbstractColumnMetadata {
     }
 
     private static void logSchema(ObjectSchemaNode root, ObjectSchemaNode metaRoot,
-            IFieldNamesDictionary fieldNamesDictionary) throws HyracksDataException {
+            IFieldNamesDictionary fieldNamesDictionary) {
         if (!LOGGER.isDebugEnabled()) {
             return;
         }
-        // This should be a low frequency object creation
-        SchemaJSONBuilderVisitor schemaBuilder = new SchemaJSONBuilderVisitor(fieldNamesDictionary);
-        String recordSchema = LogRedactionUtil.userData(schemaBuilder.build(root));
-        LOGGER.debug("Schema for {} has changed: {}", RECORD_SCHEMA, recordSchema);
-        if (metaRoot != null) {
-            String metaRecordSchema = LogRedactionUtil.userData(schemaBuilder.build(metaRoot));
-            LOGGER.debug("Schema for {} has changed: {}", META_RECORD_SCHEMA, metaRecordSchema);
+        // Diagnostics only: this runs inside flushes and component opens, which must not fail because a schema
+        // could not be rendered
+        try {
+            // This should be a low frequency object creation
+            SchemaJSONBuilderVisitor schemaBuilder = new SchemaJSONBuilderVisitor(fieldNamesDictionary);
+            String recordSchema = LogRedactionUtil.userData(schemaBuilder.build(root));
+            LOGGER.debug("Schema for {} has changed: {}", RECORD_SCHEMA, recordSchema);
+            if (metaRoot != null) {
+                String metaRecordSchema = LogRedactionUtil.userData(schemaBuilder.build(metaRoot));
+                LOGGER.debug("Schema for {} has changed: {}", META_RECORD_SCHEMA, metaRecordSchema);
+            }
+        } catch (Exception e) {
+            LOGGER.warn("Unable to log the changed schema: {}", LogRedactionUtil.userData(String.valueOf(e)));
         }
     }
 
