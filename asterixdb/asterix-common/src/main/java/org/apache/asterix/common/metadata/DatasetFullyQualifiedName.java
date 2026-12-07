@@ -48,7 +48,7 @@ public class DatasetFullyQualifiedName implements Serializable, IFullyQualifiedN
 
     @Override
     public String toString() {
-        return (MetadataConstants.DEFAULT_DATABASE.equals(databaseName) ? "" : datasetName + ".") + dataverseName + "."
+        return (MetadataConstants.DEFAULT_DATABASE.equals(databaseName) ? "" : databaseName + ".") + dataverseName + "."
                 + datasetName;
     }
 
