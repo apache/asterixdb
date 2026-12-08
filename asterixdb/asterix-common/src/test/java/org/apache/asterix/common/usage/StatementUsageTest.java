@@ -20,6 +20,7 @@
 package org.apache.asterix.common.usage;
 
 import java.util.EnumSet;
+import java.util.List;
 
 import org.apache.asterix.common.usage.QueryOptimizer.RboReason;
 import org.junit.Assert;
@@ -91,7 +92,60 @@ public class StatementUsageTest {
     }
 
     @Test
+    public void listingIsCountedByStoreAndInTotal() {
+        StatementUsage usage = new StatementUsage();
+        try (ExternalListingScope scope = ExternalListingScope.open(usage, "S3")) {
+            ExternalListingScope.listRequest();
+            ExternalListingScope.listed(3);
+            ExternalListingScope.listRequest();
+            ExternalListingScope.listed(2);
+            ExternalListingScope.filtered(ListingFilterReason.NOT_A_FILE);
+            ExternalListingScope.filtered(ListingFilterReason.PATH_FILTER);
+            ExternalListingScope.filtered(ListingFilterReason.PATH_FILTER);
+        }
+        try (ExternalListingScope scope = ExternalListingScope.open(usage, "gcs")) {
+            ExternalListingScope.listRequest();
+            ExternalListingScope.listed(4);
+            ExternalListingScope.filtered(ListingFilterReason.INCLUDE_EXCLUDE);
+        }
+        Assert.assertEquals(List.of("gcs", "s3"), List.copyOf(usage.getListings().keySet()));
+        StoreListing s3 = usage.getListings().get("s3");
+        Assert.assertEquals(5, s3.getListedFiles());
+        Assert.assertEquals(3, s3.getFilteredFiles());
+        Assert.assertEquals(1, s3.getFilteredFiles(ListingFilterReason.NOT_A_FILE));
+        Assert.assertEquals(0, s3.getFilteredFiles(ListingFilterReason.INCLUDE_EXCLUDE));
+        Assert.assertEquals(2, s3.getFilteredFiles(ListingFilterReason.PATH_FILTER));
+        Assert.assertEquals(2, s3.getListRequests());
+        Assert.assertEquals(9, usage.getListedFiles());
+        Assert.assertEquals(4, usage.getFilteredFiles());
+        Assert.assertEquals(1, usage.getFilteredFiles(ListingFilterReason.INCLUDE_EXCLUDE));
+        Assert.assertEquals(2, usage.getFilteredFiles(ListingFilterReason.PATH_FILTER));
+        Assert.assertEquals(3, usage.getListRequests());
+    }
+
+    @Test
+    public void aCachedPlanListsNothing() {
+        StatementUsage compiled = new StatementUsage();
+        try (ExternalListingScope scope = ExternalListingScope.open(compiled, "s3")) {
+            ExternalListingScope.listRequest();
+            ExternalListingScope.listed(7);
+            ExternalListingScope.filtered(ListingFilterReason.INCLUDE_EXCLUDE);
+        }
+        StatementUsage cached = compiled.compiledCopy();
+        Assert.assertTrue(cached.getListings().isEmpty());
+
+        StatementUsage reused = new StatementUsage();
+        reused.addCompiled(cached);
+        reused.addCompiled(compiled);
+        Assert.assertTrue(reused.getListings().isEmpty());
+        Assert.assertEquals(0, reused.getListedFiles());
+        Assert.assertEquals(0, reused.getFilteredFiles());
+        Assert.assertEquals(0, reused.getListRequests());
+    }
+
+    @Test
     public void labelsAreLowerCase() {
+        Assert.assertEquals("include_exclude", ListingFilterReason.INCLUDE_EXCLUDE.label());
         Assert.assertEquals("cluster_by", QueryFeature.CLUSTER_BY.label());
         Assert.assertEquals("cbo", QueryOptimizer.CBO.label());
         Assert.assertEquals("missing_samples", RboReason.MISSING_SAMPLES.label());

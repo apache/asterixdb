@@ -192,15 +192,18 @@ public class QueryStatusApiServlet extends AbstractQueryApiServlet {
     public void printMetricsWithResultMetadata(ResponsePrinter printer, IServletRequest request,
             ResultMetadata metadata) {
         //TODO: check elapsedTime calculation.
-        ResponseMetrics metrics = ResponseMetrics.of(
-                metadata.getCompileTimeNanos() + metadata.getQueueWaitTimeNanos() + metadata.getJobDuration(),
-                metadata.getJobDuration(), 0, 0, metadata.getProcessedObjects(), 0, metadata.getTotalWarningsCount(),
-                metadata.getCompileTimeNanos(), metadata.getQueueWaitTimeNanos(), 0, 0, 0, 0, 0);
+        ResponseMetrics metrics = ResponseMetrics
+                .of(metadata.getCompileTimeNanos() + metadata.getQueueWaitTimeNanos() + metadata.getJobDuration(),
+                        metadata.getJobDuration(), 0, 0, metadata.getProcessedObjects(), 0,
+                        metadata.getTotalWarningsCount(), metadata.getCompileTimeNanos(),
+                        metadata.getQueueWaitTimeNanos(), 0, 0, 0, 0, 0)
+                .setListing(metadata.getListedFiles(), metadata.getFilteredFiles());
         printer.addFooterPrinter(new MetricsPrinter(metrics, HttpUtil.getPreferredCharset(request),
                 Set.of(MetricsPrinter.Metrics.ELAPSED_TIME, MetricsPrinter.Metrics.EXECUTION_TIME,
                         MetricsPrinter.Metrics.QUEUE_WAIT_TIME, MetricsPrinter.Metrics.COMPILE_TIME,
                         MetricsPrinter.Metrics.WARNING_COUNT, MetricsPrinter.Metrics.ERROR_COUNT,
-                        MetricsPrinter.Metrics.PROCESSED_OBJECTS_COUNT)));
+                        MetricsPrinter.Metrics.PROCESSED_OBJECTS_COUNT, MetricsPrinter.Metrics.LISTED_FILES_COUNT,
+                        MetricsPrinter.Metrics.FILTERED_FILES_COUNT)));
         printer.addFooterPrinter(new CreatedAtPrinter(metadata.getCreateTimeMillis()));
     }
 

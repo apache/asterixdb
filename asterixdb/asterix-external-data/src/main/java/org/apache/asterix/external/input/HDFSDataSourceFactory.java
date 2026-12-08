@@ -39,6 +39,7 @@ import org.apache.asterix.common.exceptions.CompilationException;
 import org.apache.asterix.common.exceptions.ErrorCode;
 import org.apache.asterix.common.external.IExternalFilterEvaluator;
 import org.apache.asterix.common.external.IExternalFilterEvaluatorFactory;
+import org.apache.asterix.common.usage.ExternalListingScope;
 import org.apache.asterix.external.api.AsterixInputStream;
 import org.apache.asterix.external.api.IExternalDataRuntimeContext;
 import org.apache.asterix.external.api.IExternalDataSourceFactory;
@@ -159,8 +160,11 @@ public class HDFSDataSourceFactory implements IRecordReaderFactory<Object>, IExt
             List<Path> reqFiles = new ArrayList<>();
             RemoteIterator<LocatedFileStatus> files =
                     fs.listFiles(new Path(configuration.get(ExternalDataPrefix.PREFIX_ROOT_FIELD_NAME)), true);
+            // the iterator does not expose the batches it fetches, so the listing counts as one request
+            ExternalListingScope.listRequest();
             while (files.hasNext()) {
                 LocatedFileStatus file = files.next();
+                ExternalListingScope.listed(1);
                 if (ExternalDataUtils.evaluate(file.getPath().toUri().getPath(), includeExcludeMatcher.getPredicate(),
                         includeExcludeMatcher.getMatchersList(), externalDataPrefix, evaluator, warningCollector)) {
                     reqFiles.add(file.getPath());

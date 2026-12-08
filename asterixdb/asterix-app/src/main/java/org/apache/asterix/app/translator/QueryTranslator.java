@@ -686,6 +686,7 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
                 } catch (Exception e) {
                     Exception failure = asCancellation(e, clientRequest, reqId);
                     stats.addLockWaitTimeNanos(metadataProvider.getLocks().getWaitNanos());
+                    addListing(stats, metadataProvider.getStatementUsage());
                     endStatement(statementInfo, stats, failure);
                     if (!synthetic) {
                         statementEnded(stmt, metadataProvider, failure);
@@ -693,6 +694,7 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
                     throw failure;
                 }
                 stats.addLockWaitTimeNanos(metadataProvider.getLocks().getWaitNanos());
+                addListing(stats, metadataProvider.getStatementUsage());
                 endStatement(statementInfo, stats, null);
                 if (!synthetic) {
                     statementEnded(stmt, metadataProvider, null);
@@ -801,6 +803,10 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
      */
     protected void statementEnded(Statement stmt, MetadataProvider metadataProvider, Exception failure) {
         // nothing to do in AsterixDB
+    }
+
+    private static void addListing(Stats stats, StatementUsage usage) {
+        stats.addListing(usage.getListedFiles(), usage.getFilteredFiles());
     }
 
     /** Marks the features a statement uses by its kind; those found in its body are marked as it is compiled. */
@@ -6286,6 +6292,8 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
                 bActiveTxn = false;
                 setCompileTime(stats, compileStart, clientRequest);
                 resultMetadata.setCompileTimeNanos(stats.getCompileTimeNanos());
+                StatementUsage usage = metadataProvider.getStatementUsage();
+                resultMetadata.setListing(usage.getListedFiles(), usage.getFilteredFiles());
                 return query.isExplain() || query.isAdvise() || isCompileOnly() ? null : jobSpec;
             } catch (Exception e) {
                 LOGGER.log(Level.INFO, e.getMessage(), e);

@@ -21,14 +21,18 @@ package org.apache.asterix.common.usage;
 
 import java.util.Collections;
 import java.util.EnumSet;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 
 import org.apache.asterix.common.usage.QueryOptimizer.RboReason;
 
 /**
  * What one statement used, as recorded while it was compiled and run: the {@link QueryFeature}s it used, which
- * {@link QueryOptimizer} planned it, and how many documents it read or wrote where that is known. One instance belongs
- * to one statement, and is written from that statement's compilation thread only.
+ * {@link QueryOptimizer} planned it, how many documents it read or wrote where that is known, and what listing the
+ * external stores it read returned. One instance belongs to one statement, and is written from that statement's
+ * compilation thread only.
  */
 public final class StatementUsage {
 
@@ -39,6 +43,8 @@ public final class StatementUsage {
     private boolean planned;
     private RboReason rboReason;
     private long documents = UNKNOWN;
+    private final Map<String, StoreListing> listings = new TreeMap<>();
+    private final Map<ListingSource, StoreListing> sourceListings = new LinkedHashMap<>();
 
     public void mark(QueryFeature feature) {
         features.add(feature);
@@ -93,6 +99,68 @@ public final class StatementUsage {
         return documents;
     }
 
+    /** @return the listing recorded for the store, created empty if there is none yet */
+    StoreListing listing(String store) {
+        return listings.computeIfAbsent(store, s -> new StoreListing());
+    }
+
+    /**
+     * @return what listing each external store returned, by store name in lower case (such as {@code s3}), in name
+     *         order; empty when the statement listed none, or reused a plan that had already listed
+     */
+    public Map<String, StoreListing> getListings() {
+        return Collections.unmodifiableMap(listings);
+    }
+
+    /** @return the listing recorded for the named source, created empty if there is none yet */
+    StoreListing listing(ListingSource source) {
+        return sourceListings.computeIfAbsent(source, s -> new StoreListing());
+    }
+
+    /**
+     * @return what listing each named source returned, in the order the sources were first listed; a source that its
+     *         configuring code did not name is counted only under its store, in {@link #getListings()}
+     */
+    public Map<ListingSource, StoreListing> getSourceListings() {
+        return Collections.unmodifiableMap(sourceListings);
+    }
+
+    /** @return the keys listing returned, over every store */
+    public long getListedFiles() {
+        long total = 0;
+        for (StoreListing listing : listings.values()) {
+            total += listing.getListedFiles();
+        }
+        return total;
+    }
+
+    /** @return the keys listing left out, over every store and reason */
+    public long getFilteredFiles() {
+        long total = 0;
+        for (StoreListing listing : listings.values()) {
+            total += listing.getFilteredFiles();
+        }
+        return total;
+    }
+
+    /** @return the keys listing left out for the given reason, over every store */
+    public long getFilteredFiles(ListingFilterReason reason) {
+        long total = 0;
+        for (StoreListing listing : listings.values()) {
+            total += listing.getFilteredFiles(reason);
+        }
+        return total;
+    }
+
+    /** @return the list requests made, over every store */
+    public long getListRequests() {
+        long total = 0;
+        for (StoreListing listing : listings.values()) {
+            total += listing.getListRequests();
+        }
+        return total;
+    }
+
     /** Copies what compiling a plan recorded, for a statement that reuses that plan rather than compiling its own. */
     public void addCompiled(StatementUsage compiled) {
         features.addAll(compiled.features);
@@ -102,7 +170,10 @@ public final class StatementUsage {
         }
     }
 
-    /** @return a copy of what compilation recorded, without the document count, which belongs to one run */
+    /**
+     * @return a copy of what compilation recorded, without the document count or the listings, which belong to one
+     *         run: a statement that reuses the plan lists nothing
+     */
     public StatementUsage compiledCopy() {
         StatementUsage copy = new StatementUsage();
         copy.addCompiled(this);
@@ -112,6 +183,6 @@ public final class StatementUsage {
     @Override
     public String toString() {
         return "{features: " + features + ", optimizer: " + getOptimizer() + ", rboReason: " + rboReason
-                + ", documents: " + documents + "}";
+                + ", documents: " + documents + ", listings: " + listings + ", sourceListings: " + sourceListings + "}";
     }
 }

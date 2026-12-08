@@ -47,6 +47,8 @@ public class MetricsPrinter implements IResponseFieldPrinter {
         ERROR_COUNT("errorCount"),
         PROCESSED_OBJECTS_COUNT("processedObjects"),
         MUTATION_COUNT("mutationCount"),
+        LISTED_FILES_COUNT("listedFiles"),
+        FILTERED_FILES_COUNT("filteredFiles"),
         WARNING_COUNT("warningCount"),
         BUFFERCACHE_HIT_RATIO("bufferCacheHitRatio"),
         BUFFERCACHE_PAGEREAD_COUNT("bufferCachePageReadCount"),
@@ -167,6 +169,15 @@ public class MetricsPrinter implements IResponseFieldPrinter {
             entries.add(new LongEntry(Metrics.PROCESSED_OBJECTS_COUNT, metrics.getProcessedObjects()));
         if (metrics.getMutationCount() >= 0 && isSelected(Metrics.MUTATION_COUNT))
             entries.add(new LongEntry(Metrics.MUTATION_COUNT, metrics.getMutationCount()));
+        // like the remote storage counts, printed only where there is something to report
+        if (metrics.getListedFiles() > 0) {
+            if (isSelected(Metrics.LISTED_FILES_COUNT)) {
+                entries.add(new LongEntry(Metrics.LISTED_FILES_COUNT, metrics.getListedFiles()));
+            }
+            if (isSelected(Metrics.FILTERED_FILES_COUNT)) {
+                entries.add(new LongEntry(Metrics.FILTERED_FILES_COUNT, metrics.getFilteredFiles()));
+            }
+        }
 
         if (usedCache) {
             if (isSelected(Metrics.BUFFERCACHE_HIT_RATIO)) {

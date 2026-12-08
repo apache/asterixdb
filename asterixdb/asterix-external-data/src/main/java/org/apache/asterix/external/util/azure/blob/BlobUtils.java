@@ -49,6 +49,7 @@ import org.apache.asterix.common.api.IApplicationContext;
 import org.apache.asterix.common.exceptions.CompilationException;
 import org.apache.asterix.common.exceptions.ErrorCode;
 import org.apache.asterix.common.external.IExternalFilterEvaluator;
+import org.apache.asterix.common.usage.ExternalListingScope;
 import org.apache.asterix.external.input.record.reader.abstracts.AbstractExternalInputStreamFactory;
 import org.apache.asterix.external.util.ExternalDataConstants;
 import org.apache.asterix.external.util.ExternalDataPrefix;
@@ -64,6 +65,8 @@ import org.apache.hyracks.api.exceptions.Warning;
 
 import com.azure.core.credential.AzureSasCredential;
 import com.azure.core.http.netty.NettyAsyncHttpClientBuilder;
+import com.azure.core.http.rest.PagedIterable;
+import com.azure.core.http.rest.PagedResponse;
 import com.azure.identity.ClientSecretCredentialBuilder;
 import com.azure.identity.ManagedIdentityCredentialBuilder;
 import com.azure.storage.blob.BlobContainerClient;
@@ -270,12 +273,17 @@ public class BlobUtils {
             // Get all objects in a container and extract the paths to files
             ListBlobsOptions listBlobsOptions = new ListBlobsOptions();
             listBlobsOptions.setPrefix(getPrefix(configuration));
-            Iterable<BlobItem> blobItems = blobContainer.listBlobs(listBlobsOptions, null);
+            PagedIterable<BlobItem> blobItems = blobContainer.listBlobs(listBlobsOptions, null);
 
-            // Collect the paths to files only
-            collectAndFilterBlobFiles(blobItems, includeExcludeMatcher.getPredicate(),
-                    includeExcludeMatcher.getMatchersList(), filesOnly, externalDataPrefix, evaluator,
-                    warningCollector);
+            // page by page, as iterating the items would, so that each request is counted
+            for (PagedResponse<BlobItem> page : blobItems.iterableByPage()) {
+                ExternalListingScope.listRequest();
+                ExternalListingScope.listed(page.getValue().size());
+                // Collect the paths to files only
+                collectAndFilterBlobFiles(page.getValue(), includeExcludeMatcher.getPredicate(),
+                        includeExcludeMatcher.getMatchersList(), filesOnly, externalDataPrefix, evaluator,
+                        warningCollector);
+            }
 
             // Warn if no files are returned
             if (filesOnly.isEmpty() && warningCollector.shouldWarn()) {

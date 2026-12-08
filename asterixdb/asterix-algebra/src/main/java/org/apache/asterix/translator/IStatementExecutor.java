@@ -327,6 +327,8 @@ public interface IStatementExecutor {
         // tells a statement that wrote nothing from one that is not DML
         private int mutationJobs;
         private long lockWaitTime;
+        private long listedFiles;
+        private long filteredFiles;
         // the stats of the statement being run: every figure recorded here is recorded there as well
         private transient Stats statement;
 
@@ -407,6 +409,26 @@ public interface IStatementExecutor {
                 statement.lockWaitTime += lockWaitTimeNanos;
             }
             lockWaitTime += lockWaitTimeNanos;
+        }
+
+        /** @return the files listing external stores returned so far, before any was filtered out */
+        public long getListedFiles() {
+            return listedFiles;
+        }
+
+        /** @return the files listing external stores filtered out so far */
+        public long getFilteredFiles() {
+            return filteredFiles;
+        }
+
+        /** Adds the files a statement's listing of external stores returned, and those it filtered out. */
+        public void addListing(long listedFiles, long filteredFiles) {
+            if (statement != null) {
+                statement.listedFiles += listedFiles;
+                statement.filteredFiles += filteredFiles;
+            }
+            this.listedFiles += listedFiles;
+            this.filteredFiles += filteredFiles;
         }
 
         public long getTotalWarningsCount() {

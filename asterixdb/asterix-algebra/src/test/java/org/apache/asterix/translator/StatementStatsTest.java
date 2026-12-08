@@ -93,6 +93,31 @@ public class StatementStatsTest {
         assertAccumulated(5, 31, 6, request);
     }
 
+    /** The files listed and filtered out add up over the request, and each statement reports its own. */
+    @Test
+    public void listingAddsUpAndIsSplitByStatement() {
+        Stats request = new Stats();
+        request.beginStatement();
+        request.addListing(10, 4);
+        Stats first = request.endStatement();
+
+        request.beginStatement();
+        Stats second = request.endStatement();
+
+        request.beginStatement();
+        request.addListing(5, 1);
+        Stats third = request.endStatement();
+
+        Assert.assertEquals(10, first.getListedFiles());
+        Assert.assertEquals(4, first.getFilteredFiles());
+        Assert.assertEquals(0, second.getListedFiles());
+        Assert.assertEquals(0, second.getFilteredFiles());
+        Assert.assertEquals(5, third.getListedFiles());
+        Assert.assertEquals(1, third.getFilteredFiles());
+        Assert.assertEquals(15, request.getListedFiles());
+        Assert.assertEquals(5, request.getFilteredFiles());
+    }
+
     /** The way the result printer records a row: by setting the totals it has reached. */
     private static void recordRows(Stats stats, int rows, int rowSize) {
         for (int i = 0; i < rows; i++) {

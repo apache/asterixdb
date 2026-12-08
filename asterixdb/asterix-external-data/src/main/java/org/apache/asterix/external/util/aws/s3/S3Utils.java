@@ -92,6 +92,7 @@ import org.apache.asterix.common.api.IApplicationContext;
 import org.apache.asterix.common.exceptions.CompilationException;
 import org.apache.asterix.common.exceptions.ErrorCode;
 import org.apache.asterix.common.external.IExternalFilterEvaluator;
+import org.apache.asterix.common.usage.ExternalListingScope;
 import org.apache.asterix.external.input.record.reader.abstracts.AbstractExternalInputStreamFactory;
 import org.apache.asterix.external.util.ExternalDataConstants;
 import org.apache.asterix.external.util.ExternalDataPrefix;
@@ -562,6 +563,7 @@ public class S3Utils {
         // the iterable requests the next page with the previous page's continuation token until the result is complete
         ListObjectsV2Iterable listObjectsIterable = s3Client.listObjectsV2Paginator(listObjectsRequest);
         for (ListObjectsV2Response listObjectsResponse : listObjectsIterable) {
+            recordListedPage(listObjectsResponse.contents());
             // Collect the paths to files only
             collectAndFilterFiles(listObjectsResponse.contents(), includeExcludeMatcher.getPredicate(),
                     includeExcludeMatcher.getMatchersList(), filesOnly, externalDataPrefix, evaluator,
@@ -597,6 +599,7 @@ public class S3Utils {
             } else {
                 listObjectsResponse = s3Client.listObjects(listObjectsBuilder.marker(newMarker).build());
             }
+            recordListedPage(listObjectsResponse.contents());
 
             // Collect the paths to files only
             collectAndFilterFiles(listObjectsResponse.contents(), includeExcludeMatcher.getPredicate(),
@@ -612,6 +615,11 @@ public class S3Utils {
         }
 
         return filesOnly;
+    }
+
+    private static void recordListedPage(List<S3Object> page) {
+        ExternalListingScope.listRequest();
+        ExternalListingScope.listed(page.size());
     }
 
     /**

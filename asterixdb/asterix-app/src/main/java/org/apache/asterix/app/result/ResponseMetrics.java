@@ -38,6 +38,8 @@ public class ResponseMetrics {
     private long mutationCount = -1;
     private long lockWaitTime = -1;
     private long requestQueueTime = -1;
+    private long listedFiles;
+    private long filteredFiles;
 
     private ResponseMetrics() {
     }
@@ -111,6 +113,22 @@ public class ResponseMetrics {
 
     public ResponseMetrics setRequestQueueTimeNanos(long requestQueueTimeNanos) {
         this.requestQueueTime = requestQueueTimeNanos;
+        return this;
+    }
+
+    /** @return the files listing external stores returned, before any was filtered out */
+    public long getListedFiles() {
+        return listedFiles;
+    }
+
+    /** @return the files listing external stores filtered out */
+    public long getFilteredFiles() {
+        return filteredFiles;
+    }
+
+    public ResponseMetrics setListing(long listedFiles, long filteredFiles) {
+        this.listedFiles = listedFiles;
+        this.filteredFiles = filteredFiles;
         return this;
     }
 

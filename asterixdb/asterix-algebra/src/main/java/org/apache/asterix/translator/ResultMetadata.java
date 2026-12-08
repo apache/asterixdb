@@ -50,6 +50,8 @@ public class ResultMetadata implements IResultMetadata {
     private long endTime;
     private boolean resultSetOrdered;
     private boolean cachedPlan;
+    private long listedFiles;
+    private long filteredFiles;
 
     public ResultMetadata(SessionConfig.OutputFormat format) {
         this.format = format;
@@ -65,6 +67,21 @@ public class ResultMetadata implements IResultMetadata {
 
     public void setProcessedObjects(long processedObjects) {
         this.processedObjects = processedObjects;
+    }
+
+    /** @return the files listing external stores returned when the job was compiled, before any was filtered out */
+    public long getListedFiles() {
+        return listedFiles;
+    }
+
+    /** @return the files listing external stores filtered out when the job was compiled */
+    public long getFilteredFiles() {
+        return filteredFiles;
+    }
+
+    public void setListing(long listedFiles, long filteredFiles) {
+        this.listedFiles = listedFiles;
+        this.filteredFiles = filteredFiles;
     }
 
     public long getMutationCount() {
