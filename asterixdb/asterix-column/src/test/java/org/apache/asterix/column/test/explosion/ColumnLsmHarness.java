@@ -69,6 +69,7 @@ import org.apache.hyracks.storage.am.lsm.btree.column.utils.ColumnUtil;
 import org.apache.hyracks.storage.am.lsm.btree.column.utils.LSMColumnBTreeUtil;
 import org.apache.hyracks.storage.am.lsm.btree.impls.LSMBTree;
 import org.apache.hyracks.storage.am.lsm.btree.util.LSMBTreeTestHarness;
+import org.apache.hyracks.storage.am.lsm.common.api.ILSMComponent.LSMComponentType;
 import org.apache.hyracks.storage.am.lsm.common.api.ILSMDiskComponent;
 import org.apache.hyracks.storage.am.lsm.common.api.ILSMIOOperation;
 import org.apache.hyracks.storage.am.lsm.common.api.ILSMIndexAccessor;
@@ -133,6 +134,14 @@ public final class ColumnLsmHarness implements AutoCloseable {
 
     /** With a meta record of {@code metaType} beside each record, as a dataset with a meta record has. */
     public ColumnLsmHarness(int pageSize, ARecordType metaType) throws Exception {
+        this(pageSize, metaType, false);
+    }
+
+    /**
+     * As {@link #ColumnLsmHarness(int, ARecordType)}; an {@code atomic} index keeps each flushed component apart until
+     * {@link #commit()}, as an atomic statement's index does.
+     */
+    public ColumnLsmHarness(int pageSize, ARecordType metaType, boolean atomic) throws Exception {
         this.metaType = metaType;
         tupleBuilder = new ArrayTupleBuilder(metaType == null ? 2 : 3);
         harness.setUp();
@@ -167,7 +176,7 @@ public final class ColumnLsmHarness implements AutoCloseable {
                 harness.getPageWriteCallbackFactory(), null, harness.getMetadataPageManagerFactory(), false,
                 ITracer.NONE, NoOpCompressorDecompressorFactory.INSTANCE,
                 TypeTraitProvider.INSTANCE.getTypeTrait(BuiltinType.ANULL), NullIntrospector.INSTANCE,
-                columnManagerFactory, false, NoOpDiskCacheMonitoringService.INSTANCE);
+                columnManagerFactory, atomic, NoOpDiskCacheMonitoringService.INSTANCE);
         lsmBtree.create();
         lsmBtree.activate();
         accessor = lsmBtree.createAccessor(NoOpIndexAccessParameters.INSTANCE);
@@ -224,6 +233,22 @@ public final class ColumnLsmHarness implements AutoCloseable {
         lsmBtree.deactivate();
         lsmBtree.activate();
         accessor = lsmBtree.createAccessor(NoOpIndexAccessParameters.INSTANCE);
+    }
+
+    /** Adds the components an atomic index flushed since the last commit to its disk components. */
+    public void commit() throws HyracksDataException {
+        lsmBtree.commit();
+    }
+
+    /** Deletes every component, as truncating the index does: the in-memory records are dropped, not flushed. */
+    public void truncate() throws HyracksDataException {
+        accessor.deleteComponents(component -> true);
+    }
+
+    /** Deletes the newest disk component, and the in-memory records with it, keeping the older components. */
+    public void deleteNewest() throws HyracksDataException {
+        ILSMDiskComponent newest = diskComponents().get(0);
+        accessor.deleteComponents(component -> component.getType() == LSMComponentType.MEMORY || component == newest);
     }
 
     /** Merges every disk component into one. */

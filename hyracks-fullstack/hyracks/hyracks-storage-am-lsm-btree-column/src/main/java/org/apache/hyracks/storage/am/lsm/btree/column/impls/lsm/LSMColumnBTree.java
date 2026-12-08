@@ -35,11 +35,15 @@ import org.apache.hyracks.storage.am.lsm.btree.impls.LSMBTree;
 import org.apache.hyracks.storage.am.lsm.btree.impls.LSMBTreeBatchPointSearchCursor;
 import org.apache.hyracks.storage.am.lsm.btree.impls.LSMBTreeRangeSearchCursor;
 import org.apache.hyracks.storage.am.lsm.common.api.IComponentMetadata;
+import org.apache.hyracks.storage.am.lsm.common.api.ILSMComponent;
+import org.apache.hyracks.storage.am.lsm.common.api.ILSMComponent.ComponentState;
+import org.apache.hyracks.storage.am.lsm.common.api.ILSMDiskComponent;
 import org.apache.hyracks.storage.am.lsm.common.api.ILSMDiskComponentFactory;
 import org.apache.hyracks.storage.am.lsm.common.api.ILSMIOOperationCallbackFactory;
 import org.apache.hyracks.storage.am.lsm.common.api.ILSMIOOperationScheduler;
 import org.apache.hyracks.storage.am.lsm.common.api.ILSMIndexFileManager;
 import org.apache.hyracks.storage.am.lsm.common.api.ILSMIndexOperationContext;
+import org.apache.hyracks.storage.am.lsm.common.api.ILSMMemoryComponent;
 import org.apache.hyracks.storage.am.lsm.common.api.ILSMMergePolicy;
 import org.apache.hyracks.storage.am.lsm.common.api.ILSMOperationTracker;
 import org.apache.hyracks.storage.am.lsm.common.api.ILSMPageWriteCallbackFactory;
@@ -51,8 +55,11 @@ import org.apache.hyracks.storage.common.IIndexCursorStats;
 import org.apache.hyracks.storage.common.buffercache.IBufferCache;
 import org.apache.hyracks.storage.common.buffercache.IColumnBufferPool;
 import org.apache.hyracks.util.trace.ITracer;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 
 public class LSMColumnBTree extends LSMBTree {
+    private static final Logger LOGGER = LogManager.getLogger();
     private static final ICursorFactory CURSOR_FACTORY = LSMColumnBTreeSearchCursor::new;
     private final IColumnManager columnManager;
     private final IColumnIndexDiskCacheManager diskCacheManager;
@@ -65,7 +72,7 @@ public class LSMColumnBTree extends LSMBTree {
      *
      * @see LSMColumnBTreeOpContext#createProjectionInfo()
      */
-    private IColumnMetadata columnMetadata;
+    private volatile IColumnMetadata columnMetadata;
 
     public LSMColumnBTree(NCConfig storageConfig, IIOManager ioManager, List<IVirtualBufferCache> virtualBufferCaches,
             ITreeIndexFrameFactory interiorFrameFactory, ITreeIndexFrameFactory insertLeafFrameFactory,
@@ -103,6 +110,49 @@ public class LSMColumnBTree extends LSMBTree {
             columnMetadata = columnManager.activate(ColumnUtil.getColumnMetadataCopy(componentMetadata));
         }
         diskCacheManager.activate(columnMetadata.getNumberOfColumns(), diskComponents, diskBufferCache);
+    }
+
+    /**
+     * Once a component delete has removed every disk component, no remaining data has a value in any column the
+     * schema still holds, so the schema starts over as it does when activating an index without disk components.
+     * Otherwise the next flush would persist every column ever flushed, and each later component would pay for them.
+     * <p>
+     * Called under the operation tracker's lock. A bulk load also writes with this schema but is not tracked by the
+     * index, so loads and component deletes must not run on the same index at once.
+     */
+    @Override
+    public void subsumeMergedComponents(ILSMDiskComponent newComponent, List<ILSMComponent> mergedComponents)
+            throws HyracksDataException {
+        super.subsumeMergedComponents(newComponent, mergedComponents);
+        if (!diskComponents.isEmpty()) {
+            return;
+        }
+        int columns = columnMetadata.getNumberOfColumns();
+        // A merge or a scan reads every component through the newest component's schema, so a component written with
+        // the current column numbering beside one written after a reset would have one field's values read as another's.
+        // That rules out a reset while either could still join the index: a flush that already took this schema when it
+        // started writing, whose memory component stays flushing until its disk component is added under this lock, or
+        // an atomic index's uncommitted components. A flush scheduled but not started would take the new schema, but its
+        // state cannot be told apart from one already writing.
+        if (isFlushing() || hasUncommittedDiskComponents()) {
+            LOGGER.info(
+                    "keeping the {} columns of {} after deleting all its disk components: a flush or an uncommitted "
+                            + "component still uses them",
+                    columns, this);
+            return;
+        }
+        columnMetadata = columnManager.activate();
+        LOGGER.info("reset the schema of {} after deleting all its disk components, dropping {} columns", this,
+                columns);
+    }
+
+    private boolean isFlushing() {
+        for (ILSMMemoryComponent memoryComponent : memoryComponents) {
+            if (memoryComponent.getState() == ComponentState.READABLE_UNWRITABLE_FLUSHING) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override
