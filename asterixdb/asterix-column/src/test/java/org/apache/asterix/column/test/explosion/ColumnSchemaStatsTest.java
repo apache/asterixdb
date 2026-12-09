@@ -21,6 +21,7 @@ package org.apache.asterix.column.test.explosion;
 import static org.junit.Assert.assertEquals;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -68,6 +69,35 @@ public class ColumnSchemaStatsTest {
         assertEquals("promotion stops once, when both go cold", 1, stats.getPromotionStopped());
         assertEquals(1, stats.getCollapsedObjects());
         assertEquals(md.getNumberOfColumns(), stats.getColumns());
+        assertEquals("the node's totals grow by the index's counts", index,
+                Snapshot.of(ColumnSchemaStats.node()).minus(nodeBefore));
+    }
+
+    /**
+     * Once the root has collapsed, ten keys arrive in every document, and the cap is three: the root promotes three and
+     * is counted as capped once, however many later flushes still find the other seven dense.
+     */
+    @Test
+    public void countsReachingThePromotionCapOnce() throws Exception {
+        Map<Option, Object> settings = new HashMap<>(CollapseSettings.lowered(16, 1));
+        settings.put(Option.STORAGE_COLUMN_COLLAPSE_PROMOTE_MAX_TOTAL, 3);
+        CollapseSettings.install(settings);
+        Snapshot nodeBefore = Snapshot.of(ColumnSchemaStats.node());
+        ColumnSchemaStats stats = ColumnSchemaStats.forIndex();
+        ColumnFlushHarness harness = new ColumnFlushHarness();
+        int fileId = harness.createFile();
+        FlushColumnMetadata md = harness.freshMetadata(fileId);
+        md.setSchemaStats(stats);
+        harness.writeComponentWith(md, fileId, denseRecords(0, LATE_START));
+        for (int f = 0; f < 4; f++) {
+            harness.writeNextComponent(md, denseRecords(LATE_START + f * 600, 600));
+        }
+
+        Snapshot index = Snapshot.of(stats);
+        assertEquals("the root collapses once", 1, index.collapses());
+        assertEquals("three keys are promoted, the cap", 3, stats.getKeysPromoted());
+        assertEquals("the cap is reached once", 1, stats.getPromotionCapped());
+        assertEquals("a capped node has not stopped for rotating keys", 0, stats.getPromotionStopped());
         assertEquals("the node's totals grow by the index's counts", index,
                 Snapshot.of(ColumnSchemaStats.node()).minus(nodeBefore));
     }
@@ -143,13 +173,27 @@ public class ColumnSchemaStatsTest {
         return lines;
     }
 
+    /** {@code count} documents from {@code from}, each with its id and a fresh key, and ten dense keys from LATE_START. */
+    private static List<String> denseRecords(int from, int count) {
+        List<String> lines = new ArrayList<>();
+        for (int d = from; d < from + count; d++) {
+            StringBuilder sb =
+                    new StringBuilder("{\"id\": ").append(d).append(", \"k").append(d).append("\": ").append(d);
+            for (int h = 0; d >= LATE_START && h < 10; h++) {
+                sb.append(", \"hot").append(h).append("\": ").append(d);
+            }
+            lines.add(sb.append('}').toString());
+        }
+        return lines;
+    }
+
     private record Snapshot(long rate, long wideWindow, long sparsity, long growingChildren, long promoted,
-            long stopped) {
+            long stopped, long capped) {
         static Snapshot of(ColumnSchemaStats stats) {
             return new Snapshot(stats.getCollapses(CollapseTrigger.RATE),
                     stats.getCollapses(CollapseTrigger.WIDE_WINDOW), stats.getCollapses(CollapseTrigger.SPARSITY),
                     stats.getCollapses(CollapseTrigger.GROWING_CHILDREN), stats.getKeysPromoted(),
-                    stats.getPromotionStopped());
+                    stats.getPromotionStopped(), stats.getPromotionCapped());
         }
 
         long collapses() {
@@ -158,7 +202,8 @@ public class ColumnSchemaStatsTest {
 
         Snapshot minus(Snapshot other) {
             return new Snapshot(rate - other.rate, wideWindow - other.wideWindow, sparsity - other.sparsity,
-                    growingChildren - other.growingChildren, promoted - other.promoted, stopped - other.stopped);
+                    growingChildren - other.growingChildren, promoted - other.promoted, stopped - other.stopped,
+                    capped - other.capped);
         }
     }
 }
