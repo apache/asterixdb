@@ -21,6 +21,7 @@ package org.apache.hyracks.dataflow.std.sort;
 import java.util.List;
 
 import org.apache.hyracks.api.comm.IFrameWriter;
+import org.apache.hyracks.api.job.profiling.IOperatorStats;
 import org.apache.hyracks.dataflow.common.io.GeneratedRunFileReader;
 
 /**
@@ -35,4 +36,9 @@ public interface IRunGenerator extends IFrameWriter {
     List<GeneratedRunFileReader> getRuns();
 
     ISorter getSorter();
+
+    /**
+     * Sets the operator stats used to track the number of bytes spilled to disk while generating runs.
+     */
+    void setStats(IOperatorStats stats);
 }

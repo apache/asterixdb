@@ -25,6 +25,8 @@ import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.io.FileReference;
 import org.apache.hyracks.api.io.IFileHandle;
 import org.apache.hyracks.api.io.IIOManager;
+import org.apache.hyracks.api.job.profiling.IOperatorStats;
+import org.apache.hyracks.api.job.profiling.NoOpOperatorStats;
 
 public class RunFileWriter implements IFrameWriter {
     private final IIOManager ioManager;
@@ -34,6 +36,7 @@ public class RunFileWriter implements IFrameWriter {
     private IFileHandle handle;
     private long size;
     private int maxOutputFrameSize;
+    private IOperatorStats stats = NoOpOperatorStats.INSTANCE;
 
     public RunFileWriter(FileReference file, IIOManager ioManager) {
         this.file = file;
@@ -62,9 +65,10 @@ public class RunFileWriter implements IFrameWriter {
 
     @Override
     public void nextFrame(ByteBuffer buffer) throws HyracksDataException {
-        int writen = ioManager.syncWrite(handle, size, buffer);
-        maxOutputFrameSize = Math.max(writen, maxOutputFrameSize);
-        size += writen;
+        int written = ioManager.syncWrite(handle, size, buffer);
+        stats.getBytesWritten().update(written);
+        maxOutputFrameSize = Math.max(written, maxOutputFrameSize);
+        size += written;
     }
 
     @Override
@@ -114,5 +118,9 @@ public class RunFileWriter implements IFrameWriter {
     @Override
     public void flush() throws HyracksDataException {
         // this is a kind of a sink operator and hence, flush() is a no op
+    }
+
+    public void setStats(IOperatorStats stats) {
+        this.stats = stats != null ? stats : NoOpOperatorStats.INSTANCE;
     }
 }

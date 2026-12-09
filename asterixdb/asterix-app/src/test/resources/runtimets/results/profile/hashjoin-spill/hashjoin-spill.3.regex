@@ -1,0 +1,4 @@
+/"operator"\s*:\s*"join"/
+/"name"\s*:\s*"Hybrid Hash Join: Build"[^}]*?"bytes-written"\s*:\s*"384 KiB"/
+/"name"\s*:\s*"Hybrid Hash Join: Probe & Join"[^}]*?"bytes-written"\s*:\s*"384 KiB"/
+/"name"\s*:\s*"Hybrid Hash Join: Probe & Join"[^}]*?"bytes-read"\s*:\s*"768 KiB"/

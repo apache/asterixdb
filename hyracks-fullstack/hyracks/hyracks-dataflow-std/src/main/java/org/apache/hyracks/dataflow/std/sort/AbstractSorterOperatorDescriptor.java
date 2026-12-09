@@ -19,6 +19,8 @@
 
 package org.apache.hyracks.dataflow.std.sort;
 
+import static org.apache.hyracks.dataflow.std.util.ProfilingUtils.profiling;
+
 import java.nio.ByteBuffer;
 import java.util.List;
 
@@ -37,6 +39,8 @@ import org.apache.hyracks.api.dataflow.value.RecordDescriptor;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.job.IOperatorDescriptorRegistry;
 import org.apache.hyracks.api.job.JobId;
+import org.apache.hyracks.api.job.profiling.IOperatorStats;
+import org.apache.hyracks.api.job.profiling.NoOpOperatorStats;
 import org.apache.hyracks.api.util.CleanupUtils;
 import org.apache.hyracks.api.util.ExceptionUtils;
 import org.apache.hyracks.dataflow.common.io.GeneratedRunFileReader;
@@ -112,11 +116,18 @@ public abstract class AbstractSorterOperatorDescriptor extends AbstractOperatorD
                 final IRecordDescriptorProvider recordDescProvider, final int partition, int nPartitions) {
             return new AbstractUnaryInputSinkOperatorNodePushable() {
                 private IRunGenerator runGen;
+                private IOperatorStats stats = NoOpOperatorStats.INSTANCE;
 
                 @Override
                 public void open() throws HyracksDataException {
                     runGen = getRunGenerator(ctx, recordDescProvider);
+                    runGen.setStats(stats);
                     runGen.open();
+                }
+
+                @Override
+                public void setOperatorStats(IOperatorStats stats) {
+                    this.stats = profiling(ctx) && stats != null ? stats : NoOpOperatorStats.INSTANCE;
                 }
 
                 @Override
@@ -167,6 +178,8 @@ public abstract class AbstractSorterOperatorDescriptor extends AbstractOperatorD
                 final IRecordDescriptorProvider recordDescProvider, final int partition, int nPartitions) {
             return new AbstractUnaryOutputSourceOperatorNodePushable() {
 
+                private IOperatorStats stats = NoOpOperatorStats.INSTANCE;
+
                 @Override
                 public void initialize() throws HyracksDataException {
                     SortTaskState state = (SortTaskState) ctx
@@ -181,6 +194,7 @@ public abstract class AbstractSorterOperatorDescriptor extends AbstractOperatorD
                             : keyNormalizerFactories[0].createNormalizedKeyComputer();
                     AbstractExternalSortRunMerger merger =
                             getSortRunMerger(ctx, recordDescProvider, runs, comparators, nmkComputer, framesLimit);
+                    merger.setStats(stats);
                     IFrameWriter wrappingWriter = null;
                     Throwable failure = null;
                     try {
@@ -219,6 +233,11 @@ public abstract class AbstractSorterOperatorDescriptor extends AbstractOperatorD
                     if (failure != null) {
                         throw HyracksDataException.create(failure);
                     }
+                }
+
+                @Override
+                public void setOperatorStats(IOperatorStats stats) {
+                    this.stats = profiling(ctx) && stats != null ? stats : NoOpOperatorStats.INSTANCE;
                 }
 
                 @Override

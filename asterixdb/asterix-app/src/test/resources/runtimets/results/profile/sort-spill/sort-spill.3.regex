@@ -1,0 +1,4 @@
+/"operator"\s*:\s*"order"/
+/"name"\s*:\s*"Sort \(Run Generation\)"[^}]*?"bytes-written"\s*:\s*"1\.66 MiB"/
+/"name"\s*:\s*"Sort \(Run Merge\)"[^}]*?"bytes-written"\s*:\s*"3\.13 MiB"/
+/"name"\s*:\s*"Sort \(Run Merge\)"[^}]*?"bytes-read"\s*:\s*"4\.78 MiB"/

@@ -24,15 +24,23 @@ import java.util.List;
 
 import org.apache.hyracks.api.comm.IFrameWriter;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
+import org.apache.hyracks.api.job.profiling.IOperatorStats;
+import org.apache.hyracks.api.job.profiling.NoOpOperatorStats;
 import org.apache.hyracks.dataflow.common.io.GeneratedRunFileReader;
 import org.apache.hyracks.dataflow.common.io.RunFileWriter;
 
 public abstract class AbstractSortRunGenerator implements IRunGenerator {
 
     private final List<GeneratedRunFileReader> generatedRunFileReaders;
+    private IOperatorStats stats = NoOpOperatorStats.INSTANCE;
 
     public AbstractSortRunGenerator() {
         generatedRunFileReaders = new LinkedList<>();
+    }
+
+    @Override
+    public void setStats(IOperatorStats stats) {
+        this.stats = stats != null ? stats : NoOpOperatorStats.INSTANCE;
     }
 
     /**
@@ -67,6 +75,7 @@ public abstract class AbstractSortRunGenerator implements IRunGenerator {
         ISorter sorter = getSorter();
         sorter.sort();
         RunFileWriter runWriter = getRunFileWriter();
+        runWriter.setStats(stats);
         IFrameWriter flushWriter = getFlushableFrameWriter(runWriter);
         flushWriter.open();
         try {

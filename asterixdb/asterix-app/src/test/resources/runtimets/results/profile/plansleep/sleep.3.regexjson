@@ -47,7 +47,7 @@
             "avg-tuple-size": 41.666666666666664,
             "frame-count": 1,
             "avg-tuples-per-frame": 3.0,
-            "tuple-bytes": "125 bytes",
+            "tuple-bytes": "125 B",
             "physical-operator": "STREAM_PROJECT",
             "execution-mode": "PARTITIONED",
             "optimizer-estimates": {
@@ -105,7 +105,7 @@
                         "avg-tuple-size": 58.333333333333336,
                         "frame-count": 1,
                         "avg-tuples-per-frame": 3.0,
-                        "tuple-bytes": "175 bytes"
+                        "tuple-bytes": "175 B"
                       }
                     ],
                     "physical-operator": "STABLE_SORT [$$56(ASC)]",
@@ -154,7 +154,7 @@
                             "avg-tuple-size": 58.333333333333336,
                             "frame-count": 1,
                             "avg-tuples-per-frame": 3.0,
-                            "tuple-bytes": "175 bytes",
+                            "tuple-bytes": "175 B",
                             "physical-operator": "ASSIGN",
                             "execution-mode": "PARTITIONED",
                             "optimizer-estimates": {
@@ -188,7 +188,7 @@
                                 "avg-tuple-size": 58.333333333333336,
                                 "frame-count": 1,
                                 "avg-tuples-per-frame": 3.0,
-                                "tuple-bytes": "175 bytes",
+                                "tuple-bytes": "175 B",
                                 "physical-operator": "ASSIGN",
                                 "execution-mode": "PARTITIONED",
                                 "optimizer-estimates": {
@@ -265,7 +265,7 @@
                                             "avg-tuple-size": 29.666666666666668,
                                             "frame-count": 1,
                                             "avg-tuples-per-frame": 3.0,
-                                            "tuple-bytes": "89 bytes"
+                                            "tuple-bytes": "89 B"
                                           }
                                         ],
                                         "physical-operator": "SORT_GROUP_BY[$$63]",
@@ -349,7 +349,7 @@
                                                     "avg-tuple-size": 29.666666666666668,
                                                     "frame-count": 1,
                                                     "avg-tuples-per-frame": 3.0,
-                                                    "tuple-bytes": "89 bytes"
+                                                    "tuple-bytes": "89 B"
                                                   }
                                                 ],
                                                 "physical-operator": "SORT_GROUP_BY[$$57]",
@@ -422,7 +422,7 @@
                                                             "avg-tuple-size": 145.6,
                                                             "frame-count": 1,
                                                             "avg-tuples-per-frame": 5.0,
-                                                            "tuple-bytes": "728 bytes",
+                                                            "tuple-bytes": "728 B",
                                                             "physical-operator": "STREAM_SELECT",
                                                             "execution-mode": "PARTITIONED",
                                                             "optimizer-estimates": {
@@ -449,7 +449,7 @@
                                                                 "avg-tuple-size": 143.1,
                                                                 "frame-count": 1,
                                                                 "avg-tuples-per-frame": 10.0,
-                                                                "tuple-bytes": "1 KB",
+                                                                "tuple-bytes": "1.40 KiB",
                                                                 "physical-operator": "STREAM_PROJECT",
                                                                 "execution-mode": "PARTITIONED",
                                                                 "optimizer-estimates": {
@@ -491,7 +491,7 @@
                                                                         "avg-tuple-size": 156.1,
                                                                         "frame-count": 1,
                                                                         "avg-tuples-per-frame": 10.0,
-                                                                        "tuple-bytes": "1 KB",
+                                                                        "tuple-bytes": "1.52 KiB",
                                                                         "physical-operator": "DATASOURCE_SCAN",
                                                                         "execution-mode": "PARTITIONED",
                                                                         "optimizer-estimates": {
