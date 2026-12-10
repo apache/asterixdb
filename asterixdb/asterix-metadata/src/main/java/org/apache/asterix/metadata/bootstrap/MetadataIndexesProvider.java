@@ -108,6 +108,27 @@ public class MetadataIndexesProvider {
         return CRSEntity.of(usingDatabase);
     }
 
+    /**
+     * Whether a metadata index missing from an existing catalog may be created there: true only for an index added
+     * after older catalogs were created, which an upgraded instance may therefore lack. Any other missing index means
+     * a damaged catalog. Final, so that a subclass can add indexes of its own (through
+     * {@link #isExtensionIndexCreatableInExistingCatalog}) but never drop these.
+     */
+    public final boolean isCreatableInExistingCatalog(IMetadataIndex index) {
+        return index == getSynonymEntity().getIndex() || index == getFullTextConfigEntity().getIndex()
+                || index == getFullTextFilterEntity().getIndex() || index == getCatalogEntity().getIndex()
+                || index == getCRSEntity().getIndex() || isExtensionIndexCreatableInExistingCatalog(index);
+    }
+
+    /**
+     * Whether an index a subclass introduced after older catalogs were created may be created in an existing catalog.
+     * Returning true only allows the index's storage to be created: the subclass must also insert the index's dataset
+     * and datatype records into the existing catalog itself.
+     */
+    protected boolean isExtensionIndexCreatableInExistingCatalog(IMetadataIndex index) {
+        return false;
+    }
+
     public IMetadataIndex[] getMetadataIndexes() {
         if (isUsingDatabase()) {
             return new IMetadataIndex[] { getDatabaseEntity().getIndex(), getDataverseEntity().getIndex(),

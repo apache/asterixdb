@@ -642,16 +642,7 @@ public class MetadataBootstrap {
     }
 
     private static void ensureCatalogUpgradability(IMetadataIndex index, MetadataIndexesProvider mdIndexesProvider) {
-        if (index != mdIndexesProvider.getSynonymEntity().getIndex()
-                // Backward-compatibility:
-                // - FULLTEXT_ENTITY_DATASET entity
-                // - Catalog entity
-                // - CRS entity
-                // is added to AsterixDB recently and may not exist in an older dataverse
-                && index != mdIndexesProvider.getFullTextConfigEntity().getIndex()
-                && index != mdIndexesProvider.getFullTextFilterEntity().getIndex()
-                && index != mdIndexesProvider.getCatalogEntity().getIndex()
-                && index != mdIndexesProvider.getCRSEntity().getIndex()) {
+        if (!mdIndexesProvider.isCreatableInExistingCatalog(index)) {
             throw new IllegalStateException(
                     "attempt to create metadata index " + index.getIndexName() + ". Index should already exist");
         }
