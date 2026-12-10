@@ -63,6 +63,18 @@ public class TypeHelper {
         }
     }
 
+    /**
+     * Tells whether a value of this type can sit in the closed part of a record: its type is known at compile time, so
+     * the value can be stored without its type tag. It does not mean the type itself is closed. An object type passes
+     * even if it is declared open, so its values may carry fields beyond the declared ones, and an array or multiset
+     * passes even if its items are of type any. Such a value is stored as its type lays it out: in a closed field of
+     * type {@code {x: string, ..}}, {@code x} is stored without its tag while any other field is self-describing, and
+     * a value of a fully open type is stored as it would be in the open part, only without its own tag.
+     *
+     * @param t
+     *            a type, possibly nullable or missable
+     * @return false if {@code t} is any or missing, true otherwise
+     */
     public static boolean isClosed(IAType t) {
         switch (t.getTypeTag()) {
             case MISSING:

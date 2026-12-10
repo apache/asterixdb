@@ -52,6 +52,13 @@
       <output-dir compare="Text">field-access-on-open-field</output-dir>
     </compilation-unit>
   </test-case>
+  <test-case FilePath="objects">
+    <compilation-unit name="open-field-closed-value">
+      <output-dir compare="Text">open-field-closed-value</output-dir>
+      <expected-error>ASX0001: Field type bigint cannot be promoted to type string</expected-error>
+      <source-location>false</source-location>
+    </compilation-unit>
+  </test-case>
   <test-case FilePath="objects/get-object-fields">
     <compilation-unit name="documentation-example">
       <output-dir compare="Text">documentation-example</output-dir>

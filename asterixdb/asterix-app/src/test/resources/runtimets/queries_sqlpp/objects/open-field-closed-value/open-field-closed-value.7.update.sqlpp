@@ -1,0 +1,32 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+/*
+ * Description  : An insert casts its record to the dataset type, which the value under a computed field name
+ *                must reach intact, whether the name is a declared field or not
+ */
+
+USE test;
+
+INSERT INTO src([{"id": 1, "k": "f", "a": "s"}, {"id": 2, "k": "g"}, {"id": 3, "k": "f", "a": 7}]);
+
+UPSERT INTO ds2 (SELECT VALUE {"id": s.id, s.k: {"x": s.a}} FROM src s WHERE s.id = 1);
+
+UPSERT INTO ds3 (SELECT VALUE {"id": s.id, s.k: [{"x": "c"}]} FROM src s WHERE s.id = 1);
+
+UPSERT INTO ds3 (SELECT VALUE {"id": s.id, "f": [{"x": "b"}], s.k: [{"x": "c"}]} FROM src s WHERE s.id = 2);
