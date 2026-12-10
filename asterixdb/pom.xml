@@ -124,7 +124,7 @@
     <hadoop-azuresdk.version>8.6.6</hadoop-azuresdk.version>
     <hadoop-gcs.version>hadoop3-2.2.36</hadoop-gcs.version>
     <io.opencensus.version>0.31.1</io.opencensus.version>
-    <protobuf-java.version>4.36.2</protobuf-java.version>
+    <protobuf-java.version>4.37.0</protobuf-java.version>
 
     <icebergjavasdk.version>1.12.0</icebergjavasdk.version>
 
