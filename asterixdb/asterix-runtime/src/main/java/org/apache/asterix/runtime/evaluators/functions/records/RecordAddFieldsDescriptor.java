@@ -46,6 +46,7 @@ import org.apache.asterix.om.types.IAType;
 import org.apache.asterix.om.types.runtime.RuntimeRecordTypeInfo;
 import org.apache.asterix.runtime.evaluators.base.AbstractScalarFunctionDynamicDescriptor;
 import org.apache.asterix.runtime.evaluators.functions.BinaryHashMap;
+import org.apache.asterix.runtime.evaluators.functions.OpenValueCaster;
 import org.apache.asterix.runtime.evaluators.functions.PointableHelper;
 import org.apache.asterix.runtime.exceptions.InvalidDataFormatException;
 import org.apache.asterix.runtime.exceptions.TypeMismatchException;
@@ -79,6 +80,7 @@ public class RecordAddFieldsDescriptor extends AbstractScalarFunctionDynamicDesc
     };
 
     private static final long serialVersionUID = 1L;
+    private static final String FIELD_VALUE = "field-value";
     private ARecordType outRecType;
     private ARecordType inRecType;
     private AOrderedListType inListType;
@@ -116,7 +118,14 @@ public class RecordAddFieldsDescriptor extends AbstractScalarFunctionDynamicDesc
                 final ArrayBackedValueStorage fieldValuePointer = new ArrayBackedValueStorage();
                 final PointableHelper pointableHelper = new PointableHelper();
                 pointableHelper.serializeString("field-name", fieldNamePointable, true);
-                pointableHelper.serializeString("field-value", fieldValuePointer, true);
+                pointableHelper.serializeString(FIELD_VALUE, fieldValuePointer, true);
+
+                final OpenValueCaster.FieldCasters inputFieldCasters = OpenValueCaster.forFields(inRecType);
+                final ARecordType fieldListItemType = TypeComputeUtils.extractRecordType(inputFieldListItemType);
+                final OpenValueCaster fieldValueCaster =
+                        fieldListItemType != null && fieldListItemType.isClosedField(FIELD_VALUE)
+                                ? OpenValueCaster.forType(fieldListItemType.getFieldType(FIELD_VALUE))
+                                : OpenValueCaster.NONE;
 
                 return new IScalarEvaluator() {
                     public static final int TABLE_FRAME_SIZE = 32768; // the default 32k frame size
@@ -203,7 +212,7 @@ public class RecordAddFieldsDescriptor extends AbstractScalarFunctionDynamicDesc
                                 if (pos >= 0) {
                                     recordBuilder.addField(pos, fvp);
                                 } else {
-                                    recordBuilder.addField(fnp, fvp);
+                                    recordBuilder.addField(fnp, inputFieldCasters.get(i).toOpen(fvp));
                                 }
                                 keyEntry.set(fnp.getByteArray(), fnp.getStartOffset(), fnp.getLength());
                                 valEntry.set(fvp.getByteArray(), fvp.getStartOffset(), fvp.getLength());
@@ -257,7 +266,7 @@ public class RecordAddFieldsDescriptor extends AbstractScalarFunctionDynamicDesc
                                     if (pos > -1) {
                                         recordBuilder.addField(pos, valuePointable);
                                     } else {
-                                        recordBuilder.addField(namePointable, valuePointable);
+                                        recordBuilder.addField(namePointable, fieldValueCaster.toOpen(valuePointable));
                                     }
                                     valEntry.set(valuePointable.getByteArray(), valuePointable.getStartOffset(),
                                             valuePointable.getLength());

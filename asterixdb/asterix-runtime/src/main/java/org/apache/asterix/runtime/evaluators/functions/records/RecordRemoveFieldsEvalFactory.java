@@ -23,8 +23,10 @@ import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 
 import org.apache.asterix.builders.RecordBuilder;
 import org.apache.asterix.om.functions.BuiltinFunctions;
@@ -37,7 +39,9 @@ import org.apache.asterix.om.typecomputer.impl.TypeComputeUtils;
 import org.apache.asterix.om.types.AOrderedListType;
 import org.apache.asterix.om.types.ARecordType;
 import org.apache.asterix.om.types.ATypeTag;
+import org.apache.asterix.om.types.IAType;
 import org.apache.asterix.om.types.runtime.RuntimeRecordTypeInfo;
+import org.apache.asterix.runtime.evaluators.functions.OpenValueCaster;
 import org.apache.asterix.runtime.evaluators.functions.PointableHelper;
 import org.apache.asterix.runtime.exceptions.TypeMismatchException;
 import org.apache.hyracks.algebricks.runtime.base.IEvaluatorContext;
@@ -91,6 +95,8 @@ class RecordRemoveFieldsEvalFactory implements IScalarEvaluatorFactory {
             private final List<RecordBuilder> rbStack = new ArrayList<>();
             private final ArrayBackedValueStorage tabvs = new ArrayBackedValueStorage();
             private final Deque<IVisitablePointable> recordPath = new ArrayDeque<>();
+            // keyed by the static type of each object the input nests, which is fixed for the life of the evaluator
+            private final Map<ARecordType, OpenValueCaster.FieldCasters> fieldCasters = new IdentityHashMap<>();
 
             private ArrayBackedValueStorage resultStorage = new ArrayBackedValueStorage();
             private DataOutput out = resultStorage.getDataOutput();
@@ -126,7 +132,7 @@ class RecordRemoveFieldsEvalFactory implements IScalarEvaluatorFactory {
                 try {
                     recordPath.clear();
                     rbStack.clear();
-                    processRecord(requiredRecType, recordPointable, listPointable, 0);
+                    processRecord(requiredRecType, inputRecType, recordPointable, listPointable, 0);
                     rbStack.get(0).write(out, true);
                 } catch (IOException e) {
                     throw HyracksDataException.create(e);
@@ -134,7 +140,7 @@ class RecordRemoveFieldsEvalFactory implements IScalarEvaluatorFactory {
                 result.set(resultStorage);
             }
 
-            private void processRecord(ARecordType requiredType, ARecordVisitablePointable srp,
+            private void processRecord(ARecordType requiredType, ARecordType inputType, ARecordVisitablePointable srp,
                     AListVisitablePointable inputList, int nestedLevel) throws IOException {
                 if (rbStack.size() < (nestedLevel + 1)) {
                     rbStack.add(new RecordBuilder());
@@ -152,20 +158,27 @@ class RecordRemoveFieldsEvalFactory implements IScalarEvaluatorFactory {
                     recordPath.push(subRecFieldName);
                     if (isValidPath(inputList)) {
                         if (requiredType != null && requiredType.getTypeTag() != ATypeTag.ANY) {
-                            addKeptFieldToSubRecord(requiredType, subRecFieldName, fieldValues.get(i),
+                            addKeptFieldToSubRecord(requiredType, inputType, i, subRecFieldName, fieldValues.get(i),
                                     fieldTypes.get(i), inputList, nestedLevel);
                         } else {
-                            addKeptFieldToSubRecord(DefaultOpenFieldType.NESTED_OPEN_RECORD_TYPE, subRecFieldName,
-                                    fieldValues.get(i), fieldTypes.get(i), inputList, nestedLevel);
+                            addKeptFieldToSubRecord(DefaultOpenFieldType.NESTED_OPEN_RECORD_TYPE, inputType, i,
+                                    subRecFieldName, fieldValues.get(i), fieldTypes.get(i), inputList, nestedLevel);
                         }
                     }
                     recordPath.pop();
                 }
             }
 
-            private void addKeptFieldToSubRecord(ARecordType requiredType, IVisitablePointable fieldNamePointable,
-                    IVisitablePointable fieldValuePointable, IVisitablePointable fieldTypePointable,
-                    AListVisitablePointable inputList, int nestedLevel) throws IOException {
+            /**
+             * @param inputType
+             *            the static type of the object the field is read from, or {@code null} if it has no closed fields
+             * @param fieldIdx
+             *            the index of the field in that object's pointable, where the closed fields come first
+             */
+            private void addKeptFieldToSubRecord(ARecordType requiredType, ARecordType inputType, int fieldIdx,
+                    IVisitablePointable fieldNamePointable, IVisitablePointable fieldValuePointable,
+                    IVisitablePointable fieldTypePointable, AListVisitablePointable inputList, int nestedLevel)
+                    throws IOException {
 
                 runtimeRecordTypeInfo.reset(requiredType);
                 int pos = runtimeRecordTypeInfo.getFieldIndex(fieldNamePointable.getByteArray(),
@@ -174,6 +187,7 @@ class RecordRemoveFieldsEvalFactory implements IScalarEvaluatorFactory {
                     if (PointableHelper.sameType(ATypeTag.OBJECT, fieldTypePointable)
                             && PointableHelper.sameType(ATypeTag.OBJECT, fieldValuePointable)) {
                         processRecord((ARecordType) TypeComputeUtils.getActualType(requiredType.getFieldTypes()[pos]),
+                                closedFieldRecordType(inputType, fieldIdx),
                                 (ARecordVisitablePointable) fieldValuePointable, inputList, nestedLevel + 1);
                         tabvs.reset();
                         rbStack.get(nestedLevel + 1).write(tabvs.getDataOutput(), true);
@@ -182,16 +196,30 @@ class RecordRemoveFieldsEvalFactory implements IScalarEvaluatorFactory {
                         rbStack.get(nestedLevel).addField(pos, fieldValuePointable);
                     }
                 } else { // Open field
-                    if (PointableHelper.sameType(ATypeTag.OBJECT, fieldTypePointable)) {
-                        processRecord(null, (ARecordVisitablePointable) fieldValuePointable, inputList,
-                                nestedLevel + 1);
+                    // an optional object field of the input that is null or missing has the object type tag but not
+                    // an object value
+                    if (PointableHelper.sameType(ATypeTag.OBJECT, fieldTypePointable)
+                            && PointableHelper.sameType(ATypeTag.OBJECT, fieldValuePointable)) {
+                        processRecord(null, closedFieldRecordType(inputType, fieldIdx),
+                                (ARecordVisitablePointable) fieldValuePointable, inputList, nestedLevel + 1);
                         tabvs.reset();
                         rbStack.get(nestedLevel + 1).write(tabvs.getDataOutput(), true);
                         rbStack.get(nestedLevel).addField(fieldNamePointable, tabvs);
                     } else {
-                        rbStack.get(nestedLevel).addField(fieldNamePointable, fieldValuePointable);
+                        // a closed field of the input that the output leaves open, e.g. when the names to remove are
+                        // not constant, may hold a typed list, which is not self-describing
+                        OpenValueCaster.FieldCasters casters =
+                                fieldCasters.computeIfAbsent(inputType, OpenValueCaster::forFields);
+                        rbStack.get(nestedLevel).addField(fieldNamePointable,
+                                casters.get(fieldIdx).toOpen(fieldValuePointable));
                     }
                 }
+            }
+
+            private ARecordType closedFieldRecordType(ARecordType inputType, int fieldIdx) {
+                IAType[] closedFieldTypes = inputType == null ? null : inputType.getFieldTypes();
+                return closedFieldTypes != null && fieldIdx < closedFieldTypes.length
+                        ? TypeComputeUtils.extractRecordType(closedFieldTypes[fieldIdx]) : null;
             }
 
             private boolean isValidPath(AListVisitablePointable inputList) throws HyracksDataException {

@@ -32,6 +32,7 @@ import org.apache.asterix.om.functions.IFunctionDescriptor;
 import org.apache.asterix.om.functions.IFunctionTypeInferer;
 import org.apache.asterix.om.pointables.base.DefaultOpenFieldType;
 import org.apache.asterix.om.typecomputer.base.TypeCastUtils;
+import org.apache.asterix.om.typecomputer.impl.OpenRecordConstructorResultType;
 import org.apache.asterix.om.typecomputer.impl.TypeComputeUtils;
 import org.apache.asterix.om.types.ARecordType;
 import org.apache.asterix.om.types.ATypeTag;
@@ -127,6 +128,23 @@ public final class FunctionTypeInferers {
             inType = DefaultOpenFieldType.NESTED_OPEN_RECORD_TYPE;
         }
         fd.setImmutableStates(outType, inType);
+    };
+
+    public static final IFunctionTypeInferer RECORD_ADD_PUT_INFERER = (expr, fd, context, compilerProps) -> {
+        AbstractFunctionCallExpression f = (AbstractFunctionCallExpression) expr;
+        IAType outType = (IAType) context.getType(expr);
+        IAType inType = (IAType) context.getType(f.getArguments().get(0).getValue());
+        if (inType.getTypeTag().equals(ATypeTag.ANY)) {
+            inType = DefaultOpenFieldType.NESTED_OPEN_RECORD_TYPE;
+        }
+        // the value of a declared field is written as is, so its type, costly to compute, is not needed
+        IAType valueType = null;
+        String name = ConstantExpressionUtil.getStringConstant(f.getArguments().get(1).getValue());
+        ARecordType outRecType = TypeComputeUtils.extractRecordType(outType);
+        if (name == null || outRecType == null || !outRecType.isClosedField(name)) {
+            valueType = (IAType) context.getType(f.getArguments().get(2).getValue());
+        }
+        fd.setImmutableStates(outType, inType, valueType);
     };
 
     public static final class CastTypeInferer implements IFunctionTypeInferer {
@@ -246,8 +264,27 @@ public final class FunctionTypeInferers {
         @Override
         public void infer(ILogicalExpression expr, IFunctionDescriptor fd, IVariableTypeEnvironment context,
                 CompilerProperties compilerProps) throws AlgebricksException {
-            ARecordType rt = (ARecordType) context.getType(expr);
-            fd.setImmutableStates(rt, computeOpenFields((AbstractFunctionCallExpression) expr, rt));
+            AbstractFunctionCallExpression f = (AbstractFunctionCallExpression) expr;
+            // value types are costly to compute, so those the record type is built from also serve the casts
+            ARecordType rt = (ARecordType) TypeCastUtils.getRequiredType(f);
+            IAType[] fieldValueTypes = null;
+            if (rt == null) {
+                fieldValueTypes = OpenRecordConstructorResultType.getFieldValueTypes(f, context);
+                rt = OpenRecordConstructorResultType.INSTANCE.computeType(f, fieldValueTypes);
+            }
+            boolean[] openFields = computeOpenFields(f, rt);
+            // only an open field's value may be cast, so only its type is needed
+            IAType[] openFieldValueTypes = null;
+            for (int i = 0; i < openFields.length; i++) {
+                if (openFields[i]) {
+                    if (openFieldValueTypes == null) {
+                        openFieldValueTypes = new IAType[openFields.length];
+                    }
+                    openFieldValueTypes[i] = fieldValueTypes != null ? fieldValueTypes[i]
+                            : (IAType) context.getType(f.getArguments().get(2 * i + 1).getValue());
+                }
+            }
+            fd.setImmutableStates(rt, openFields, openFieldValueTypes);
         }
 
         private boolean[] computeOpenFields(AbstractFunctionCallExpression expr, ARecordType recType) {

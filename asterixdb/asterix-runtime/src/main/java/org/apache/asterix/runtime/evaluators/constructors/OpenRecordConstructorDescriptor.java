@@ -27,7 +27,9 @@ import org.apache.asterix.om.functions.IFunctionDescriptor;
 import org.apache.asterix.om.functions.IFunctionDescriptorFactory;
 import org.apache.asterix.om.functions.IFunctionTypeInferer;
 import org.apache.asterix.om.types.ARecordType;
+import org.apache.asterix.om.types.IAType;
 import org.apache.asterix.runtime.evaluators.base.AbstractScalarFunctionDynamicDescriptor;
+import org.apache.asterix.runtime.evaluators.functions.OpenValueCaster;
 import org.apache.asterix.runtime.functions.FunctionTypeInferers;
 import org.apache.hyracks.algebricks.core.algebra.functions.FunctionIdentifier;
 import org.apache.hyracks.algebricks.runtime.base.IEvaluatorContext;
@@ -56,11 +58,13 @@ public class OpenRecordConstructorDescriptor extends AbstractScalarFunctionDynam
     private static final long serialVersionUID = 1L;
     private ARecordType recType;
     private boolean[] openFields;
+    private IAType[] openFieldValueTypes;
 
     @Override
     public void setImmutableStates(Object... states) {
         this.recType = (ARecordType) states[0];
         this.openFields = (boolean[]) states[1];
+        this.openFieldValueTypes = (IAType[]) states[2];
     }
 
     @Override
@@ -78,11 +82,18 @@ public class OpenRecordConstructorDescriptor extends AbstractScalarFunctionDynam
                 int n = args.length / 2;
                 final IScalarEvaluator[] evalNames = new IScalarEvaluator[n];
                 final IScalarEvaluator[] evalFields = new IScalarEvaluator[n];
+                final OpenValueCaster[] openFieldCasters = new OpenValueCaster[n];
                 final IPointable fieldNamePointable = new VoidPointable();
                 final IPointable fieldValuePointable = new VoidPointable();
                 for (int i = 0; i < n; i++) {
                     evalNames[i] = args[2 * i].createScalarEvaluator(ctx);
                     evalFields[i] = args[2 * i + 1].createScalarEvaluator(ctx);
+                    if (openFields[i]) {
+                        // a job compiled by an earlier version, which did not capture the value types, has open
+                        // fields but no types for them; its values are written as they were then, uncast
+                        openFieldCasters[i] = openFieldValueTypes == null ? OpenValueCaster.NONE
+                                : OpenValueCaster.forType(openFieldValueTypes[i]);
+                    }
                 }
                 final ArrayBackedValueStorage resultStorage = new ArrayBackedValueStorage();
                 final DataOutput out = resultStorage.getDataOutput();
@@ -105,7 +116,8 @@ public class OpenRecordConstructorDescriptor extends AbstractScalarFunctionDynam
                             boolean openField = openFields[i];
                             if (openField) {
                                 evalNames[i].evaluate(tuple, fieldNamePointable);
-                                recBuilder.addField(fieldNamePointable, fieldValuePointable);
+                                recBuilder.addField(fieldNamePointable,
+                                        openFieldCasters[i].toOpen(fieldValuePointable));
                             } else {
                                 recBuilder.addField(closedFieldId, fieldValuePointable);
                                 closedFieldId++;
