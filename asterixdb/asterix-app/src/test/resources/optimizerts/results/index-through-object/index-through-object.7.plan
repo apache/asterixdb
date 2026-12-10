@@ -1,18 +1,18 @@
-distribute result [$$29]
+distribute result [$$33]
 -- DISTRIBUTE_RESULT  |PARTITIONED|
   exchange
   -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
-    assign [$$29] <- [{"U": $$U, "augmentedUser": $$35}] project: [$$29]
+    assign [$$33] <- [{"U": $$U, "augmentedUser": $$39}] project: [$$33]
     -- ASSIGN  |PARTITIONED|
-      select (eq($$35.getField("firstName"), "Glenn"))
+      select (eq($$39.getField("firstName"), "Glenn"))
       -- STREAM_SELECT  |PARTITIONED|
-        assign [$$35] <- [object-add(object-remove($$U, "name"), "name", "Glenn")]
+        assign [$$39] <- [object-add(object-remove($$U, "name"), "name", "Glenn")]
         -- ASSIGN  |PARTITIONED|
           project ([$$U])
           -- STREAM_PROJECT  |PARTITIONED|
             exchange
             -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
-              data-scan []<-[$$30, $$U] <- test.Users
+              data-scan []<-[$$34, $$U] <- test.Users
               -- DATASOURCE_SCAN  |PARTITIONED|
                 exchange
                 -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|

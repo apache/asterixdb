@@ -1,34 +1,20 @@
-distribute result [$$30]
+distribute result [$$34]
 -- DISTRIBUTE_RESULT  |PARTITIONED|
   exchange
   -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
-    assign [$$30] <- [{"U": $$U, "augmentedUser": $$36}] project: [$$30]
+    assign [$$34] <- [{"U": $$U, "augmentedUser": $$40}] project: [$$34]
     -- ASSIGN  |PARTITIONED|
-      select (eq($$36.getField("name"), "Glenn"))
+      select (eq($$40.getField("name"), "Glenn"))
       -- STREAM_SELECT  |PARTITIONED|
-        assign [$$36] <- [object-concat({ "favoriteColor": "Green" }, $$U, { "birthdate": "10/09/1996" })]
+        assign [$$40] <- [object-concat({ "favoriteColor": "Green" }, $$U, { "birthdate": "10/09/1996" })]
         -- ASSIGN  |PARTITIONED|
           project ([$$U])
           -- STREAM_PROJECT  |PARTITIONED|
             exchange
             -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
-              unnest-map [$$31, $$U] <- index-search("Users", 0, "Default", "test", "Users", false, false, 1, $$40, 1, $$40, true, true, true)
-              -- BTREE_SEARCH  |PARTITIONED|
+              data-scan []<-[$$35, $$U] <- test.Users
+              -- DATASOURCE_SCAN  |PARTITIONED|
                 exchange
                 -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
-                  order (ASC, $$40)
-                  -- STABLE_SORT [$$40(ASC)]  |PARTITIONED|
-                    exchange
-                    -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
-                      project ([$$40])
-                      -- STREAM_PROJECT  |PARTITIONED|
-                        exchange
-                        -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
-                          unnest-map [$$39, $$40] <- index-search("usersNameIdx", 0, "Default", "test", "Users", false, false, 1, $$37, 1, $$38, true, true, true)
-                          -- BTREE_SEARCH  |PARTITIONED|
-                            exchange
-                            -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
-                              assign [$$37, $$38] <- ["Glenn", "Glenn"]
-                              -- ASSIGN  |PARTITIONED|
-                                empty-tuple-source
-                                -- EMPTY_TUPLE_SOURCE  |PARTITIONED|
+                  empty-tuple-source
+                  -- EMPTY_TUPLE_SOURCE  |PARTITIONED|

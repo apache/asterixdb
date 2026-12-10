@@ -19,7 +19,7 @@
 
 /**
  * Index on top-level field, three OBJECT_ADD function applications.
- * Index should be used twice (and not used for E1).
+ * No index is used through an OBJECT_* call (ASTERIXDB-3994).
  */
 
 DROP DATAVERSE test IF EXISTS;
