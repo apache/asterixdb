@@ -329,6 +329,8 @@ public interface IStatementExecutor {
         private long lockWaitTime;
         private long listedFiles;
         private long filteredFiles;
+        private long spillBytesWritten;
+        private long spillBytesRead;
         // the stats of the statement being run: every figure recorded here is recorded there as well
         private transient Stats statement;
 
@@ -429,6 +431,23 @@ public interface IStatementExecutor {
             }
             this.listedFiles += listedFiles;
             this.filteredFiles += filteredFiles;
+        }
+
+        public long getSpillBytesWritten() {
+            return spillBytesWritten;
+        }
+
+        public long getSpillBytesRead() {
+            return spillBytesRead;
+        }
+
+        public void addSpill(long spillBytesWritten, long spillBytesRead) {
+            if (statement != null) {
+                statement.spillBytesWritten += spillBytesWritten;
+                statement.spillBytesRead += spillBytesRead;
+            }
+            this.spillBytesWritten += spillBytesWritten;
+            this.spillBytesRead += spillBytesRead;
         }
 
         public long getTotalWarningsCount() {

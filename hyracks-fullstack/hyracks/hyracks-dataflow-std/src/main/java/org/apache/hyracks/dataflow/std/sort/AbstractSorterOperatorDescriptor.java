@@ -19,8 +19,6 @@
 
 package org.apache.hyracks.dataflow.std.sort;
 
-import static org.apache.hyracks.dataflow.std.util.ProfilingUtils.profiling;
-
 import java.nio.ByteBuffer;
 import java.util.List;
 
@@ -127,7 +125,7 @@ public abstract class AbstractSorterOperatorDescriptor extends AbstractOperatorD
 
                 @Override
                 public void setOperatorStats(IOperatorStats stats) {
-                    this.stats = profiling(ctx) && stats != null ? stats : NoOpOperatorStats.INSTANCE;
+                    this.stats = stats != null ? stats : NoOpOperatorStats.INSTANCE;
                 }
 
                 @Override
@@ -237,7 +235,7 @@ public abstract class AbstractSorterOperatorDescriptor extends AbstractOperatorD
 
                 @Override
                 public void setOperatorStats(IOperatorStats stats) {
-                    this.stats = profiling(ctx) && stats != null ? stats : NoOpOperatorStats.INSTANCE;
+                    this.stats = stats != null ? stats : NoOpOperatorStats.INSTANCE;
                 }
 
                 @Override

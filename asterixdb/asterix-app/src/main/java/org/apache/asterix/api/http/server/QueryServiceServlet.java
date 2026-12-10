@@ -363,6 +363,7 @@ public class QueryServiceServlet extends AbstractQueryApiServlet {
         metrics.setLockWaitTimeNanos(stats.getLockWaitTimeNanos());
         metrics.setRequestQueueTimeNanos(executionState.getRequestQueueTimeNanos());
         metrics.setListing(stats.getListedFiles(), stats.getFilteredFiles());
+        metrics.setSpill(stats.getSpillBytesWritten(), stats.getSpillBytesRead());
         responsePrinter.addFooterPrinter(new CachedPlanPrinter(stats.isCachedPlan()));
         if (ResultDelivery.ASYNC != delivery) {
             responsePrinter.addFooterPrinter(new StatusPrinter(executionState.getResultStatus()));

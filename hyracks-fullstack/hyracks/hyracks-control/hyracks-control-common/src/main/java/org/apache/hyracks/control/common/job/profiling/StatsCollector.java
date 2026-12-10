@@ -77,6 +77,8 @@ public class StatsCollector implements IStatsCollector {
             aggregatedStats.cloudReadRequestCounter().update(stats.cloudReadRequestCounter().get());
             aggregatedStats.cloudReadPageCounter().update(stats.cloudReadPageCounter().get());
             aggregatedStats.cloudPersistPageCounter().update(stats.cloudPersistPageCounter().get());
+            aggregatedStats.getBytesRead().update(stats.getBytesRead().get());
+            aggregatedStats.getBytesWritten().update(stats.getBytesWritten().get());
         }
         return aggregatedStats;
     }

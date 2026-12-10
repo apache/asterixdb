@@ -118,6 +118,32 @@ public class StatementStatsTest {
         Assert.assertEquals(5, request.getFilteredFiles());
     }
 
+    /** The bytes spilled add up over the request's jobs, and each statement reports its own. */
+    @Test
+    public void spillAddsUpAndIsSplitByStatement() {
+        Stats request = new Stats();
+        request.beginStatement();
+        request.addSpill(100, 300);
+        request.addSpill(20, 40);
+        Stats first = request.endStatement();
+
+        request.beginStatement();
+        Stats second = request.endStatement();
+
+        request.beginStatement();
+        request.addSpill(7, 0);
+        Stats third = request.endStatement();
+
+        Assert.assertEquals(120, first.getSpillBytesWritten());
+        Assert.assertEquals(340, first.getSpillBytesRead());
+        Assert.assertEquals(0, second.getSpillBytesWritten());
+        Assert.assertEquals(0, second.getSpillBytesRead());
+        Assert.assertEquals(7, third.getSpillBytesWritten());
+        Assert.assertEquals(0, third.getSpillBytesRead());
+        Assert.assertEquals(127, request.getSpillBytesWritten());
+        Assert.assertEquals(340, request.getSpillBytesRead());
+    }
+
     /** The way the result printer records a row: by setting the totals it has reached. */
     private static void recordRows(Stats stats, int rows, int rowSize) {
         for (int i = 0; i < rows; i++) {

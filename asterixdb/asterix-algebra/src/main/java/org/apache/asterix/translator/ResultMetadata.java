@@ -52,6 +52,8 @@ public class ResultMetadata implements IResultMetadata {
     private boolean cachedPlan;
     private long listedFiles;
     private long filteredFiles;
+    private long spillBytesWritten;
+    private long spillBytesRead;
 
     public ResultMetadata(SessionConfig.OutputFormat format) {
         this.format = format;
@@ -86,6 +88,19 @@ public class ResultMetadata implements IResultMetadata {
 
     public long getMutationCount() {
         return mutationCount;
+    }
+
+    public long getSpillBytesWritten() {
+        return spillBytesWritten;
+    }
+
+    public long getSpillBytesRead() {
+        return spillBytesRead;
+    }
+
+    public void setSpill(long spillBytesWritten, long spillBytesRead) {
+        this.spillBytesWritten = spillBytesWritten;
+        this.spillBytesRead = spillBytesRead;
     }
 
     public void setMutationCount(long mutationCount) {

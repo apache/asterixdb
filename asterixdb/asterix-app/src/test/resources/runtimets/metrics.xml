@@ -115,5 +115,10 @@
         <output-dir compare="Text">request-record-times</output-dir>
       </compilation-unit>
     </test-case>
+    <test-case FilePath="metrics">
+      <compilation-unit name="spill">
+        <output-dir compare="Text">spill</output-dir>
+      </compilation-unit>
+    </test-case>
   </test-group>
 </test-suite>

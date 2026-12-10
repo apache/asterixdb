@@ -40,6 +40,8 @@ public class ResponseMetrics {
     private long requestQueueTime = -1;
     private long listedFiles;
     private long filteredFiles;
+    private long spillBytesWritten;
+    private long spillBytesRead;
 
     private ResponseMetrics() {
     }
@@ -129,6 +131,20 @@ public class ResponseMetrics {
     public ResponseMetrics setListing(long listedFiles, long filteredFiles) {
         this.listedFiles = listedFiles;
         this.filteredFiles = filteredFiles;
+        return this;
+    }
+
+    public long getSpillBytesWritten() {
+        return spillBytesWritten;
+    }
+
+    public long getSpillBytesRead() {
+        return spillBytesRead;
+    }
+
+    public ResponseMetrics setSpill(long spillBytesWritten, long spillBytesRead) {
+        this.spillBytesWritten = spillBytesWritten;
+        this.spillBytesRead = spillBytesRead;
         return this;
     }
 

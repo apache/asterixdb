@@ -6557,6 +6557,7 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
         stats.setCloudReadRequestsCount(resultMetadata.getCloudReadRequestsCount());
         stats.setCloudPagesReadCount(resultMetadata.getCloudPagesReadCount());
         stats.setCloudPagesPersistedCount(resultMetadata.getCloudPagesPersistedCount());
+        stats.addSpill(resultMetadata.getSpillBytesWritten(), resultMetadata.getSpillBytesRead());
         stats.updateTotalWarningsCount(resultMetadata.getTotalWarningsCount());
         WarningUtil.mergeWarnings(resultMetadata.getWarnings(), warningCollector);
     }

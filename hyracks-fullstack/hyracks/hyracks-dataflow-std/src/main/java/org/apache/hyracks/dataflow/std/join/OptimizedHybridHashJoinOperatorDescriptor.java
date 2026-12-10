@@ -18,8 +18,6 @@
  */
 package org.apache.hyracks.dataflow.std.join;
 
-import static org.apache.hyracks.dataflow.std.util.ProfilingUtils.profiling;
-
 import java.io.DataInput;
 import java.io.DataOutput;
 import java.io.IOException;
@@ -339,7 +337,7 @@ public class OptimizedHybridHashJoinOperatorDescriptor extends AbstractOperatorD
 
                 @Override
                 public void setOperatorStats(IOperatorStats stats) {
-                    this.stats = profiling(ctx) && stats != null ? stats : NoOpOperatorStats.INSTANCE;
+                    this.stats = stats != null ? stats : NoOpOperatorStats.INSTANCE;
                 }
 
             };
@@ -486,7 +484,7 @@ public class OptimizedHybridHashJoinOperatorDescriptor extends AbstractOperatorD
 
                 @Override
                 public void setOperatorStats(IOperatorStats stats) {
-                    this.stats = profiling(ctx) && stats != null ? stats : NoOpOperatorStats.INSTANCE;
+                    this.stats = stats != null ? stats : NoOpOperatorStats.INSTANCE;
                 }
 
                 //The buildSideReader should be always the original buildSideReader, so should the probeSideReader

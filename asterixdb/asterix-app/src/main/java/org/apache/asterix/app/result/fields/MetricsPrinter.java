@@ -49,6 +49,8 @@ public class MetricsPrinter implements IResponseFieldPrinter {
         MUTATION_COUNT("mutationCount"),
         LISTED_FILES_COUNT("listedFiles"),
         FILTERED_FILES_COUNT("filteredFiles"),
+        SPILL_BYTES_WRITTEN("spillBytesWritten"),
+        SPILL_BYTES_READ("spillBytesRead"),
         WARNING_COUNT("warningCount"),
         BUFFERCACHE_HIT_RATIO("bufferCacheHitRatio"),
         BUFFERCACHE_PAGEREAD_COUNT("bufferCachePageReadCount"),
@@ -176,6 +178,15 @@ public class MetricsPrinter implements IResponseFieldPrinter {
             }
             if (isSelected(Metrics.FILTERED_FILES_COUNT)) {
                 entries.add(new LongEntry(Metrics.FILTERED_FILES_COUNT, metrics.getFilteredFiles()));
+            }
+        }
+        // likewise, as most statements spill nothing
+        if (metrics.getSpillBytesWritten() > 0 || metrics.getSpillBytesRead() > 0) {
+            if (isSelected(Metrics.SPILL_BYTES_WRITTEN)) {
+                entries.add(new LongEntry(Metrics.SPILL_BYTES_WRITTEN, metrics.getSpillBytesWritten()));
+            }
+            if (isSelected(Metrics.SPILL_BYTES_READ)) {
+                entries.add(new LongEntry(Metrics.SPILL_BYTES_READ, metrics.getSpillBytesRead()));
             }
         }
 

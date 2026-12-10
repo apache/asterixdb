@@ -19,8 +19,6 @@
 
 package org.apache.hyracks.dataflow.std.join;
 
-import static org.apache.hyracks.dataflow.std.util.ProfilingUtils.profiling;
-
 import java.nio.ByteBuffer;
 
 import org.apache.hyracks.api.comm.VSizeFrame;
@@ -157,7 +155,7 @@ public class NestedLoopJoinOperatorDescriptor extends AbstractOperatorDescriptor
 
                 @Override
                 public void setOperatorStats(IOperatorStats stats) {
-                    this.stats = profiling(ctx) && stats != null ? stats : NoOpOperatorStats.INSTANCE;
+                    this.stats = stats != null ? stats : NoOpOperatorStats.INSTANCE;
                 }
             };
         }
@@ -221,7 +219,7 @@ public class NestedLoopJoinOperatorDescriptor extends AbstractOperatorDescriptor
 
                 @Override
                 public void setOperatorStats(IOperatorStats stats) {
-                    this.stats = profiling(ctx) && stats != null ? stats : NoOpOperatorStats.INSTANCE;
+                    this.stats = stats != null ? stats : NoOpOperatorStats.INSTANCE;
                 }
 
                 private void closeOnFail() {

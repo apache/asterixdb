@@ -192,12 +192,16 @@ public class QueryResultApiServlet extends AbstractQueryApiServlet {
         stats.setCloudReadRequestsCount(metadata.getCloudReadRequestsCount());
         stats.setCloudPagesReadCount(metadata.getCloudPagesReadCount());
         stats.setCloudPagesPersistedCount(metadata.getCloudPagesPersistedCount());
+        stats.addSpill(metadata.getSpillBytesWritten(), metadata.getSpillBytesRead());
         stats.updateTotalWarningsCount(metadata.getTotalWarningsCount());
-        return ResponseMetrics.of(resultDeliveryElapsed, metadata.getJobDuration(), stats.getCount(), stats.getSize(),
-                metadata.getProcessedObjects(), 0, metadata.getTotalWarningsCount(), metadata.getCompileTimeNanos(),
-                stats.getQueueWaitTimeNanos(), stats.getBufferCacheHitRatio(), stats.getBufferCachePageReadCount(),
-                stats.getCloudReadRequestsCount(), stats.getCloudPagesReadCount(), stats.getCloudPagesPersistedCount())
-                .setListing(metadata.getListedFiles(), metadata.getFilteredFiles());
+        return ResponseMetrics
+                .of(resultDeliveryElapsed, metadata.getJobDuration(), stats.getCount(), stats.getSize(),
+                        metadata.getProcessedObjects(), 0, metadata.getTotalWarningsCount(),
+                        metadata.getCompileTimeNanos(), stats.getQueueWaitTimeNanos(), stats.getBufferCacheHitRatio(),
+                        stats.getBufferCachePageReadCount(), stats.getCloudReadRequestsCount(),
+                        stats.getCloudPagesReadCount(), stats.getCloudPagesPersistedCount())
+                .setListing(metadata.getListedFiles(), metadata.getFilteredFiles())
+                .setSpill(metadata.getSpillBytesWritten(), metadata.getSpillBytesRead());
     }
 
     /**

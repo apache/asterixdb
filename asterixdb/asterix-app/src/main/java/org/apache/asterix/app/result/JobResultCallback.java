@@ -114,6 +114,8 @@ public class JobResultCallback implements IJobResultCallback {
         long cloudReadRequestsCount = 0;
         long cloudPagesRead = 0;
         long cloudPagesPersisted = 0;
+        long spillBytesWritten = 0;
+        long spillBytesRead = 0;
         Set<Warning> AggregateWarnings = new HashSet<>();
         IJobManager jobManager =
                 ((ClusterControllerService) appCtx.getServiceContext().getControllerService()).getJobManager();
@@ -133,6 +135,8 @@ public class JobResultCallback implements IJobResultCallback {
                             tp.getStatsCollector().getAggregatedStats().cloudReadRequestCounter().get();
                     cloudPagesRead += tp.getStatsCollector().getAggregatedStats().cloudReadPageCounter().get();
                     cloudPagesPersisted += tp.getStatsCollector().getAggregatedStats().cloudPersistPageCounter().get();
+                    spillBytesWritten += tp.getStatsCollector().getAggregatedStats().getBytesWritten().get();
+                    spillBytesRead += tp.getStatsCollector().getAggregatedStats().getBytesRead().get();
                     aggregateTotalWarningsCount += tp.getTotalWarningsCount();
                     Set<Warning> taskWarnings = tp.getWarnings();
                     if (AggregateWarnings.size() < maxWarnings && !taskWarnings.isEmpty()) {
@@ -153,6 +157,7 @@ public class JobResultCallback implements IJobResultCallback {
         metadata.setCloudReadRequestsCount(cloudReadRequestsCount);
         metadata.setCloudPagesReadCount(cloudPagesRead);
         metadata.setCloudPagesPersistedCount(cloudPagesPersisted);
+        metadata.setSpill(spillBytesWritten, spillBytesRead);
         metadata.setWarnings(AggregateWarnings);
         metadata.setTotalWarningsCount(aggregateTotalWarningsCount);
         if (withProfile && run != null && run.getFlags() != null && run.getFlags().contains(JobFlag.PROFILE_RUNTIME)) {

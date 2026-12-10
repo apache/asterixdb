@@ -263,7 +263,8 @@ public class NcStatementsPrinter implements IResponseFieldPrinter {
                         stats.getCloudReadRequestsCount(), stats.getCloudPagesReadCount(),
                         stats.getCloudPagesPersistedCount())
                 .setMutationCount(stats.getMutationCount()).setLockWaitTimeNanos(stats.getLockWaitTimeNanos())
-                .setListing(stats.getListedFiles(), stats.getFilteredFiles());
+                .setListing(stats.getListedFiles(), stats.getFilteredFiles())
+                .setSpill(stats.getSpillBytesWritten(), stats.getSpillBytesRead());
     }
 
     private static void printField(PrintWriter pw, String name, String rawValue) {
