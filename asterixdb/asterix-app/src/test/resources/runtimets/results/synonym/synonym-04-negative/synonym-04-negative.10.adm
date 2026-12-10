@@ -1,0 +1,2 @@
+{ "DataverseName": "test", "SynonymName": "md_syn", "ObjectDataverseName": "Metadata", "ObjectName": "Synonym" }
+{ "DataverseName": "test", "SynonymName": "md_syn_2", "ObjectDataverseName": "test", "ObjectName": "md_syn" }

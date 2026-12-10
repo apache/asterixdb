@@ -11687,6 +11687,19 @@
         <output-dir compare="Text">synonym-03</output-dir>
       </compilation-unit>
     </test-case>
+    <test-case FilePath="synonym">
+      <compilation-unit name="synonym-04-negative">
+        <output-dir compare="Text">synonym-04-negative</output-dir>
+        <expected-error>ASX1079: Compilation error: Invalid operation - Upsert operation is not permitted in dataverse Metadata (in line 20, at column 1)</expected-error>
+        <expected-error>ASX1079: Compilation error: Invalid operation - Upsert operation is not permitted in dataverse Metadata (in line 20, at column 1)</expected-error>
+        <expected-error>ASX1079: Compilation error: Invalid operation - Insert operation is not permitted in dataverse Metadata (in line 20, at column 1)</expected-error>
+        <expected-error>ASX1079: Compilation error: Invalid operation - Delete operation is not permitted in dataverse Metadata (in line 20, at column 1)</expected-error>
+        <expected-error>ASX1079: Compilation error: Invalid operation - Cannot truncate a dataset belonging to the dataverse: Metadata (in line 20, at column 1)</expected-error>
+        <expected-error>ASX1079: Compilation error: Invalid operation - Cannot truncate a dataset belonging to the dataverse: Metadata (in line 20, at column 1)</expected-error>
+        <expected-error>ASX1079: Compilation error: Invalid operation - Cannot truncate a dataset belonging to the dataverse: Metadata (in line 22, at column 1)</expected-error>
+        <expected-error>ASX1079: Compilation error: Invalid operation - Load operation is not permitted in dataverse Metadata (in line 22, at column 1)</expected-error>
+      </compilation-unit>
+    </test-case>
   </test-group>
   <test-group name="tokenizers">
     <test-case FilePath="tokenizers">
