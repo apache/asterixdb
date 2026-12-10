@@ -6,35 +6,61 @@ distribute result [$$59]
     -- STREAM_PROJECT  |PARTITIONED|
       assign [$$59] <- [{"U1": $$U1, "U2": $$U2, "augmentedUser1": $$75, "augmentedUser2": $$76}]
       -- ASSIGN  |PARTITIONED|
-        select (eq($$76.getField("name"), "Sally"))
-        -- STREAM_SELECT  |PARTITIONED|
-          assign [$$76] <- [object-add($$U2, "favoriteFood", "Pizza")]
-          -- ASSIGN  |PARTITIONED|
-            project ([$$U1, $$75, $$U2])
-            -- STREAM_PROJECT  |PARTITIONED|
+        project ([$$U1, $$75, $$U2, $$76])
+        -- STREAM_PROJECT  |PARTITIONED|
+          exchange
+          -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+            join (eq($$62, $$63))
+            -- HYBRID_HASH_JOIN [$$62][$$63]  |PARTITIONED|
               exchange
-              -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
-                unnest-map [$$61, $$U2] <- index-search("Users", 0, "test", "Users", true, true, 1, $$62, 1, $$62, true, true, true)
-                -- BTREE_SEARCH  |PARTITIONED|
-                  exchange
-                  -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
-                    order (ASC, $$62)
-                    -- STABLE_SORT [$$62(ASC)]  |PARTITIONED|
-                      exchange
-                      -- HASH_PARTITION_EXCHANGE [$$62]  |PARTITIONED|
-                        assign [$$62] <- [to-bigint($$U1.getField("bestFriend"))]
+              -- HASH_PARTITION_EXCHANGE [$$62]  |PARTITIONED|
+                assign [$$62] <- [to-bigint($$U1.getField("bestFriend"))]
+                -- ASSIGN  |PARTITIONED|
+                  select (eq($$75.getField("name"), "John"))
+                  -- STREAM_SELECT  |PARTITIONED|
+                    assign [$$75] <- [object-add($$U1, "favoriteColor", "Green")]
+                    -- ASSIGN  |PARTITIONED|
+                      project ([$$U1])
+                      -- STREAM_PROJECT  |PARTITIONED|
+                        assign [$$U1] <- [$$U2]
                         -- ASSIGN  |PARTITIONED|
-                          select (eq($$75.getField("name"), "John"))
-                          -- STREAM_SELECT  |PARTITIONED|
-                            assign [$$75] <- [object-add($$U1, "favoriteColor", "Green")]
-                            -- ASSIGN  |PARTITIONED|
-                              project ([$$U1])
-                              -- STREAM_PROJECT  |PARTITIONED|
-                                exchange
-                                -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
-                                  data-scan []<-[$$60, $$U1] <- test.Users
-                                  -- DATASOURCE_SCAN  |PARTITIONED|
-                                    exchange
-                                    -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
-                                      empty-tuple-source
-                                      -- EMPTY_TUPLE_SOURCE  |PARTITIONED|
+                          exchange
+                          -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+                            replicate
+                            -- REPLICATE  |PARTITIONED|
+                              exchange
+                              -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+                                project ([$$U2])
+                                -- STREAM_PROJECT  |PARTITIONED|
+                                  exchange
+                                  -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+                                    data-scan []<-[$$61, $$U2] <- test.Users
+                                    -- DATASOURCE_SCAN  |PARTITIONED|
+                                      exchange
+                                      -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+                                        empty-tuple-source
+                                        -- EMPTY_TUPLE_SOURCE  |PARTITIONED|
+              exchange
+              -- HASH_PARTITION_EXCHANGE [$$63]  |PARTITIONED|
+                select (eq($$76.getField("name"), "Sally"))
+                -- STREAM_SELECT  |PARTITIONED|
+                  assign [$$63] <- [$$76.getField(0)]
+                  -- ASSIGN  |PARTITIONED|
+                    assign [$$76] <- [object-add($$U2, "favoriteFood", "Pizza")]
+                    -- ASSIGN  |PARTITIONED|
+                      exchange
+                      -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+                        replicate
+                        -- REPLICATE  |PARTITIONED|
+                          exchange
+                          -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+                            project ([$$U2])
+                            -- STREAM_PROJECT  |PARTITIONED|
+                              exchange
+                              -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+                                data-scan []<-[$$61, $$U2] <- test.Users
+                                -- DATASOURCE_SCAN  |PARTITIONED|
+                                  exchange
+                                  -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+                                    empty-tuple-source
+                                    -- EMPTY_TUPLE_SOURCE  |PARTITIONED|

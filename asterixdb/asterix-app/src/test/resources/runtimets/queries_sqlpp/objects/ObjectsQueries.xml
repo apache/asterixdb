@@ -273,4 +273,9 @@
       <output-dir compare="Text">load-record-fields</output-dir>
     </compilation-unit>
   </test-case>
+  <test-case FilePath="objects">
+    <compilation-unit name="index-through-object">
+      <output-dir compare="Text">index-through-object</output-dir>
+    </compilation-unit>
+  </test-case>
 </test-group>

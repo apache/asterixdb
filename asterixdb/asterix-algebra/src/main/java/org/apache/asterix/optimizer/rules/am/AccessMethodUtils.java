@@ -153,18 +153,15 @@ public class AccessMethodUtils {
             BuiltinFunctions.YEAR_MONTH_DURATION_DEFAULT_NULL_CONSTRUCTOR,
             BuiltinFunctions.UUID_DEFAULT_NULL_CONSTRUCTOR, BuiltinFunctions.BINARY_BASE64_DEFAULT_NULL_CONSTRUCTOR);
 
-    // TODO (GLENN): We can definitely expand the whitelist here...
-    private final static Map<FunctionIdentifier, Set<Integer>> INDEX_USE_ON_FUNCTION_CALL_WHITELIST;
+    // Empty, so no index is used through OBJECT_ADD/ADD_FIELDS/REMOVE/RENAME/REMOVE_FIELDS/CONCAT
+    // (ASTERIXDB-3994): canUseIndexOnFunction() does not check that the call leaves the accessed field unchanged,
+    // and resolves a by-position access against the data source's record type rather than the call's output type,
+    // so such a plan can return wrong results or fail.
+    // TODO(ASTERIXDB-3994): re-enable for calls proven to leave the accessed field unchanged, resolving a by-position
+    //                       access against the call's output type. Until then, canUseIndexOnFunction() past its
+    //                       whitelist check, and its callers' isIndexOnFunction branches, are unreachable.
+    private final static Map<FunctionIdentifier, Set<Integer>> INDEX_USE_ON_FUNCTION_CALL_WHITELIST = new HashMap<>();
     private final static Set<Integer> ALL_INDEX_FUNCTION_ARGUMENTS = Collections.emptySet();
-    static {
-        INDEX_USE_ON_FUNCTION_CALL_WHITELIST = new HashMap<>();
-        INDEX_USE_ON_FUNCTION_CALL_WHITELIST.put(BuiltinFunctions.RECORD_ADD, Set.of(0));
-        INDEX_USE_ON_FUNCTION_CALL_WHITELIST.put(BuiltinFunctions.ADD_FIELDS, Set.of(0));
-        INDEX_USE_ON_FUNCTION_CALL_WHITELIST.put(BuiltinFunctions.RECORD_REMOVE, Set.of(0));
-        INDEX_USE_ON_FUNCTION_CALL_WHITELIST.put(BuiltinFunctions.RECORD_RENAME, Set.of(0));
-        INDEX_USE_ON_FUNCTION_CALL_WHITELIST.put(BuiltinFunctions.REMOVE_FIELDS, Set.of(0));
-        INDEX_USE_ON_FUNCTION_CALL_WHITELIST.put(BuiltinFunctions.RECORD_CONCAT, ALL_INDEX_FUNCTION_ARGUMENTS);
-    }
 
     private final static Pair<List<String>, Integer> NO_FIELD_NAME = new Pair<>(Collections.emptyList(), 0);
 
@@ -3264,14 +3261,11 @@ public class AccessMethodUtils {
     }
 
     /**
-     * If we are accessing some field through a function application (or series of function applications) of the
-     * following:
-     * <p><pre>
-     * | OBJECT_ADD    | OBJECT_REMOVE | OBJECT_ADD_FIELDS    |
-     * | OBJECT_CONCAT | OBJECT_RENAME | OBJECT_REMOVE_FIELDS |
-     * </pre>
-     * ...then we still might be able to use an index. Check the output type of applying our function(s) and verify
-     * that the input is a data source variable.
+     * Whether a field access on {@code funcExpr}, a call (or nesting of calls) to a function in
+     * {@link #INDEX_USE_ON_FUNCTION_CALL_WHITELIST} on a data source record, can be served by an index on that
+     * record. The whitelist is currently empty (see the comment on it), so this always returns {@code false} and no
+     * index is used through OBJECT_ADD, OBJECT_ADD_FIELDS, OBJECT_CONCAT, OBJECT_REMOVE, OBJECT_REMOVE_FIELDS or
+     * OBJECT_RENAME.
      */
     public static boolean canUseIndexOnFunction(AbstractFunctionCallExpression funcExpr, MutableInt sourceIndicator,
             Collection<LogicalVariable> foundDatasourceVariables, IOptimizableFuncExpr optFuncExpr,
