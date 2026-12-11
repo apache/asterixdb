@@ -265,7 +265,12 @@ public class PromotedAndArrayMapReadBackTest {
             for (JsonNode record : expected) {
                 projected.add(projectArrItemField(record, field));
             }
-            assertSameRecords(label + " arr[*]." + field, projected, actual(assemble(w, arrItemField(field))));
+            List<JsonNode> read = new ArrayList<>();
+            for (JsonNode record : actual(assemble(w, arrItemField(field)))) {
+                // A projection also reads each item's first column, to tell a null item from a missing one
+                read.add(projectArrItemField(record, field));
+            }
+            assertSameRecords(label + " arr[*]." + field, projected, read);
         }
     }
 

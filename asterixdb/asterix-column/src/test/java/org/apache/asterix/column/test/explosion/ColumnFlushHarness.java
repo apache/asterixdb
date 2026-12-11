@@ -54,13 +54,18 @@ import org.apache.asterix.common.config.StorageProperties.Option;
 import org.apache.asterix.external.api.IStreamDataParser;
 import org.apache.asterix.external.parser.ADMDataParser;
 import org.apache.asterix.formats.nontagged.CleanJSONPrinterFactoryProvider;
+import org.apache.asterix.om.pointables.PointableAllocator;
 import org.apache.asterix.om.pointables.base.DefaultOpenFieldType;
+import org.apache.asterix.om.pointables.base.IVisitablePointable;
+import org.apache.asterix.om.pointables.printer.json.clean.APrintVisitor;
 import org.apache.asterix.om.types.ARecordType;
+import org.apache.asterix.om.types.ATypeTag;
 import org.apache.asterix.om.types.BuiltinType;
 import org.apache.asterix.om.types.IAType;
 import org.apache.asterix.om.utils.ProjectionFiltrationTypeUtil;
 import org.apache.commons.lang3.mutable.Mutable;
 import org.apache.commons.lang3.mutable.MutableObject;
+import org.apache.commons.lang3.tuple.MutablePair;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.exceptions.NoOpWarningCollector;
 import org.apache.hyracks.data.std.api.IValueReference;
@@ -386,6 +391,34 @@ public class ColumnFlushHarness {
         }
         return bytes.toString(StandardCharsets.UTF_8);
     }
+
+    /**
+     * Like {@link #json}, but a missing value prints as {@link #MISSING_MARK}: the JSON printer prints missing as null,
+     * which hides an array item read as missing instead of null.
+     */
+    static String jsonMarkingMissing(IValueReference record) throws HyracksDataException {
+        IAType type = DefaultOpenFieldType.getDefaultOpenFieldType(ATypeTag.OBJECT);
+        IVisitablePointable pointable = new PointableAllocator().allocateRecordValue(type);
+        pointable.set(record.getByteArray(), record.getStartOffset(), record.getLength());
+        APrintVisitor printer = new APrintVisitor() {
+            @Override
+            protected boolean printFlatValue(ATypeTag typeTag, byte[] b, int s, int l, PrintStream ps)
+                    throws HyracksDataException {
+                if (typeTag == ATypeTag.MISSING) {
+                    ps.print("\"" + MISSING_MARK + "\"");
+                    return true;
+                }
+                return super.printFlatValue(typeTag, b, s, l, ps);
+            }
+        };
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (PrintStream out = new PrintStream(bytes, false, StandardCharsets.UTF_8)) {
+            pointable.accept(printer, new MutablePair<>(out, type.getTypeTag()));
+        }
+        return bytes.toString(StandardCharsets.UTF_8);
+    }
+
+    static final String MISSING_MARK = "<missing>";
 
     /** Every test document {@code d} carries {@code "k<d>": d}; a misread column breaks that pairing. */
     static void assertKeysIntact(List<IValueReference> records) throws Exception {

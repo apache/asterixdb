@@ -31,7 +31,8 @@ import org.junit.Test;
 
 /**
  * A projected path through a null object reads null, as a row does: {@code a.b.c} of {@code {"a": {"b": null}}} is
- * null, whatever columns the component has under {@code b}.
+ * null, whatever columns the component has under {@code b}, and whether or not a newer component, or a merge with one,
+ * has added the requested column.
  */
 public class NullAncestorProjectionTest {
     private static final ARecordType B_C =
@@ -39,6 +40,14 @@ public class NullAncestorProjectionTest {
     private static final ARecordType A_B_C = new ARecordType("a", new String[] { "b" }, new IAType[] { B_C }, true);
     private static final ARecordType ROOT =
             new ARecordType("ALL", new String[] { "id", "a" }, new IAType[] { BuiltinType.ANY, A_B_C }, true);
+    /** {@code a.x} */
+    private static final ARecordType A_X =
+            new ARecordType("ALL", new String[] { "id", "a" }, new IAType[] { BuiltinType.ANY,
+                    new ARecordType("a", new String[] { "x" }, new IAType[] { BuiltinType.ANY }, true) }, true);
+    /** {@code a.y} */
+    private static final ARecordType A_Y =
+            new ARecordType("ALL", new String[] { "id", "a" }, new IAType[] { BuiltinType.ANY,
+                    new ARecordType("a", new String[] { "y" }, new IAType[] { BuiltinType.ANY }, true) }, true);
 
     @Test
     public void aNullObjectAloneInItsComponent() throws Exception {
@@ -62,6 +71,76 @@ public class NullAncestorProjectionTest {
                 "{\"id\":15,\"a\":{\"b\":null}}");
     }
 
+    @Test
+    public void aNullObjectInAComponentOlderThanTheField() throws Exception {
+        assertAcrossComponents(A_X,
+                List.of(List.of("{\"id\": 1, \"a\": null}", "{\"id\": 2, \"a\": {\"b\": 1}}"),
+                        List.of("{\"id\": 3, \"a\": {\"x\": 5}}", "{\"id\": 4, \"a\": null}")),
+                "{\"id\":1,\"a\":null}", "{\"id\":2,\"a\":{\"b\":1}}", "{\"id\":3,\"a\":{\"x\":5}}",
+                "{\"id\":4,\"a\":null}");
+    }
+
+    @Test
+    public void aNullObjectAfterAnObjectInAComponentOlderThanTheField() throws Exception {
+        assertAcrossComponents(A_X,
+                List.of(List.of("{\"id\": 1, \"a\": {\"b\": 1}}", "{\"id\": 2, \"a\": null}"),
+                        List.of("{\"id\": 3, \"a\": {\"x\": 5}}")),
+                "{\"id\":1,\"a\":{\"b\":1}}", "{\"id\":2,\"a\":null}", "{\"id\":3,\"a\":{\"x\":5}}");
+    }
+
+    @Test
+    public void aNullFirstFieldInAComponentOlderThanTheFieldKeepsItsObject() throws Exception {
+        // The first column reads null for both, but a null b sits below a: a is an object there
+        assertAcrossComponents(A_X,
+                List.of(List.of("{\"id\": 1, \"a\": {\"b\": null}}", "{\"id\": 2, \"a\": null}"),
+                        List.of("{\"id\": 3, \"a\": {\"b\": 1, \"x\": 5}}")),
+                "{\"id\":1,\"a\":{\"b\":null}}", "{\"id\":2,\"a\":null}", "{\"id\":3,\"a\":{\"x\":5,\"b\":1}}");
+    }
+
+    @Test
+    public void aDeeperNullObjectInAComponentOlderThanTheField() throws Exception {
+        assertAcrossComponents(ROOT,
+                List.of(List.of("{\"id\": 1, \"a\": {\"b\": null}}", "{\"id\": 2, \"a\": {\"b\": {\"d\": 1}}}"),
+                        List.of("{\"id\": 3, \"a\": {\"b\": {\"c\": 5}}}")),
+                "{\"id\":1,\"a\":{\"b\":null}}", "{\"id\":2,\"a\":{\"b\":{\"d\":1}}}",
+                "{\"id\":3,\"a\":{\"b\":{\"c\":5}}}");
+    }
+
+    @Test
+    public void aNullOnlyFieldThatLaterBecameAnObject() throws Exception {
+        // a's null column is reused by the object's first column, which so carries the older component's null
+        assertAcrossComponents(A_Y,
+                List.of(List.of("{\"id\": 1, \"a\": null}"), List.of("{\"id\": 2, \"a\": {\"x\": 5}}"),
+                        List.of("{\"id\": 3, \"a\": {\"y\": 6}}")),
+                "{\"id\":1,\"a\":null}", "{\"id\":2,\"a\":{\"x\":5}}", "{\"id\":3,\"a\":{\"y\":6}}");
+    }
+
+    @Test
+    public void aMissingObjectInAComponentOlderThanTheFieldStaysMissing() throws Exception {
+        assertAcrossComponents(A_X,
+                List.of(List.of("{\"id\": 1}", "{\"id\": 2, \"a\": {\"b\": 1}}"),
+                        List.of("{\"id\": 3, \"a\": {\"x\": 5}}")),
+                "{\"id\":1}", "{\"id\":2,\"a\":{\"b\":1}}", "{\"id\":3,\"a\":{\"x\":5}}");
+    }
+
+    @Test
+    public void aScalarUnionAskedForAsAnObjectKeepsEveryType() throws Exception {
+        // A type check pushed down with x.b, such as get_type(x), sees the projected x: it must not lose its strings
+        IAType xB = new ARecordType("x", new String[] { "b" }, new IAType[] { BuiltinType.ANY }, true);
+        ARecordType topLevel =
+                new ARecordType("ALL", new String[] { "id", "x" }, new IAType[] { BuiltinType.ANY, xB }, true);
+        ARecordType nested = new ARecordType("ALL", new String[] { "id", "a" },
+                new IAType[] { BuiltinType.ANY, new ARecordType("a", new String[] { "x" }, new IAType[] { xB }, true) },
+                true);
+        try (ColumnLsmHarness lsm = new ColumnLsmHarness()) {
+            lsm.insert(List.of("{\"id\": 1, \"x\": 1, \"a\": {\"x\": 1}}",
+                    "{\"id\": 2, \"x\": \"s\", \"a\": {\"x\": \"s\"}}"));
+            lsm.flush();
+            assertEquals(List.of("{\"id\":1,\"x\":1}", "{\"id\":2,\"x\":\"s\"}"), scan(lsm, topLevel));
+            assertEquals(List.of("{\"id\":1,\"a\":{\"x\":1}}", "{\"id\":2,\"a\":{\"x\":\"s\"}}"), scan(lsm, nested));
+        }
+    }
+
     private static void assertProjected(List<String> records, String... expected) throws Exception {
         ColumnFlushHarness harness = new ColumnFlushHarness();
         ColumnFlushHarness.Component component = harness.writeComponent(records);
@@ -70,5 +149,30 @@ public class NullAncestorProjectionTest {
             actual.add(ColumnFlushHarness.json(record).replace(" ", ""));
         }
         assertEquals(List.of(expected), actual);
+    }
+
+    /**
+     * Flushes each batch of {@code components} to its own component, then reads them all through a projection of
+     * {@code requested}, before and after merging them into one.
+     */
+    private static void assertAcrossComponents(ARecordType requested, List<List<String>> components, String... expected)
+            throws Exception {
+        try (ColumnLsmHarness lsm = new ColumnLsmHarness()) {
+            for (List<String> records : components) {
+                lsm.insert(records);
+                lsm.flush();
+            }
+            assertEquals("before merge", List.of(expected), scan(lsm, requested));
+            lsm.mergeAll();
+            assertEquals("after merge", List.of(expected), scan(lsm, requested));
+        }
+    }
+
+    private static List<String> scan(ColumnLsmHarness lsm, ARecordType requested) throws Exception {
+        List<String> actual = new ArrayList<>();
+        for (String record : lsm.scan(requested)) {
+            actual.add(record.replace(" ", ""));
+        }
+        return actual;
     }
 }
