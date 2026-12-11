@@ -47,6 +47,7 @@ import software.amazon.awssdk.core.ResponseInputStream;
 import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 
@@ -57,7 +58,7 @@ public class AwsS3InputStream extends AbstractExternalInputStream {
     private final String bucket;
     private final CloseableAwsClients awsClients;
     private final S3Client s3Client;
-    private ResponseInputStream<?> s3InStream;
+    private ResumableS3InputStream s3InStream;
 
     public AwsS3InputStream(IApplicationContext ncAppCtx, Map<String, String> configuration, List<String> filePaths,
             IExternalFilterValueEmbedder valueEmbedder) throws HyracksDataException {
@@ -95,7 +96,8 @@ public class AwsS3InputStream extends AbstractExternalInputStream {
         int retries = 0;
         while (retries < MAX_RETRIES) {
             try {
-                s3InStream = s3Client.getObject(request);
+                ResponseInputStream<GetObjectResponse> response = s3Client.getObject(request);
+                s3InStream = new ResumableS3InputStream(s3Client, request, response);
                 in = ExternalReadBytes.count(s3InStream);
                 break;
             } catch (NoSuchKeyException ex) {
