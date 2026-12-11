@@ -20,8 +20,10 @@ package org.apache.asterix.external.input.record.reader.gcs;
 
 import static org.apache.hyracks.api.util.ExceptionUtils.getMessageOrToString;
 
-import java.io.ByteArrayInputStream;
+import java.io.FilterInputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.channels.Channels;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -44,6 +46,7 @@ import org.apache.hyracks.api.util.CleanupUtils;
 import org.apache.hyracks.util.LogRedactionUtil;
 
 import com.google.cloud.BaseServiceException;
+import com.google.cloud.ReadChannel;
 import com.google.cloud.storage.Blob;
 import com.google.cloud.storage.BlobId;
 import com.google.cloud.storage.Storage;
@@ -81,9 +84,11 @@ public class GCSInputStream extends AbstractExternalInputStream {
     }
 
     /**
-     * Get the input stream. If an error is encountered, depending on the error, a retry might be favorable.
+     * Opens the object as a stream. The object is read in chunks while it is parsed, never held whole in memory, and
+     * the read is pinned to the generation found here, so a dropped connection resumes on the same object version.
+     * If an error is encountered, depending on the error, a retry might be favorable.
      *
-     * @return true
+     * @return true if the object was found
      */
     private boolean doGetInputStream(String fileName) throws RuntimeDataException {
         int attempt = 0;
@@ -98,9 +103,10 @@ public class GCSInputStream extends AbstractExternalInputStream {
                             + container);
                     return false;
                 }
-                byte[] content = blob.getContent();
-                ObjectStoreTraffic.EXTERNAL_STORAGE.addBytesReceived(content.length);
-                in = ExternalReadBytes.count(new ByteArrayInputStream(content));
+                // decompress an object stored with Content-Encoding: gzip, as blob.getContent() used to
+                ReadChannel channel = client.reader(BlobId.of(container, fileName, blob.getGeneration()),
+                        Storage.BlobSourceOption.shouldReturnRawInputStream(false));
+                in = ExternalReadBytes.count(countReceived(Channels.newInputStream(channel)));
                 break;
             } catch (BaseServiceException ex) {
                 if (!ex.isRetryable() || !shouldRetry(++attempt)) {
@@ -148,5 +154,37 @@ public class GCSInputStream extends AbstractExternalInputStream {
         } catch (CompilationException ex) {
             throw HyracksDataException.create(ex);
         }
+    }
+
+    /** @return the stream, counting what it returns as bytes received from external storage */
+    private static InputStream countReceived(InputStream fromStore) {
+        return new FilterInputStream(fromStore) {
+            @Override
+            public int read() throws IOException {
+                int b = in.read();
+                if (b >= 0) {
+                    ObjectStoreTraffic.EXTERNAL_STORAGE.addBytesReceived(1);
+                }
+                return b;
+            }
+
+            @Override
+            public int read(byte[] b, int off, int len) throws IOException {
+                int n = in.read(b, off, len);
+                if (n > 0) {
+                    ObjectStoreTraffic.EXTERNAL_STORAGE.addBytesReceived(n);
+                }
+                return n;
+            }
+
+            @Override
+            public long skip(long n) throws IOException {
+                long skipped = in.skip(n);
+                if (skipped > 0) {
+                    ObjectStoreTraffic.EXTERNAL_STORAGE.addBytesReceived(skipped);
+                }
+                return skipped;
+            }
+        };
     }
 }
