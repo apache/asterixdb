@@ -92,9 +92,9 @@ public class SchemaClipperVisitor implements IATypeVisitor<AbstractSchemaNode, A
     }
 
     /**
-     * Clips the schema for a projection. Unlike a filter, it keeps one column of each object on a requested path, even
-     * if the requested field isn't there: that column is the only way to see the object was null, and {@code a.b.c}
-     * of a null {@code b} must read null, not missing.
+     * Clips the schema for a projection. Unlike a filter, it keeps the first column of each object on a requested path,
+     * even if the requested field isn't there: that column is the only sure way to see the object was null, and
+     * {@code a.b.c} of a null {@code b} must read null, not missing.
      */
     public ObjectSchemaNode clipProjection(ARecordType requestedType, ObjectSchemaNode root) {
         readNullAncestors = true;
@@ -137,6 +137,7 @@ public class SchemaClipperVisitor implements IATypeVisitor<AbstractSchemaNode, A
 
         ObjectSchemaNode clippedObjectNode = new ObjectSchemaNode();
         List<IValueReference> collapsedLookups = null;
+        int firstColumnChild = readNullAncestors && depth > 1 ? firstColumnChild(objectNode) : MAP_FIELD_NAME_INDEX;
         try {
             for (int i = 0; i < fieldNames.length; i++) {
                 int fieldNameIndex = fieldNamesDictionary.getFieldNameIndex(fieldNames[i]);
@@ -173,7 +174,12 @@ public class SchemaClipperVisitor implements IATypeVisitor<AbstractSchemaNode, A
                     collapsedLookups.add(serializeName(fieldNames[i]));
                 }
                 AbstractSchemaNode child = objectNode.getChild(fieldNameIndex);
-                clippedObjectNode.addChild(fieldNameIndex, fieldTypes[i].accept(this, child));
+                AbstractSchemaNode clippedChild = fieldTypes[i].accept(this, child);
+                if (fieldNameIndex == firstColumnChild && clippedChild == MissingFieldSchemaNode.INSTANCE) {
+                    // Asked for as a type it never had, the first child must still be read: it shows the object null
+                    clippedChild = anyColumn(child);
+                }
+                clippedObjectNode.addChild(fieldNameIndex, clippedChild);
             }
             if (collapsedLookups != null) {
                 /*
@@ -183,9 +189,13 @@ public class SchemaClipperVisitor implements IATypeVisitor<AbstractSchemaNode, A
                  * query never asked for, rather than rebuilding the entire object and leaving the caller to select.
                  */
                 clippedObjectNode.addChild(MAP_FIELD_NAME_INDEX, objectNode.getMapNode().clip(collapsedLookups));
-            } else if (readNullAncestors && depth > 1 && !readsAColumn(clippedObjectNode)) {
-                // No requested field here, but the object itself may be null
-                return anyColumn(objectNode);
+            }
+            if (readNullAncestors && depth > 1) {
+                if (!readsAColumn(clippedObjectNode)) {
+                    // No requested field here, but the object itself may be null; the query sees nothing else of it
+                    return witnessColumn(objectNode);
+                }
+                keepFirstColumn(objectNode, firstColumnChild, clippedObjectNode);
             }
         } catch (IOException e) {
             throw new IllegalStateException(e);
@@ -203,25 +213,71 @@ public class SchemaClipperVisitor implements IATypeVisitor<AbstractSchemaNode, A
         return false;
     }
 
-    /** One column of {@code node}: enough to tell whether it or a parent is null or missing. */
+    /**
+     * Adds the object's first column to a clipping that reads others of its columns. A read clips the newest
+     * component's schema, but a page written before a column existed, in an older component, in the older part of a
+     * merged one or earlier in the same flush, holds no value for it and reads it as missing at the root: a requested
+     * column alone can turn a null object into a missing one. The first column is the object's oldest, so a page that
+     * holds the object null holds it with the null, and null wins when an object's columns disagree (see
+     * ObjectValueAssembler). That holds as long as children are only appended, an empty object's placeholder column is
+     * taken over by its first field (ObjectSchemaNode), and a null-only field's column by the first column under the
+     * object it becomes (FlushColumnMetadata). In an object born collapsed, the first column after the map is its first
+     * promoted key: a component it may be absent from has the map read instead, as no requested promoted key is fully
+     * held there, and the map holds the nulls just as well.
+     */
+    private static void keepFirstColumn(ObjectSchemaNode objectNode, int firstColumnChild,
+            ObjectSchemaNode clippedObjectNode) {
+        if (firstColumnChild == MAP_FIELD_NAME_INDEX
+                || clippedObjectNode.getChild(firstColumnChild) != MissingFieldSchemaNode.INSTANCE) {
+            // An object with only a map has it read already; a requested first child keeps its own first column
+            return;
+        }
+        clippedObjectNode.addChild(firstColumnChild, witnessColumn(objectNode.getChild(firstColumnChild)));
+    }
+
+    /** The field name index of the object's first child other than its map, or the map's if it has no other. */
+    private static int firstColumnChild(ObjectSchemaNode object) {
+        for (int fieldNameIndex : object.getChildrenFieldNameIndexes()) {
+            if (fieldNameIndex != MAP_FIELD_NAME_INDEX) {
+                return fieldNameIndex;
+            }
+        }
+        return MAP_FIELD_NAME_INDEX;
+    }
+
+    /**
+     * One column of {@code node}: enough to tell whether it or a parent is null or missing, and what type its value
+     * has, which a type check the query pushed down to the read may look at. So a union is read whole.
+     */
     private static AbstractSchemaNode anyColumn(AbstractSchemaNode node) {
+        return oneColumn(node, true);
+    }
+
+    /**
+     * One column of {@code node} that only has to show it or a parent null, its value going unseen by the query. A
+     * union is read through its original type alone: only that type is in every component that holds the field, and a
+     * union writes its nulls there.
+     */
+    private static AbstractSchemaNode witnessColumn(AbstractSchemaNode node) {
+        return oneColumn(node, false);
+    }
+
+    private static AbstractSchemaNode oneColumn(AbstractSchemaNode node, boolean wholeUnion) {
         if (node instanceof ObjectSchemaNode object) {
             ObjectSchemaNode clipped = new ObjectSchemaNode();
-            for (int fieldNameIndex : object.getChildrenFieldNameIndexes()) {
-                if (fieldNameIndex != MAP_FIELD_NAME_INDEX) {
-                    clipped.addChild(fieldNameIndex, anyColumn(object.getChild(fieldNameIndex)));
-                    return clipped;
-                }
-            }
-            clipped.addChild(MAP_FIELD_NAME_INDEX, object.getMapNode().clip(List.of()));
+            int first = firstColumnChild(object);
+            clipped.addChild(first, first == MAP_FIELD_NAME_INDEX ? object.getMapNode().clip(List.of())
+                    : oneColumn(object.getChild(first), wholeUnion));
             return clipped;
         }
         if (node instanceof AbstractCollectionSchemaNode collection) {
             AbstractCollectionSchemaNode clipped = AbstractCollectionSchemaNode.create(collection.getTypeTag());
-            clipped.setItemNode(anyColumn(collection.getItemNode()));
+            clipped.setItemNode(oneColumn(collection.getItemNode(), wholeUnion));
             return clipped;
         }
-        // ponytail: a union is read whole, all of its types' columns; one of them would do
+        if (!wholeUnion && node instanceof UnionSchemaNode union) {
+            return oneColumn(union.getOriginalType(), false);
+        }
         return node;
     }
 
@@ -238,6 +294,11 @@ public class SchemaClipperVisitor implements IATypeVisitor<AbstractSchemaNode, A
         AbstractCollectionSchemaNode clippedCollectionNode =
                 AbstractCollectionSchemaNode.create(collectionType.getTypeTag());
         clippedCollectionNode.setItemNode(newItemNode);
+        if (readNullAncestors && arg instanceof UnionSchemaNode union && union.getOriginalType() != collectionNode) {
+            // As for an object: a union writes its nulls in its original type, which a component older than the
+            // collection holds alone
+            return new UnionSchemaNode(witnessColumn(union.getOriginalType()), clippedCollectionNode);
+        }
         return clippedCollectionNode;
     }
 
