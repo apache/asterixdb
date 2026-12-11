@@ -22,6 +22,7 @@ import java.util.List;
 
 import org.apache.asterix.om.pointables.base.IVisitablePointable;
 import org.apache.asterix.om.types.ARecordType;
+import org.apache.asterix.om.types.IAType;
 import org.apache.asterix.runtime.evaluators.functions.PointableHelper;
 import org.apache.hyracks.algebricks.runtime.base.IScalarEvaluator;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
@@ -29,8 +30,8 @@ import org.apache.hyracks.data.std.api.IPointable;
 
 class RecordPutEvaluator extends AbstractRecordAddPutEvaluator {
     RecordPutEvaluator(IScalarEvaluator eval0, IScalarEvaluator eval1, IScalarEvaluator eval2, ARecordType outRecType,
-            ARecordType inRecType) {
-        super(eval0, eval1, eval2, outRecType, inRecType);
+            ARecordType inRecType, IAType newFieldValueType) {
+        super(eval0, eval1, eval2, outRecType, inRecType, newFieldValueType);
     }
 
     @Override
@@ -47,14 +48,14 @@ class RecordPutEvaluator extends AbstractRecordAddPutEvaluator {
             if (PointableHelper.isEqual(fieldName, newFieldNamePointable, stringBinaryComparator)) {
                 newFieldFound = true;
                 if (!newFieldValueIsMissing) {
-                    addField(newFieldNamePointable, newFieldValuePointable);
+                    addField(newFieldNamePointable, newFieldValuePointable, newFieldValueCaster);
                 }
             } else {
-                addField(fieldName, fieldValue);
+                addInputField(fieldName, fieldValue, i);
             }
         }
         if (!newFieldFound) {
-            addField(newFieldNamePointable, newFieldValuePointable);
+            addField(newFieldNamePointable, newFieldValuePointable, newFieldValueCaster);
         }
         outRecordBuilder.write(resultOutput, true);
     }

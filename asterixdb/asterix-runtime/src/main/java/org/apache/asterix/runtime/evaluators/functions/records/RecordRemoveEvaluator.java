@@ -83,13 +83,7 @@ class RecordRemoveEvaluator extends AbstractRecordFunctionEvaluator {
                 final IVisitablePointable fieldName = fieldNames.get(i);
                 final IVisitablePointable fieldValue = fieldValues.get(i);
                 if (!PointableHelper.isEqual(fieldName, fieldToRemovePointable, stringBinaryComparator)) {
-                    int pos = outputRecordTypeInfo.getFieldIndex(fieldName.getByteArray(),
-                            fieldName.getStartOffset() + 1, fieldName.getLength() - 1);
-                    if (pos >= 0) {
-                        outRecordBuilder.addField(pos, fieldValue);
-                    } else {
-                        outRecordBuilder.addField(fieldName, fieldValue);
-                    }
+                    addInputField(fieldName, fieldValue, i);
                 }
             }
             outRecordBuilder.write(resultOutput, true);
