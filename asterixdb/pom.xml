@@ -120,7 +120,7 @@
     <azurecorehttpnetty.version>1.18.0</azurecorehttpnetty.version>
 
     <!-- keep in sync with hyracks-fullstack/pom.xml -->
-    <google-cloud-storage.version>2.80.0</google-cloud-storage.version>
+    <google-cloud-storage.version>2.81.0</google-cloud-storage.version>
     <hadoop-azuresdk.version>8.6.6</hadoop-azuresdk.version>
     <hadoop-gcs.version>hadoop3-2.2.36</hadoop-gcs.version>
     <io.opencensus.version>0.31.1</io.opencensus.version>
