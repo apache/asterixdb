@@ -120,6 +120,17 @@
 
     <icebergjavasdk.version>1.12.0</icebergjavasdk.version>
 
+    <!-- org.apache.iceberg.gcp.gcs.PrefixedStorage is copied into asterix-external-data, in
+         the upstream package, where it shadows the class of the same name in iceberg-gcp.
+         This records the release that file was copied from, and asterix-external-data
+         enforces that the two agree, so an iceberg upgrade cannot silently leave the copy
+         behind. To advance: re-copy the file from the iceberg-gcp sources jar at the new
+         version, re-apply the local differences its javadoc documents, then move this.
+         The marker below is a one-line comment adjacent to the property on purpose:
+         the updater looks only one line back for it. -->
+    <!-- @pinned-with: ${icebergjavasdk.version} -->
+    <iceberg-gcs-fork.version>1.12.0</iceberg-gcs-fork.version>
+
     <!-- @derived-from: org.apache.iceberg:iceberg-nessie:${icebergjavasdk.version}#dep:nessie-client -->
     <nessieproject.version>0.108.8</nessieproject.version>
 
