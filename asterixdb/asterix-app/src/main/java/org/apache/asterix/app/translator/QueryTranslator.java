@@ -455,6 +455,8 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
                         stmt);
                 IStatementRewriter stmtRewriter = rewriterFactory.createStatementRewriter();
                 rewriteStatement(stmt, stmtRewriter, metadataProvider); // Rewrite the statement's AST.
+                // validate after the rewrite, which resolves synonyms to their target
+                validateStatementTarget(appCtx, activeNamespace, stmt);
                 Statement.Kind kind = stmt.getKind();
                 markStatementFeatures(stmt, metadataProvider.getStatementUsage());
                 statementProperties.setKind(kind);
