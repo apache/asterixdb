@@ -144,7 +144,17 @@ public abstract class AbstractLangTranslator {
                         + ClusterState.ACTIVE + " state");
             }
         }
+    }
 
+    /**
+     * Checks that the statement is permitted against the database objects it names. Call it after the statement
+     * is rewritten: the rewrite can resolve a synonym to an object in another dataverse, and this check only sees
+     * the names the statement holds when it is called.
+     *
+     * @throws CompilationException if the operation is not permitted on its target
+     */
+    protected void validateStatementTarget(ICcApplicationContext appCtx, Dataverse defaultDataverse, Statement stmt)
+            throws AlgebricksException {
         boolean invalidOperation = false;
         String message = null;
         DataverseName dataverseName = defaultDataverse != null ? defaultDataverse.getDataverseName() : null;

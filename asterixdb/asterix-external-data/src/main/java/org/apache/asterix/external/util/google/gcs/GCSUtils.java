@@ -18,6 +18,13 @@
  */
 package org.apache.asterix.external.util.google.gcs;
 
+import static com.google.cloud.hadoop.fs.gcs.GoogleHadoopFileSystemConfiguration.BLOCK_SIZE;
+import static com.google.cloud.hadoop.fs.gcs.GoogleHadoopFileSystemConfiguration.GCS_CONFIG_PREFIX;
+import static com.google.cloud.hadoop.fs.gcs.GoogleHadoopFileSystemConfiguration.GCS_INPUT_STREAM_INPLACE_SEEK_LIMIT;
+import static com.google.cloud.hadoop.fs.gcs.GoogleHadoopFileSystemConfiguration.GCS_INPUT_STREAM_MIN_RANGE_REQUEST_SIZE;
+import static com.google.cloud.hadoop.fs.gcs.GoogleHadoopFileSystemConfiguration.GCS_OUTPUT_STREAM_BUFFER_SIZE;
+import static com.google.cloud.hadoop.util.HadoopCredentialConfiguration.ENABLE_NULL_CREDENTIAL_SUFFIX;
+import static com.google.cloud.hadoop.util.HadoopCredentialConfiguration.ENABLE_SERVICE_ACCOUNTS_SUFFIX;
 import static org.apache.asterix.common.exceptions.ErrorCode.EXTERNAL_SOURCE_ERROR;
 import static org.apache.asterix.common.exceptions.ErrorCode.INVALID_PARAM_VALUE_ALLOWED_VALUE;
 import static org.apache.asterix.common.exceptions.ErrorCode.PARAM_NOT_ALLOWED_IF_PARAM_IS_PRESENT;
@@ -59,6 +66,8 @@ import com.google.api.gax.paging.Page;
 import com.google.auth.oauth2.GoogleCredentials;
 import com.google.cloud.BaseServiceException;
 import com.google.cloud.NoCredentials;
+import com.google.cloud.hadoop.fs.gcs.GoogleHadoopFS;
+import com.google.cloud.hadoop.fs.gcs.GoogleHadoopFileSystem;
 import com.google.cloud.storage.Blob;
 import com.google.cloud.storage.Storage;
 import com.google.cloud.storage.StorageOptions;
@@ -217,6 +226,8 @@ public class GCSUtils {
         // disable caching FileSystem
         HDFSUtils.disableHadoopFileSystemCache(conf, HADOOP_GCS_PROTOCOL);
 
+        pinGcsConnector(conf);
+
         // TODO(htowaileb): needs further testing, recommended to disable by gcs-hadoop team
         conf.set(GCSConstants.HADOOP_SUPPORT_COMPRESSED, ExternalDataConstants.FALSE);
 
@@ -231,6 +242,10 @@ public class GCSUtils {
         if (jsonCredentials == null) {
             // anonymous access
             conf.set(HADOOP_AUTH_TYPE, HADOOP_AUTH_UNAUTHENTICATED);
+            // the bundled gcs-connector does not read fs.gs.auth.type; without these it falls back to the
+            // compute engine metadata server, which only answers on a GCE VM
+            conf.setBoolean(GCS_CONFIG_PREFIX + ENABLE_SERVICE_ACCOUNTS_SUFFIX.getKey(), false);
+            conf.setBoolean(GCS_CONFIG_PREFIX + ENABLE_NULL_CREDENTIAL_SUFFIX.getKey(), true);
         } else {
             // TODO(htowaileb) need to pass the file content
             conf.set(HADOOP_AUTH_TYPE, HADOOP_AUTH_SERVICE_ACCOUNT_JSON_KEY_FILE);
@@ -241,5 +256,21 @@ public class GCSUtils {
         if (endpoint != null) {
             conf.set(HADOOP_ENDPOINT, endpoint);
         }
+    }
+
+    /**
+     * Hadoop 3.5 ships its own gs:// connector (hadoop-gcp) and makes it the default through core-default.xml: it names
+     * that connector's classes in fs.gs.impl, and adds byte-size defaults ("64m") under fs.gs.* keys that the bundled
+     * gcs-connector also reads, but parses as plain numbers. Pin the gcs-connector's classes and its own defaults for
+     * those keys, which is what an unset key resolved to before Hadoop 3.5.
+     */
+    private static void pinGcsConnector(JobConf conf) {
+        conf.set(GCSConstants.HADOOP_FS_IMPL, GoogleHadoopFileSystem.class.getName());
+        conf.set(GCSConstants.HADOOP_ABSTRACT_FS_IMPL, GoogleHadoopFS.class.getName());
+        conf.setLong(BLOCK_SIZE.getKey(), BLOCK_SIZE.getDefault());
+        conf.setLong(GCS_INPUT_STREAM_INPLACE_SEEK_LIMIT.getKey(), GCS_INPUT_STREAM_INPLACE_SEEK_LIMIT.getDefault());
+        conf.setInt(GCS_INPUT_STREAM_MIN_RANGE_REQUEST_SIZE.getKey(),
+                GCS_INPUT_STREAM_MIN_RANGE_REQUEST_SIZE.getDefault());
+        conf.setInt(GCS_OUTPUT_STREAM_BUFFER_SIZE.getKey(), GCS_OUTPUT_STREAM_BUFFER_SIZE.getDefault());
     }
 }

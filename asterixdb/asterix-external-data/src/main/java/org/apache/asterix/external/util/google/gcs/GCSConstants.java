@@ -31,6 +31,8 @@ public class GCSConstants {
      * Hadoop internal configuration
      */
     public static final String HADOOP_GCS_PROTOCOL = "gs";
+    public static final String HADOOP_FS_IMPL = "fs.gs.impl";
+    public static final String HADOOP_ABSTRACT_FS_IMPL = "fs.AbstractFileSystem.gs.impl";
 
     // hadoop credentials
     public static final String HADOOP_AUTH_TYPE = "fs.gs.auth.type";
