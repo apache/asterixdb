@@ -609,7 +609,7 @@
             <dependency>
               <groupId>com.github.javaparser</groupId>
               <artifactId>javaparser-core</artifactId>
-              <version>3.28.2</version>
+              <version>3.29.0</version>
             </dependency>
           </dependencies>
         </plugin>
@@ -1725,7 +1725,7 @@
       <dependency>
         <groupId>org.postgresql</groupId>
         <artifactId>postgresql</artifactId>
-        <version>42.7.14</version>
+        <version>42.7.15</version>
       </dependency>
       <dependency>
         <groupId>org.apache.httpcomponents</groupId>
@@ -1785,12 +1785,12 @@
         <artifactId>aircompressor</artifactId>
         <version>2.0.3</version>
       </dependency>
-      <!-- @pinned-with: ${parquet.version}
-           Ahead of the 1.5.7-24 parquet declares: 1.6.0-2 fixes CVE-2026-150713,
+      <!-- Ahead of the 1.5.7-24 parquet declares: 1.6.0-2 fixes CVE-2026-150713,
            CVE-2026-150714, CVE-2026-150715 and CVE-2026-150716, which no 1.5.7 release
            carries. Every member parquet, commons-compress and netty call still
            resolves in 1.6.0-2; return to parquet's version once it declares that
            or later. -->
+      <!-- @pinned-with: ${parquet.version} -->
       <dependency>
         <groupId>com.github.luben</groupId>
         <artifactId>zstd-jni</artifactId>
