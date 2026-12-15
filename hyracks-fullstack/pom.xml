@@ -73,19 +73,19 @@
     <jacoco.version>0.7.6.201602180812</jacoco.version>
     <log4j.version>2.26.1</log4j.version>
     <snappy.version>1.1.10.12</snappy.version>
-    <jackson.version>2.23.0</jackson.version>
+    <jackson.version>2.23.1</jackson.version>
     <jackson-annotations.version>2.23</jackson-annotations.version>
     <jackson-databind.version>${jackson.version}</jackson-databind.version>
     <netty.version>4.2.22.Final</netty.version>
     <netty.tcnative.version>2.0.87.Final</netty.tcnative.version>
     <asm.version>9.11.1</asm.version>
     <!-- keep in sync with asterixdb/pom.xml -->
-    <awsjavasdk.version>2.60.1</awsjavasdk.version>
+    <awsjavasdk.version>2.60.4</awsjavasdk.version>
 
     <!-- keep in sync with asterixdb/pom.xml -->
-    <google-cloud-storage.version>2.79.0</google-cloud-storage.version>
+    <google-cloud-storage.version>2.81.0</google-cloud-storage.version>
     <!-- @derived-from: com.google.cloud:google-cloud-storage:${google-cloud-storage.version}#dep:google-cloud-core -->
-    <google-cloud-core.version>2.81.0</google-cloud-core.version>
+    <google-cloud-core.version>2.83.0</google-cloud-core.version>
 
     <!-- keep in sync with asterixdb/pom.xml -->
     <azurecore.version>1.62.0</azurecore.version>
@@ -642,7 +642,7 @@
       <dependency>
         <groupId>com.nimbusds</groupId>
         <artifactId>nimbus-jose-jwt</artifactId>
-        <version>10.11</version>
+        <version>10.11.1</version>
       </dependency>
       <dependency>
         <groupId>org.ow2.asm</groupId>
@@ -1039,7 +1039,7 @@
         <plugin>
           <groupId>org.apache.maven.plugins</groupId>
           <artifactId>maven-surefire-plugin</artifactId>
-          <version>3.6.0</version>
+          <version>3.7.0</version>
           <configuration>
             <failIfNoTests>false</failIfNoTests>
             <forkCount>1</forkCount>
