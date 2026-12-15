@@ -33,6 +33,8 @@ import org.apache.asterix.external.util.ExternalDataConstants;
 import org.apache.asterix.external.util.IFeedLogManager;
 import org.apache.asterix.external.util.iceberg.IcebergConstants;
 import org.apache.asterix.external.util.iceberg.IcebergUtils;
+import org.apache.asterix.external.util.iceberg.TemporalReadOptions;
+import org.apache.asterix.external.util.iceberg.VariantBoundsEvaluator;
 import org.apache.asterix.external.util.iceberg.VariantProjectionPlan;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.exceptions.IWarningCollector;
@@ -52,6 +54,7 @@ import org.apache.iceberg.data.GenericDeleteFilter;
 import org.apache.iceberg.data.Record;
 import org.apache.iceberg.data.parquet.GenericParquetReaders;
 import org.apache.iceberg.deletes.PositionDeleteIndex;
+import org.apache.iceberg.expressions.Expression;
 import org.apache.iceberg.io.CloseableIterable;
 import org.apache.iceberg.io.FileIO;
 import org.apache.iceberg.io.InputFile;
@@ -96,6 +99,12 @@ public class IcebergFileRecordReader implements IRecordReader<Record> {
     // is the only one of the variant pushdowns whose failure mode is a wrong answer rather than extra IO.
     private final boolean variantProjectionPushdownWithDeletes;
     private final IWarningCollector warningCollector;
+    // The scan's predicates on shredded variant sub-fields, checked against each row group's statistics by the pruned
+    // read; null when there are none or row-group pruning on them is off. The evaluator is built on first use, once
+    // the table schema is known.
+    private final Expression variantRowGroupFilter;
+    private final TemporalReadOptions temporalOptions;
+    private VariantBoundsEvaluator variantRowGroupEvaluator;
 
     /**
      * @param schemaAtSnapshot the table schema at the pinned snapshot, and {@code fileIoDescriptor} the table's FileIO,
@@ -107,6 +116,22 @@ public class IcebergFileRecordReader implements IRecordReader<Record> {
     public IcebergFileRecordReader(List<FileScanTask> fileScanTasks, Schema projectedSchema, Schema schemaAtSnapshot,
             IcebergFileIoDescriptor fileIoDescriptor, IcebergDeleteCache deleteCache, Map<String, String> configuration,
             IWarningCollector warningCollector) throws HyracksDataException {
+        this(fileScanTasks, projectedSchema, schemaAtSnapshot, fileIoDescriptor, deleteCache, configuration,
+                warningCollector, null, null);
+    }
+
+    /**
+     * @param variantRowGroupFilter the scan's predicates on shredded variant sub-fields, to skip row groups on their
+     *        statistics; {@code null} for none
+     * @param temporalOptions how the collection reads temporal values, as the planner evaluated the same predicates
+     *        with; {@code null} for the defaults
+     */
+    public IcebergFileRecordReader(List<FileScanTask> fileScanTasks, Schema projectedSchema, Schema schemaAtSnapshot,
+            IcebergFileIoDescriptor fileIoDescriptor, IcebergDeleteCache deleteCache, Map<String, String> configuration,
+            IWarningCollector warningCollector, Expression variantRowGroupFilter, TemporalReadOptions temporalOptions)
+            throws HyracksDataException {
+        this.variantRowGroupFilter = variantRowGroupFilter;
+        this.temporalOptions = temporalOptions == null ? TemporalReadOptions.DEFAULT : temporalOptions;
         this.fileScanTasks = fileScanTasks;
         this.projectedSchema = projectedSchema;
         this.schemaAtSnapshot = schemaAtSnapshot;
@@ -297,6 +322,15 @@ public class IcebergFileRecordReader implements IRecordReader<Record> {
         return false;
     }
 
+    private VariantBoundsEvaluator variantRowGroupEvaluator() {
+        if (variantRowGroupFilter != null && variantRowGroupEvaluator == null) {
+            variantRowGroupEvaluator =
+                    new VariantBoundsEvaluator(schemaAtSnapshot != null ? schemaAtSnapshot : projectedSchema,
+                            variantRowGroupFilter, warningCollector, temporalOptions);
+        }
+        return variantRowGroupEvaluator;
+    }
+
     private void setNextRecordsIterator() {
         FileScanTask task = fileScanTasks.get(nextTaskIndex++);
         // the manifest records the length, and not passing it costs a storage request per file to find it out
@@ -305,7 +339,8 @@ public class IcebergFileRecordReader implements IRecordReader<Record> {
         CloseableIterable<Record> prunedRead = null;
         try {
             prunedRead = openPrunedReadIfEligible(readFileIo, inFile, task, schemaAtSnapshot, projectedSchema,
-                    variantProjectionPlan, variantProjectionPushdownWithDeletes, deleteCache);
+                    variantProjectionPlan, variantProjectionPushdownWithDeletes, deleteCache,
+                    variantRowGroupEvaluator());
             if (prunedRead != null) {
                 iterable = prunedRead;
                 recordsIterator = prunedRead.iterator();
@@ -410,15 +445,27 @@ public class IcebergFileRecordReader implements IRecordReader<Record> {
     static CloseableIterable<Record> openPrunedReadIfEligible(FileIO io, InputFile inFile, FileScanTask task,
             Schema tableSchema, Schema projectedSchema, VariantProjectionPlan plan, boolean pushdownWithDeletes,
             IcebergDeleteCache deleteCache) throws IOException {
+        return openPrunedReadIfEligible(io, inFile, task, tableSchema, projectedSchema, plan, pushdownWithDeletes,
+                deleteCache, null);
+    }
+
+    /**
+     * @param variantRowGroupFilter skips the row groups whose shredded sub-field statistics prove no row matches the
+     *        scan's variant predicates; {@code null} for none
+     */
+    static CloseableIterable<Record> openPrunedReadIfEligible(FileIO io, InputFile inFile, FileScanTask task,
+            Schema tableSchema, Schema projectedSchema, VariantProjectionPlan plan, boolean pushdownWithDeletes,
+            IcebergDeleteCache deleteCache, VariantBoundsEvaluator variantRowGroupFilter) throws IOException {
         if (!shouldTryPrunedVariantRead(plan, task.deletes(), pushdownWithDeletes)) {
             return null;
         }
         boolean hasDeletes = task.deletes() != null && !task.deletes().isEmpty();
         if (hasDeletes) {
-            return openPrunedDeleteAwareRead(io, inFile, task, tableSchema, projectedSchema, plan, deleteCache);
+            return openPrunedDeleteAwareRead(io, inFile, task, tableSchema, projectedSchema, plan, deleteCache,
+                    variantRowGroupFilter);
         }
         VariantProjectedParquetReader prunedReader = VariantProjectedParquetReader.open(inFile, projectedSchema,
-                task.residual(), task.start(), task.length(), true, plan);
+                task.residual(), task.start(), task.length(), true, plan, false, variantRowGroupFilter);
         if (!prunedReader.canPrune()) {
             // Nothing to gain on this file; prefer the standard path over the replicated read logic.
             prunedReader.close();
@@ -446,6 +493,12 @@ public class IcebergFileRecordReader implements IRecordReader<Record> {
     static CloseableIterable<Record> openPrunedDeleteAwareRead(FileIO io, InputFile inFile, FileScanTask task,
             Schema tableSchema, Schema projectedSchema, VariantProjectionPlan plan, IcebergDeleteCache deleteCache)
             throws IOException {
+        return openPrunedDeleteAwareRead(io, inFile, task, tableSchema, projectedSchema, plan, deleteCache, null);
+    }
+
+    static CloseableIterable<Record> openPrunedDeleteAwareRead(FileIO io, InputFile inFile, FileScanTask task,
+            Schema tableSchema, Schema projectedSchema, VariantProjectionPlan plan, IcebergDeleteCache deleteCache,
+            VariantBoundsEvaluator variantRowGroupFilter) throws IOException {
         PositionlessGenericDeleteFilter deleteFilter =
                 new PositionlessGenericDeleteFilter(io, task, tableSchema, projectedSchema, deleteCache);
 
@@ -454,7 +507,7 @@ public class IcebergFileRecordReader implements IRecordReader<Record> {
         // delete file. Loading here before knowing would pay that IO twice on exactly the files that gain nothing.
         VariantProjectedParquetReader prunedReader =
                 VariantProjectedParquetReader.open(inFile, deleteFilter.requiredSchema(), task.residual(), task.start(),
-                        task.length(), true, plan, deleteFilter.hasPosDeletes());
+                        task.length(), true, plan, deleteFilter.hasPosDeletes(), variantRowGroupFilter);
         if (!prunedReader.canPrune()) {
             // Nothing to gain on this file, or row positions are unavailable for a position-delete file.
             prunedReader.close();
