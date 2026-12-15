@@ -468,6 +468,13 @@ public class ExternalDataConstants {
         // so it can be turned off on its own without losing pruning on numbers and strings.
         public static final String VARIANT_TEMPORAL_STATS_PUSHDOWN = "variantTemporalStatsPushdown";
         public static final boolean DEFAULT_VARIANT_TEMPORAL_STATS_PUSHDOWN = true;
+        // Within stats pushdown, skipping row groups inside a file on the column-chunk statistics of a shredded
+        // sub-field. A switch of its own because it trusts the statistics in each data file's footer, written by
+        // whatever engine wrote the file, where file skipping trusts only the manifest. Only the variant-projected read
+        // skips row groups: it also needs variantProjectionPushdown on and a query that reads some sub-fields of the
+        // variant, not the whole variant.
+        public static final String VARIANT_ROW_GROUP_STATS_PUSHDOWN = "variantRowGroupStatsPushdown";
+        public static final boolean DEFAULT_VARIANT_ROW_GROUP_STATS_PUSHDOWN = true;
 
         // Splitting changes neither which rows are returned nor which files are read -- only how the same work is
         // divided across partitions -- so unlike the two flags above it cannot drop a row. It still gets a switch
