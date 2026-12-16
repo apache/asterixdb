@@ -29,7 +29,6 @@ import org.apache.asterix.common.exceptions.ErrorCode;
 import org.apache.asterix.om.functions.BuiltinFunctions;
 import org.apache.asterix.om.pointables.ARecordVisitablePointable;
 import org.apache.asterix.om.pointables.base.DefaultOpenFieldType;
-import org.apache.asterix.om.pointables.base.IVisitablePointable;
 import org.apache.asterix.om.pointables.cast.ACastVisitor;
 import org.apache.asterix.om.pointables.cast.CastResult;
 import org.apache.asterix.om.types.ARecordType;
@@ -109,6 +108,10 @@ class RecordConcatEvalFactory implements IScalarEvaluatorFactory {
         private final RecordBuilder outRecordBuilder;
         private final ArrayBackedValueStorage resultStorage;
         private final DataOutput resultOutput;
+
+        // only the top-level fields are needed: parsing the whole argument made concatenating cost as much as every
+        // nested object in it
+        private final ObjectFields recordFields = new ObjectFields();
 
         private final BinaryHashMap fieldMap;
         private final BinaryEntry keyEntry;
@@ -295,8 +298,15 @@ class RecordConcatEvalFactory implements IScalarEvaluatorFactory {
         private void appendRecord(IPointable recordPtr, ARecordVisitablePointable argVisitablePointable,
                 boolean argCastRequired) throws IOException {
 
-            ARecordVisitablePointable recordPointable;
-            if (argVisitablePointable != null) {
+            List<? extends IPointable> fieldNames;
+            List<? extends IPointable> fieldValues;
+            if (argVisitablePointable == null
+                    || !argCastRequired && ObjectFields.canRead(argVisitablePointable.getInputRecordType())) {
+                recordFields.read(recordPtr.getByteArray(), recordPtr.getStartOffset());
+                fieldNames = recordFields.names();
+                fieldValues = recordFields.values();
+            } else {
+                ARecordVisitablePointable recordPointable;
                 argVisitablePointable.set(recordPtr);
                 if (argCastRequired) {
                     argVisitablePointable.accept(castVisitor, castResult);
@@ -304,15 +314,12 @@ class RecordConcatEvalFactory implements IScalarEvaluatorFactory {
                 } else {
                     recordPointable = argVisitablePointable;
                 }
-            } else {
-                openRecord.set(recordPtr);
-                recordPointable = openRecord;
+                fieldNames = recordPointable.getFieldNames();
+                fieldValues = recordPointable.getFieldValues();
             }
 
-            List<IVisitablePointable> fieldNames = recordPointable.getFieldNames();
-            List<IVisitablePointable> fieldValues = recordPointable.getFieldValues();
             for (int i = 0, fieldCount = fieldNames.size(); i < fieldCount; i++) {
-                IVisitablePointable fieldName = fieldNames.get(i);
+                IPointable fieldName = fieldNames.get(i);
                 if (canAppendField(fieldName.getByteArray(), fieldName.getStartOffset() + 1,
                         fieldName.getLength() - 1)) {
                     outRecordBuilder.addField(fieldName, fieldValues.get(i));

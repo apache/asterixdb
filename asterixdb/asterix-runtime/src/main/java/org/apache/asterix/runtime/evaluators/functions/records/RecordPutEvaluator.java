@@ -20,7 +20,6 @@ package org.apache.asterix.runtime.evaluators.functions.records;
 
 import java.util.List;
 
-import org.apache.asterix.om.pointables.base.IVisitablePointable;
 import org.apache.asterix.om.types.ARecordType;
 import org.apache.asterix.om.types.IAType;
 import org.apache.asterix.runtime.evaluators.functions.PointableHelper;
@@ -29,22 +28,34 @@ import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.data.std.api.IPointable;
 
 class RecordPutEvaluator extends AbstractRecordAddPutEvaluator {
+    // only the top-level fields are needed: parsing the whole input made every put cost as much as the object
+    private final ObjectFields inputFields;
+
     RecordPutEvaluator(IScalarEvaluator eval0, IScalarEvaluator eval1, IScalarEvaluator eval2, ARecordType outRecType,
             ARecordType inRecType, IAType newFieldValueType) {
         super(eval0, eval1, eval2, outRecType, inRecType, newFieldValueType);
+        inputFields = ObjectFields.canRead(inRecType) ? new ObjectFields() : null;
     }
 
     @Override
     protected void buildOutputRecord(IPointable result) throws HyracksDataException {
         resultStorage.reset();
         outRecordBuilder.reset(outRecType);
-        inputRecordPointable.set(inputPointable);
-        final List<IVisitablePointable> fieldNames = inputRecordPointable.getFieldNames();
-        final List<IVisitablePointable> fieldValues = inputRecordPointable.getFieldValues();
+        final List<? extends IPointable> fieldNames;
+        final List<? extends IPointable> fieldValues;
+        if (inputFields != null) {
+            inputFields.read(inputPointable.getByteArray(), inputPointable.getStartOffset());
+            fieldNames = inputFields.names();
+            fieldValues = inputFields.values();
+        } else {
+            inputRecordPointable.set(inputPointable);
+            fieldNames = inputRecordPointable.getFieldNames();
+            fieldValues = inputRecordPointable.getFieldValues();
+        }
         boolean newFieldFound = false;
         for (int i = 0, fieldCount = fieldNames.size(); i < fieldCount; i++) {
-            final IVisitablePointable fieldName = fieldNames.get(i);
-            final IVisitablePointable fieldValue = fieldValues.get(i);
+            final IPointable fieldName = fieldNames.get(i);
+            final IPointable fieldValue = fieldValues.get(i);
             if (PointableHelper.isEqual(fieldName, newFieldNamePointable, stringBinaryComparator)) {
                 newFieldFound = true;
                 if (!newFieldValueIsMissing) {

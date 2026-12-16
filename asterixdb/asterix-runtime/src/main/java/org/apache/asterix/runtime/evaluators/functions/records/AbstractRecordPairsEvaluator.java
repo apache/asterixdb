@@ -60,7 +60,9 @@ abstract class AbstractRecordPairsEvaluator implements IScalarEvaluator {
             PointableHelper.setNull(result);
             return;
         }
-        inputCaster.evaluate(tuple, inputPointable);
+        if (inputCaster != null) {
+            inputCaster.evaluate(tuple, inputPointable);
+        }
         resultStorage.reset();
         buildOutput();
         result.set(resultStorage);

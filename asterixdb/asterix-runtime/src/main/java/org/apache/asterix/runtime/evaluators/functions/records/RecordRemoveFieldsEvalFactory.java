@@ -88,13 +88,16 @@ class RecordRemoveFieldsEvalFactory implements IScalarEvaluatorFactory {
         final IScalarEvaluator eval1 = removeFieldPathsFactory.createScalarEvaluator(ctx);
         final IBinaryComparator stringBinaryComparator =
                 UTF8StringBinaryComparatorFactory.INSTANCE.createBinaryComparator();
+        // an object with only open fields nests only such objects, so none of them needs parsing past its top level
+        final boolean shallow = ObjectFields.canRead(inputRecType);
 
         return new IScalarEvaluator() {
             private final RuntimeRecordTypeInfo runtimeRecordTypeInfo = new RuntimeRecordTypeInfo();
 
             private final List<RecordBuilder> rbStack = new ArrayList<>();
+            private final List<ObjectFields> fieldsStack = new ArrayList<>();
             private final ArrayBackedValueStorage tabvs = new ArrayBackedValueStorage();
-            private final Deque<IVisitablePointable> recordPath = new ArrayDeque<>();
+            private final Deque<IPointable> recordPath = new ArrayDeque<>();
             // keyed by the static type of each object the input nests, which is fixed for the life of the evaluator
             private final Map<ARecordType, OpenValueCaster.FieldCasters> fieldCasters = new IdentityHashMap<>();
 
@@ -123,10 +126,13 @@ class RecordRemoveFieldsEvalFactory implements IScalarEvaluatorFactory {
                             ATypeTag.SERIALIZED_ORDEREDLIST_TYPE_TAG);
                 }
 
-                vp0.set(inputArg0);
+                IPointable recordPointable = inputArg0;
+                if (!shallow) {
+                    vp0.set(inputArg0);
+                    recordPointable = vp0;
+                }
                 vp1.set(inputArg1);
 
-                ARecordVisitablePointable recordPointable = (ARecordVisitablePointable) vp0;
                 AListVisitablePointable listPointable = (AListVisitablePointable) vp1;
 
                 try {
@@ -140,7 +146,7 @@ class RecordRemoveFieldsEvalFactory implements IScalarEvaluatorFactory {
                 result.set(resultStorage);
             }
 
-            private void processRecord(ARecordType requiredType, ARecordType inputType, ARecordVisitablePointable srp,
+            private void processRecord(ARecordType requiredType, ARecordType inputType, IPointable record,
                     AListVisitablePointable inputList, int nestedLevel) throws IOException {
                 if (rbStack.size() < (nestedLevel + 1)) {
                     rbStack.add(new RecordBuilder());
@@ -149,11 +155,24 @@ class RecordRemoveFieldsEvalFactory implements IScalarEvaluatorFactory {
                 rbStack.get(nestedLevel).reset(requiredType);
                 rbStack.get(nestedLevel).init();
 
-                List<IVisitablePointable> fieldNames = srp.getFieldNames();
-                List<IVisitablePointable> fieldValues = srp.getFieldValues();
+                List<? extends IPointable> fieldNames;
+                List<? extends IPointable> fieldValues;
+                if (shallow) {
+                    if (fieldsStack.size() < (nestedLevel + 1)) {
+                        fieldsStack.add(new ObjectFields());
+                    }
+                    ObjectFields fields = fieldsStack.get(nestedLevel);
+                    fields.read(record.getByteArray(), record.getStartOffset());
+                    fieldNames = fields.names();
+                    fieldValues = fields.values();
+                } else {
+                    ARecordVisitablePointable srp = (ARecordVisitablePointable) record;
+                    fieldNames = srp.getFieldNames();
+                    fieldValues = srp.getFieldValues();
+                }
 
                 for (int i = 0; i < fieldNames.size(); i++) {
-                    IVisitablePointable subRecFieldName = fieldNames.get(i);
+                    IPointable subRecFieldName = fieldNames.get(i);
                     recordPath.push(subRecFieldName);
                     if (isValidPath(inputList)) {
                         if (requiredType != null && requiredType.getTypeTag() != ATypeTag.ANY) {
@@ -176,19 +195,20 @@ class RecordRemoveFieldsEvalFactory implements IScalarEvaluatorFactory {
              *            the index of the field in that object's pointable, where the closed fields come first
              */
             private void addKeptFieldToSubRecord(ARecordType requiredType, ARecordType inputType, int fieldIdx,
-                    IVisitablePointable fieldNamePointable, IVisitablePointable fieldValuePointable,
-                    ATypeTag fieldTypePointable, AListVisitablePointable inputList, int nestedLevel)
-                    throws IOException {
+                    IPointable fieldNamePointable, IPointable fieldValuePointable, ATypeTag fieldTypePointable,
+                    AListVisitablePointable inputList, int nestedLevel) throws IOException {
 
                 runtimeRecordTypeInfo.reset(requiredType);
                 int pos = runtimeRecordTypeInfo.getFieldIndex(fieldNamePointable.getByteArray(),
                         fieldNamePointable.getStartOffset() + 1, fieldNamePointable.getLength() - 1);
+                // An object no removal path descends into is written unchanged rather than rebuilt field by field:
+                // rebuilding every nested object made removing one nested field cost as much as the whole record.
+                boolean descend = ATypeTag.OBJECT == fieldTypePointable && isRemovalPathPrefix(inputList);
                 if (pos >= 0) { // Closed field
-                    if (ATypeTag.OBJECT == fieldTypePointable
-                            && PointableHelper.sameType(ATypeTag.OBJECT, fieldValuePointable)) {
+                    if (descend) {
                         processRecord((ARecordType) TypeComputeUtils.getActualType(requiredType.getFieldTypes()[pos]),
-                                closedFieldRecordType(inputType, fieldIdx),
-                                (ARecordVisitablePointable) fieldValuePointable, inputList, nestedLevel + 1);
+                                closedFieldRecordType(inputType, fieldIdx), fieldValuePointable, inputList,
+                                nestedLevel + 1);
                         tabvs.reset();
                         rbStack.get(nestedLevel + 1).write(tabvs.getDataOutput(), true);
                         rbStack.get(nestedLevel).addField(pos, tabvs);
@@ -196,15 +216,15 @@ class RecordRemoveFieldsEvalFactory implements IScalarEvaluatorFactory {
                         rbStack.get(nestedLevel).addField(pos, fieldValuePointable);
                     }
                 } else { // Open field
-                    if (ATypeTag.OBJECT == fieldTypePointable) {
-                        processRecord(null, closedFieldRecordType(inputType, fieldIdx),
-                                (ARecordVisitablePointable) fieldValuePointable, inputList, nestedLevel + 1);
+                    if (descend) {
+                        processRecord(null, closedFieldRecordType(inputType, fieldIdx), fieldValuePointable, inputList,
+                                nestedLevel + 1);
                         tabvs.reset();
                         rbStack.get(nestedLevel + 1).write(tabvs.getDataOutput(), true);
                         rbStack.get(nestedLevel).addField(fieldNamePointable, tabvs);
                     } else {
                         // a closed field of the input that the output leaves open, e.g. when the names to remove are
-                        // not constant, may hold a typed list, which is not self-describing
+                        // not constant, may hold a closed object or a typed list, neither of which is self-describing
                         OpenValueCaster.FieldCasters casters =
                                 fieldCasters.computeIfAbsent(inputType, OpenValueCaster::forFields);
                         rbStack.get(nestedLevel).addField(fieldNamePointable,
@@ -219,6 +239,32 @@ class RecordRemoveFieldsEvalFactory implements IScalarEvaluatorFactory {
                         ? TypeComputeUtils.extractRecordType(closedFieldTypes[fieldIdx]) : null;
             }
 
+            /**
+             * @return whether some path to remove is longer than, and begins with, the path of the current field
+             */
+            private boolean isRemovalPathPrefix(AListVisitablePointable inputList) throws HyracksDataException {
+                List<IVisitablePointable> items = inputList.getItems();
+                int pathLen = recordPath.size();
+                for (int i = 0; i < items.size(); i++) {
+                    IVisitablePointable item = items.get(i);
+                    if (PointableHelper.sameType(ATypeTag.ARRAY, item)) {
+                        List<IVisitablePointable> inputPathItems = ((AListVisitablePointable) item).getItems();
+                        if (inputPathItems.size() > pathLen) {
+                            boolean match = true;
+                            Iterator<IPointable> fpi = recordPath.iterator();
+                            for (int j = pathLen - 1; j >= 0 && match; j--) {
+                                match = PointableHelper.isEqual(inputPathItems.get(j), fpi.next(),
+                                        stringBinaryComparator);
+                            }
+                            if (match) {
+                                return true;
+                            }
+                        }
+                    }
+                }
+                return false;
+            }
+
             private boolean isValidPath(AListVisitablePointable inputList) throws HyracksDataException {
                 List<IVisitablePointable> items = inputList.getItems();
                 int pathLen = recordPath.size();
@@ -229,7 +275,7 @@ class RecordRemoveFieldsEvalFactory implements IScalarEvaluatorFactory {
 
                         if (pathLen == inputPathItems.size()) {
                             boolean match = true;
-                            Iterator<IVisitablePointable> fpi = recordPath.iterator();
+                            Iterator<IPointable> fpi = recordPath.iterator();
                             for (int j = inputPathItems.size() - 1; j >= 0; j--) {
                                 match &= PointableHelper.isEqual(inputPathItems.get(j), fpi.next(),
                                         stringBinaryComparator);
