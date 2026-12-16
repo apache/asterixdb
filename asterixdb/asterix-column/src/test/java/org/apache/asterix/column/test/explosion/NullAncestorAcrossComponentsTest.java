@@ -194,6 +194,16 @@ public class NullAncestorAcrossComponentsTest {
     }
 
     @Test
+    public void aNullOrEmptyArrayWhoseItemsNeverHadTheField() throws Exception {
+        // Where a is only null or empty, its items' one column is the one an empty array is written in
+        check(root("a", arr(rec("i", "y", ANY))), List.of(List.of("{\"id\": 1, \"a\": null}", "{\"id\": 2, \"a\": []}"),
+                List.of("{\"id\": 3, \"a\": [{\"b\": 1}]}", "{\"id\": 4, \"a\": null}")));
+        check(root("a", arr(rec("i", "y", ANY))),
+                List.of(List.of("{\"id\": 1, \"a\": 36}", "{\"id\": 2, \"a\": null}", "{\"id\": 3, \"a\": []}"),
+                        List.of("{\"id\": 4, \"a\": {\"b\": 1}}", "{\"id\": 5, \"a\": null}")));
+    }
+
+    @Test
     public void aUnionFirstChildIsReadThroughItsOriginalTypeOnly() throws Exception {
         StringBuilder wide = new StringBuilder("{");
         for (int i = 0; i < 200; i++) {

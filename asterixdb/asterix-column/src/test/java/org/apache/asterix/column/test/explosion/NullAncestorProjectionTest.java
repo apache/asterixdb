@@ -23,6 +23,7 @@ import static org.junit.Assert.assertEquals;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.apache.asterix.om.types.AOrderedListType;
 import org.apache.asterix.om.types.ARecordType;
 import org.apache.asterix.om.types.BuiltinType;
 import org.apache.asterix.om.types.IAType;
@@ -32,7 +33,8 @@ import org.junit.Test;
 /**
  * A projected path through a null object reads null, as a row does: {@code a.b.c} of {@code {"a": {"b": null}}} is
  * null, whatever columns the component has under {@code b}, and whether or not a newer component, or a merge with one,
- * has added the requested column.
+ * has added the requested column. So does an index into a null: {@code a[0]} of {@code {"a": null}} is null, even
+ * where the component holds no array for {@code a}.
  */
 public class NullAncestorProjectionTest {
     private static final ARecordType B_C =
@@ -48,6 +50,16 @@ public class NullAncestorProjectionTest {
     private static final ARecordType A_Y =
             new ARecordType("ALL", new String[] { "id", "a" }, new IAType[] { BuiltinType.ANY,
                     new ARecordType("a", new String[] { "y" }, new IAType[] { BuiltinType.ANY }, true) }, true);
+    /** {@code a[0]} */
+    private static final ARecordType A_ITEM = new ARecordType("ALL", new String[] { "id", "a" },
+            new IAType[] { BuiltinType.ANY, new AOrderedListType(BuiltinType.ANY, "a") }, true);
+    /** {@code a[*].x} */
+    private static final ARecordType A_ITEM_X = new ARecordType("ALL", new String[] { "id", "a" },
+            new IAType[] { BuiltinType.ANY,
+                    new AOrderedListType(
+                            new ARecordType("item", new String[] { "x" }, new IAType[] { BuiltinType.ANY }, true),
+                            "a") },
+            true);
 
     @Test
     public void aNullObjectAloneInItsComponent() throws Exception {
@@ -141,6 +153,33 @@ public class NullAncestorProjectionTest {
         }
     }
 
+    @Test
+    public void anIndexIntoANullThatIsNeverAnArray() throws Exception {
+        List<String> records = List.of("{\"id\": 1, \"a\": null}", "{\"id\": 2, \"a\": null}");
+        assertScanned(A_ITEM, records, "{\"id\":1,\"a\":null}", "{\"id\":2,\"a\":null}");
+        assertScanned(A_ITEM_X, records, "{\"id\":1,\"a\":null}", "{\"id\":2,\"a\":null}");
+    }
+
+    @Test
+    public void anIndexIntoANullBesideAnObject() throws Exception {
+        assertScanned(A_ITEM, List.of("{\"id\": 1, \"a\": null}", "{\"id\": 2, \"a\": {\"b\": 1}}"),
+                "{\"id\":1,\"a\":null}", "{\"id\":2,\"a\":{\"b\":1}}");
+    }
+
+    @Test
+    public void anIndexIntoANullKeptInAUnionsOriginalType() throws Exception {
+        // a starts as an object, so its nulls are written there, not in the array the union gains next
+        assertScanned(A_ITEM,
+                List.of("{\"id\": 1, \"a\": {\"b\": 1}}", "{\"id\": 2, \"a\": [1]}", "{\"id\": 3, \"a\": null}"),
+                "{\"id\":1,\"a\":{\"b\":1}}", "{\"id\":2,\"a\":[1]}", "{\"id\":3,\"a\":null}");
+    }
+
+    @Test
+    public void anIndexIntoAMissingValueStaysMissing() throws Exception {
+        assertScanned(A_ITEM, List.of("{\"id\": 1}", "{\"id\": 2, \"a\": null}"), "{\"id\":1}",
+                "{\"id\":2,\"a\":null}");
+    }
+
     private static void assertProjected(List<String> records, String... expected) throws Exception {
         ColumnFlushHarness harness = new ColumnFlushHarness();
         ColumnFlushHarness.Component component = harness.writeComponent(records);
@@ -174,5 +213,19 @@ public class NullAncestorProjectionTest {
             actual.add(record.replace(" ", ""));
         }
         return actual;
+    }
+
+    /** Writes {@code records} to one flushed component and reads them through the LSM index's projection. */
+    private static void assertScanned(ARecordType requested, List<String> records, String... expected)
+            throws Exception {
+        try (ColumnLsmHarness lsm = new ColumnLsmHarness()) {
+            lsm.insert(records);
+            lsm.flush();
+            List<String> actual = new ArrayList<>();
+            for (String record : lsm.scanMarkingMissing(requested)) {
+                actual.add(record.replace(" ", ""));
+            }
+            assertEquals(List.of(expected), actual);
+        }
     }
 }
