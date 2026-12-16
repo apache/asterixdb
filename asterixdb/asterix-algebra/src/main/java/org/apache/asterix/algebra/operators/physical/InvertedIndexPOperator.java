@@ -200,7 +200,7 @@ public class InvertedIndexPOperator extends IndexSearchPOperator {
                         dataset.getSearchCallbackFactory(metadataProvider.getStorageComponentProvider(), secondaryIndex,
                                 IndexOperation.SEARCH, null),
                         minFilterFieldIndexes, maxFilterFieldIndexes, isFullTextSearchQuery, numPrimaryKeys,
-                        propagateIndexFilter, nonFilterWriterFactory, frameLimit,
+                        propagateIndexFilter, nonFilterWriterFactory, frameLimit, null,
                         partitioningProperties.getComputeStorageMap());
         return Pair.of(invIndexSearchOp, partitioningProperties.getConstraints());
     }

@@ -93,20 +93,6 @@ public class OnDiskInvertedIndex implements IInPlaceInvertedIndex {
     protected final int invListStartOffField;
     protected final int invListNumElementsField;
 
-    // Type traits to be appended to the token type trait which finally form the BTree field type traits.
-    protected static final ITypeTraits[] btreeValueTypeTraits = new ITypeTraits[4];
-
-    static {
-        // startPageId
-        btreeValueTypeTraits[0] = IntegerPointable.TYPE_TRAITS;
-        // endPageId
-        btreeValueTypeTraits[1] = IntegerPointable.TYPE_TRAITS;
-        // startOff
-        btreeValueTypeTraits[2] = IntegerPointable.TYPE_TRAITS;
-        // numElements
-        btreeValueTypeTraits[3] = IntegerPointable.TYPE_TRAITS;
-    }
-
     protected DiskBTree btree;
     protected int rootPageId = 0;
     protected IBufferCache bufferCache;
@@ -353,10 +339,10 @@ public class OnDiskInvertedIndex implements IInPlaceInvertedIndex {
         }
 
         protected void appendInvertedList(ITupleReference keyTuple, int startField) throws HyracksDataException {
-            if (!invListBuilder.appendElement(keyTuple, startField, numInvListKeys)) {
+            if (!invListBuilder.appendElement(keyTuple, startField, invListTypeTraits.length)) {
                 pinNextPage();
                 invListBuilder.setTargetBuffer(currentPage.getBuffer().array(), 0);
-                if (!invListBuilder.appendElement(keyTuple, startField, numInvListKeys)) {
+                if (!invListBuilder.appendElement(keyTuple, startField, invListTypeTraits.length)) {
                     throw new IllegalStateException(
                             "Failed to append element to inverted list after switching to a new page.");
                 }
@@ -371,7 +357,7 @@ public class OnDiskInvertedIndex implements IInPlaceInvertedIndex {
 
         protected void saveLastTuple(ITupleReference tuple) throws HyracksDataException {
             lastTupleBuilder.reset();
-            for (int i = 0; i < tuple.getFieldCount(); i++) {
+            for (int i = 0; i < numTokenFields + numInvListKeys; i++) {
                 lastTupleBuilder.addField(tuple.getFieldData(i), tuple.getFieldStart(i), tuple.getFieldLength(i));
             }
             lastTuple.reset(lastTupleBuilder.getFieldEndOffsets(), lastTupleBuilder.getByteArray());
@@ -538,18 +524,19 @@ public class OnDiskInvertedIndex implements IInPlaceInvertedIndex {
 
         @Override
         public IIndexCursor createSearchCursor(boolean exclusive) throws HyracksDataException {
-            if (searcher == null) {
-                searcher = new TOccurrenceSearcher(index, ctx);
-            }
-            return new OnDiskInvertedIndexSearchCursor(searcher);
+            return new OnDiskInvertedIndexSearchCursor(getSearcher());
         }
 
         @Override
         public void search(IIndexCursor cursor, ISearchPredicate searchPred) throws HyracksDataException {
+            getSearcher().search(cursor, (InvertedIndexSearchPredicate) searchPred, opCtx);
+        }
+
+        protected IInvertedIndexSearcher getSearcher() throws HyracksDataException {
             if (searcher == null) {
                 searcher = new TOccurrenceSearcher(index, ctx);
             }
-            searcher.search(cursor, (InvertedIndexSearchPredicate) searchPred, opCtx);
+            return searcher;
         }
 
         @Override
@@ -704,16 +691,13 @@ public class OnDiskInvertedIndex implements IInPlaceInvertedIndex {
         }
     }
 
-    protected static ITypeTraits[] getBTreeTypeTraits(ITypeTraits[] tokenTypeTraits) {
-        ITypeTraits[] btreeTypeTraits = new ITypeTraits[tokenTypeTraits.length + btreeValueTypeTraits.length];
-        // Set key type traits.
-        for (int i = 0; i < tokenTypeTraits.length; i++) {
-            btreeTypeTraits[i] = tokenTypeTraits[i];
-        }
-        // Set value type traits.
-        for (int i = 0; i < btreeValueTypeTraits.length; i++) {
-            btreeTypeTraits[i + tokenTypeTraits.length] = btreeValueTypeTraits[i];
-        }
+    protected ITypeTraits[] getBTreeTypeTraits(ITypeTraits[] tokenTypeTraits) {
+        ITypeTraits[] btreeTypeTraits = new ITypeTraits[tokenTypeTraits.length + 4];
+        System.arraycopy(tokenTypeTraits, 0, btreeTypeTraits, 0, tokenTypeTraits.length);
+        btreeTypeTraits[tokenTypeTraits.length] = IntegerPointable.TYPE_TRAITS; // startPageId
+        btreeTypeTraits[tokenTypeTraits.length + 1] = IntegerPointable.TYPE_TRAITS; // endPageId
+        btreeTypeTraits[tokenTypeTraits.length + 2] = IntegerPointable.TYPE_TRAITS; // startOff
+        btreeTypeTraits[tokenTypeTraits.length + 3] = IntegerPointable.TYPE_TRAITS; // numElements
         return btreeTypeTraits;
     }
 

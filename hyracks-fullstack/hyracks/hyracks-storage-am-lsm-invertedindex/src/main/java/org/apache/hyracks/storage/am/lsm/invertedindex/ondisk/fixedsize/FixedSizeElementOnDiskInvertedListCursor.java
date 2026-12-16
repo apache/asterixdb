@@ -42,12 +42,12 @@ import org.apache.hyracks.storage.common.buffercache.IBufferCache;
  */
 public class FixedSizeElementOnDiskInvertedListCursor extends AbstractOnDiskInvertedListCursor {
 
-    private final int elementSize;
-    private int bufferEndElementIx;
+    protected final int elementSize;
+    protected int bufferEndElementIx;
     // The last element in the current range in memory
     protected final IInvertedListTupleReference bufferEndElementTuple;
     // The last element index per page
-    private int[] elementIndexes = new int[10];
+    protected int[] elementIndexes = new int[10];
 
     public FixedSizeElementOnDiskInvertedListCursor(IBufferCache bufferCache, int fileId, ITypeTraits[] invListFields,
             IHyracksTaskContext ctx, IIndexCursorStats stats, ITypeTraits nullTypeTraits,
@@ -105,7 +105,7 @@ public class FixedSizeElementOnDiskInvertedListCursor extends AbstractOnDiskInve
     /**
      * Gets the tuple for the given element index.
      */
-    private void getElementAtIndex(int elementIx, IInvertedListTupleReference tuple) {
+    protected void getElementAtIndex(int elementIx, IInvertedListTupleReference tuple) {
         int currentPageIx =
                 binarySearch(elementIndexes, bufferStartPageId - startPageId, bufferNumLoadedPages, elementIx);
         if (currentPageIx < 0) {

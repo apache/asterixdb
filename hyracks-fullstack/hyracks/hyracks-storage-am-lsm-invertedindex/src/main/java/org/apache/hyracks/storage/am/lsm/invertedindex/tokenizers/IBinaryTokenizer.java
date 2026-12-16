@@ -19,6 +19,7 @@
 
 package org.apache.hyracks.storage.am.lsm.invertedindex.tokenizers;
 
+import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.storage.am.lsm.invertedindex.fulltext.TokenizerCategory;
 import org.apache.hyracks.storage.am.lsm.invertedindex.tokenizers.TokenizerInfo.TokenizerType;
 
@@ -29,7 +30,7 @@ public interface IBinaryTokenizer {
 
     void next();
 
-    void reset(byte[] data, int start, int length);
+    void reset(byte[] data, int start, int length) throws HyracksDataException;
 
     // Get the total number of tokens
     short getTokensCount();
