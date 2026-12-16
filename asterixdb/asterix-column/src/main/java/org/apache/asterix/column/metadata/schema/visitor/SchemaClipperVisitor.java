@@ -285,12 +285,18 @@ public class SchemaClipperVisitor implements IATypeVisitor<AbstractSchemaNode, A
     public AbstractSchemaNode visit(AbstractCollectionType collectionType, AbstractSchemaNode arg) {
         // We check only if arg is a collection to include both array and multiset
         if (!arg.isCollection() && isNotCompatible(collectionType, arg)) {
-            return MissingFieldSchemaNode.INSTANCE;
+            // As for an object: a null here must answer an index into it with null, so keep a column that shows it
+            return readNullAncestors && arg.getTypeTag() != ATypeTag.MISSING ? anyColumn(arg)
+                    : MissingFieldSchemaNode.INSTANCE;
         }
 
         ATypeTag typeTag = arg.isCollection() ? arg.getTypeTag() : ATypeTag.ARRAY;
         AbstractCollectionSchemaNode collectionNode = getActualNode(arg, typeTag, AbstractCollectionSchemaNode.class);
         AbstractSchemaNode newItemNode = collectionType.getItemType().accept(this, collectionNode.getItemNode());
+        if (readNullAncestors && newItemNode == MissingFieldSchemaNode.INSTANCE) {
+            // No requested item column here, as in a collection only ever empty, but it may be null or empty itself
+            newItemNode = witnessColumn(collectionNode.getItemNode());
+        }
         AbstractCollectionSchemaNode clippedCollectionNode =
                 AbstractCollectionSchemaNode.create(collectionType.getTypeTag());
         clippedCollectionNode.setItemNode(newItemNode);
