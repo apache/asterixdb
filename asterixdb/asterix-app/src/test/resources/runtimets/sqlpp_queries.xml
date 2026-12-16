@@ -10760,6 +10760,36 @@
         <source-location>false</source-location>
       </compilation-unit>
     </test-case>
+    <test-case FilePath="sparse-vector" check-warnings="true">
+      <compilation-unit name="sparse-vector-index">
+        <output-dir compare="Text">sparse-vector-index</output-dir>
+        <expected-warn>ASX1275: Index ix was not used: the query vector has 300 dimensions</expected-warn>
+        <expected-warn>ASX1275: Index ix was not used: the query vector has 2099 dimensions</expected-warn>
+      </compilation-unit>
+    </test-case>
+    <test-case FilePath="sparse-vector">
+      <compilation-unit name="sparse-vector-index-ddl-errors">
+        <output-dir compare="Text">none</output-dir>
+        <expected-error>TYPE SPARSE requires SPARSE_VECTOR field annotation</expected-error>
+        <expected-error>A sparse vector index requires a WITH clause specifying `similarity`</expected-error>
+        <expected-error>Missing required parameter `similarity` in WITH clause</expected-error>
+        <expected-error>Invalid `similarity` parameter value for a sparse vector index. Allowed values: DOT</expected-error>
+        <expected-error>Invalid `algorithm` parameter value. Allowed values: WAND</expected-error>
+        <expected-error>Unknown field `dimension` in WITH clause. Allowed fields: similarity, algorithm</expected-error>
+        <expected-error>A sparse vector index requires exactly one field</expected-error>
+        <expected-error>SPARSE_VECTOR field annotation is not supported for TYPE BTREE</expected-error>
+        <expected-error>ENFORCED is not supported for a sparse vector index</expected-error>
+        <source-location>false</source-location>
+      </compilation-unit>
+    </test-case>
+    <test-case FilePath="sparse-vector">
+      <compilation-unit name="sparse-vector-index-edge-cases">
+        <output-dir compare="Text">sparse-vector-index-edge-cases</output-dir>
+        <expected-error>ASX0006: Invalid format for sparse vector in 'values' field: values must be finite numbers</expected-error>
+        <expected-error>ASX0006: Invalid format for sparse vector in indices and values arrays must have equal length</expected-error>
+        <source-location>false</source-location>
+      </compilation-unit>
+    </test-case>
   </test-group>
   <test-group name="spatial">
     <test-case FilePath="spatial">
@@ -16302,7 +16332,7 @@
     <test-case FilePath="compression">
       <compilation-unit name="secondary-index-unsupported-type">
         <output-dir compare="Text">secondary-index-unsupported-type</output-dir>
-        <expected-error>WITH clause is only supported for BTREE, ARRAY and VTREE indexes</expected-error>
+        <expected-error>WITH clause is only supported for BTREE, ARRAY, VTREE and SPARSE indexes</expected-error>
         <source-location>false</source-location>
       </compilation-unit>
     </test-case>

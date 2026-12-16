@@ -394,7 +394,8 @@ public class SetAsterixPhysicalOperatorsRule extends SetAlgebricksPhysicalOperat
                     return new VectorSearchPOperator(dsi, storageDomain, requiresBroadcast);
                 }
                 case SINGLE_PARTITION_WORD_INVIX:
-                case SINGLE_PARTITION_NGRAM_INVIX: {
+                case SINGLE_PARTITION_NGRAM_INVIX:
+                case SPARSE_VECTOR: {
                     return new InvertedIndexPOperator(dsi, storageDomain, requiresBroadcast, false);
                 }
                 case LENGTH_PARTITIONED_WORD_INVIX:

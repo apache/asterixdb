@@ -916,6 +916,11 @@ public class BuiltinFunctions {
             FunctionConstants.newAsterix("sparse-vector-similarity", 3);
     public static final FunctionIdentifier SPARSE_VECTOR_DOT_PRODUCT =
             FunctionConstants.newAsterix("sparse-vector-dot-product", 2);
+    // (vector, vector, threshold[, topK])
+    public static final FunctionIdentifier SPARSE_VECTOR_DOT_PRODUCT_CHECK =
+            FunctionConstants.newAsterix("sparse-vector-dot-product-check", FunctionIdentifier.VARARGS);
+    public static final FunctionIdentifier SPARSE_VECTOR_KEY_CHECK =
+            FunctionConstants.newAsterix("sparse-vector-key-check", 1);
 
     public static final FunctionIdentifier SIMILARITY_JACCARD = FunctionConstants.newAsterix("similarity-jaccard", 2);
     public static final FunctionIdentifier SIMILARITY_JACCARD_CHECK =
@@ -2079,6 +2084,8 @@ public class BuiltinFunctions {
         addFunction(EDIT_DISTANCE_CONTAINS, OrderedListOfAnyTypeComputer.INSTANCE, true);
         addFunction(SPARSE_VECTOR_SIMILARITY, ADoubleTypeComputer.INSTANCE_NULLABLE, true);
         addPrivateFunction(SPARSE_VECTOR_DOT_PRODUCT, ADoubleTypeComputer.INSTANCE_NULLABLE, true);
+        addPrivateFunction(SPARSE_VECTOR_DOT_PRODUCT_CHECK, OrderedListOfAnyTypeComputer.INSTANCE, true);
+        addPrivateFunction(SPARSE_VECTOR_KEY_CHECK, PropagateTypeComputer.INSTANCE, true);
         addFunction(SIMILARITY_JACCARD, AFloatTypeComputer.INSTANCE, true);
         addFunction(SIMILARITY_JACCARD_CHECK, OrderedListOfAnyTypeComputer.INSTANCE, true);
         addPrivateFunction(SIMILARITY_JACCARD_SORTED, AFloatTypeComputer.INSTANCE, true);
@@ -3516,6 +3523,7 @@ public class BuiltinFunctions {
         similarityFunctions.add(EDIT_DISTANCE);
         similarityFunctions.add(EDIT_DISTANCE_CHECK);
         similarityFunctions.add(EDIT_DISTANCE_CONTAINS);
+        similarityFunctions.add(SPARSE_VECTOR_DOT_PRODUCT_CHECK);
     }
 
     public static boolean isSimilarityFunction(FunctionIdentifier fi) {

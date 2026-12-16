@@ -387,6 +387,14 @@ public class OptimizableOperatorSubTree {
         return dataSourceFound;
     }
 
+    /**
+     * @return true if the data source has an input other than the EmptyTupleSource
+     */
+    public boolean hasDataSourceInput() {
+        return getDataSourceRef().getValue().getInputs().get(0).getValue()
+                .getOperatorTag() != LogicalOperatorTag.EMPTYTUPLESOURCE;
+    }
+
     public boolean hasDataSourceScan() {
         return getDataSourceType() == DataSourceType.DATASOURCE_SCAN;
     }

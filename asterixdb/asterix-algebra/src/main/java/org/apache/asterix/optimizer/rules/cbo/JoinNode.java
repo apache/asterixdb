@@ -767,7 +767,8 @@ public class JoinNode {
                 if (chosenIndex.getIndexType().equals(DatasetConfig.IndexType.LENGTH_PARTITIONED_WORD_INVIX)
                         || chosenIndex.getIndexType().equals(DatasetConfig.IndexType.SINGLE_PARTITION_WORD_INVIX)
                         || chosenIndex.getIndexType().equals(DatasetConfig.IndexType.LENGTH_PARTITIONED_NGRAM_INVIX)
-                        || chosenIndex.getIndexType().equals(DatasetConfig.IndexType.SINGLE_PARTITION_NGRAM_INVIX)) {
+                        || chosenIndex.getIndexType().equals(DatasetConfig.IndexType.SINGLE_PARTITION_NGRAM_INVIX)
+                        || chosenIndex.getIndexType().equals(DatasetConfig.IndexType.SPARSE_VECTOR)) {
                     continue;
                 }
                 AbstractFunctionCallExpression afce = buildExpr(exprs, indexEntry.getValue());

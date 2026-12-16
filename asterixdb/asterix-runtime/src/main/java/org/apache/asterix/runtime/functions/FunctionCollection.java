@@ -588,7 +588,9 @@ import org.apache.asterix.runtime.evaluators.functions.records.RecordReplaceDesc
 import org.apache.asterix.runtime.evaluators.functions.records.RecordTransformDescriptor;
 import org.apache.asterix.runtime.evaluators.functions.records.RecordUnwrapDescriptor;
 import org.apache.asterix.runtime.evaluators.functions.records.RecordValuesDescriptor;
+import org.apache.asterix.runtime.evaluators.functions.sparsevector.SparseVectorDotProductCheckDescriptor;
 import org.apache.asterix.runtime.evaluators.functions.sparsevector.SparseVectorDotProductDescriptor;
+import org.apache.asterix.runtime.evaluators.functions.sparsevector.SparseVectorKeyCheckDescriptor;
 import org.apache.asterix.runtime.evaluators.functions.temporal.AdjustDateTimeForTimeZoneDescriptor;
 import org.apache.asterix.runtime.evaluators.functions.temporal.AdjustTimeForTimeZoneDescriptor;
 import org.apache.asterix.runtime.evaluators.functions.temporal.CalendarDurationFromDateDescriptor;
@@ -1096,6 +1098,8 @@ public final class FunctionCollection implements IFunctionCollection {
 
         // Similarity Functions
         fc.add(SparseVectorDotProductDescriptor.FACTORY);
+        fc.add(SparseVectorDotProductCheckDescriptor.FACTORY);
+        fc.add(SparseVectorKeyCheckDescriptor.FACTORY);
 
         // Comparisons.
         fc.add(EqualsDescriptor.FACTORY);
