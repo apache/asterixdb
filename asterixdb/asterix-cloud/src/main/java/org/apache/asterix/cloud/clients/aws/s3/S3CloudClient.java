@@ -50,9 +50,11 @@ import org.apache.asterix.cloud.clients.profiler.IRequestProfilerLimiter;
 import org.apache.asterix.cloud.clients.profiler.RequestLimiterNoOpProfiler;
 import org.apache.asterix.common.exceptions.ErrorCode;
 import org.apache.asterix.common.exceptions.RuntimeDataException;
+import org.apache.asterix.common.storage.ObjectStoreTraffic;
 import org.apache.asterix.external.util.aws.AwsUtils;
 import org.apache.asterix.external.util.aws.AwsUtils.CloseableAwsClients;
 import org.apache.asterix.external.util.aws.s3.S3Utils;
+import org.apache.asterix.external.util.traffic.S3TrafficInterceptor;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.io.FileReference;
 import org.apache.hyracks.api.util.IoUtil;
@@ -437,7 +439,8 @@ public final class S3CloudClient implements ICloudClient {
         }
         SdkHttpClient httpClient = apacheBuilder.buildWithDefaults(customHttpConfigBuilder.build());
         builder.httpClient(httpClient);
-        builder.overrideConfiguration(c -> c.addExecutionInterceptor(S3RequestMetricsInterceptor.INSTANCE));
+        builder.overrideConfiguration(c -> c.addExecutionInterceptor(S3RequestMetricsInterceptor.INSTANCE)
+                .addExecutionInterceptor(new S3TrafficInterceptor(ObjectStoreTraffic.REMOTE_STORAGE)));
 
         awsClients.setConsumingClient(builder.build());
         awsClients.setCredentialsProvider(credentialsProvider);

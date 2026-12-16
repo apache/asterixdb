@@ -450,6 +450,7 @@ public class IPCConnectionManager {
                     return;
                 }
                 system.getPerformanceCounters().addMessageBytesReceived(len);
+                handle.getPeerTraffic().addBytesReceived(len);
                 handle.processIncomingMessages();
                 if (!readBuffer.hasRemaining()) {
                     handle.resizeInBuffer();
@@ -472,6 +473,7 @@ public class IPCConnectionManager {
                     return;
                 }
                 system.getPerformanceCounters().addMessageBytesSent(len);
+                handle.getPeerTraffic().addBytesSent(len);
                 if (!writeBuffer.hasRemaining() && !socketChannel.isPendingWrite()) {
                     writableKey.interestOps(writableKey.interestOps() & ~SelectionKey.OP_WRITE);
                 }

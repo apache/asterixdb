@@ -49,6 +49,7 @@ import org.apache.asterix.common.api.IApplicationContext;
 import org.apache.asterix.common.exceptions.CompilationException;
 import org.apache.asterix.common.exceptions.ErrorCode;
 import org.apache.asterix.common.external.IExternalFilterEvaluator;
+import org.apache.asterix.common.storage.ObjectStoreTraffic;
 import org.apache.asterix.common.usage.ExternalListingScope;
 import org.apache.asterix.external.input.record.reader.abstracts.AbstractExternalInputStreamFactory;
 import org.apache.asterix.external.util.ExternalDataConstants;
@@ -57,6 +58,7 @@ import org.apache.asterix.external.util.ExternalDataUtils;
 import org.apache.asterix.external.util.azure.AzureConstants;
 import org.apache.asterix.external.util.azure.AzureUtils;
 import org.apache.asterix.external.util.iceberg.IcebergUtils;
+import org.apache.asterix.external.util.traffic.AzTrafficPolicy;
 import org.apache.hyracks.algebricks.common.exceptions.AlgebricksException;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.exceptions.IWarningCollector;
@@ -120,6 +122,7 @@ public class BlobUtils {
         // Client builder
         BlobServiceClientBuilder builder = new BlobServiceClientBuilder();
         builder.httpLogOptions(AzureConstants.HTTP_LOG_OPTIONS);
+        builder.addPolicy(new AzTrafficPolicy(ObjectStoreTraffic.EXTERNAL_STORAGE));
 
         if (appCtx != null) {
             int timeout = appCtx.getExternalProperties().getAzureRequestTimeout();

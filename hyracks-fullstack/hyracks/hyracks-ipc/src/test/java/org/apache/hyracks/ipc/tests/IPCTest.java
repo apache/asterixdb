@@ -19,12 +19,18 @@
 package org.apache.hyracks.ipc.tests;
 
 import java.io.IOException;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
 
+import org.apache.hyracks.api.network.TrafficCounter;
 import org.apache.hyracks.ipc.api.IIPCHandle;
 import org.apache.hyracks.ipc.api.IIPCI;
+import org.apache.hyracks.ipc.api.IPCPerformanceCounters;
 import org.apache.hyracks.ipc.api.RPCInterface;
 import org.apache.hyracks.ipc.exceptions.IPCException;
 import org.apache.hyracks.ipc.impl.IPCSystem;
@@ -56,6 +62,45 @@ public class IPCTest {
         } catch (Exception e) {
             Assert.assertTrue(true);
         }
+    }
+
+    @Test
+    public void countsBytesPerPeer() throws Exception {
+        IPCSystem server = createServerIPCSystem();
+        server.start();
+        RPCInterface rpci = new RPCInterface();
+        IPCSystem client = createClientIPCSystem(rpci);
+        client.start();
+
+        IIPCHandle handle = client.getHandle(server.getSocketAddress(), 0);
+        for (int i = 0; i < 100; ++i) {
+            Assert.assertEquals(2 * i, rpci.call(handle, i));
+        }
+
+        for (IPCSystem system : new IPCSystem[] { client, server }) {
+            IPCPerformanceCounters counters = system.getPerformanceCounters();
+            Map<InetAddress, TrafficCounter> peers = counters.getPeerTraffic().getPeers();
+            Assert.assertEquals(peers.keySet().toString(), 1, peers.size());
+            TrafficCounter peer = peers.values().iterator().next();
+            awaitEqual(counters::getMessageBytesSent, peer::getBytesSent);
+            awaitEqual(counters::getMessageBytesReceived, peer::getBytesReceived);
+            Assert.assertTrue(peer.getBytesSent() > 0);
+            Assert.assertTrue(peer.getBytesReceived() > 0);
+        }
+        Assert.assertEquals(client.getPerformanceCounters().getMessageBytesSent(),
+                server.getPerformanceCounters().getMessageBytesReceived());
+    }
+
+    /**
+     * The totals and the per-peer counters are bumped one after the other on the selector thread, so give the
+     * last update a moment to land.
+     */
+    private static void awaitEqual(LongSupplier expected, LongSupplier actual) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (expected.getAsLong() != actual.getAsLong() && System.nanoTime() < deadline) {
+            Thread.sleep(10);
+        }
+        Assert.assertEquals(expected.getAsLong(), actual.getAsLong());
     }
 
     private IPCSystem createServerIPCSystem() throws IOException {

@@ -20,6 +20,8 @@ package org.apache.hyracks.ipc.api;
 
 import java.util.concurrent.atomic.AtomicLong;
 
+import org.apache.hyracks.api.network.PeerTrafficCounters;
+
 public class IPCPerformanceCounters {
     private final AtomicLong nMessagesSent;
 
@@ -29,11 +31,14 @@ public class IPCPerformanceCounters {
 
     private final AtomicLong nMessageBytesReceived;
 
+    private final PeerTrafficCounters peerTraffic;
+
     public IPCPerformanceCounters() {
         nMessagesSent = new AtomicLong();
         nMessageBytesSent = new AtomicLong();
         nMessagesReceived = new AtomicLong();
         nMessageBytesReceived = new AtomicLong();
+        peerTraffic = new PeerTrafficCounters();
     }
 
     public long getMessageSentCount() {
@@ -66,5 +71,12 @@ public class IPCPerformanceCounters {
 
     public void addMessageBytesReceived(long delta) {
         nMessageBytesReceived.addAndGet(delta);
+    }
+
+    /**
+     * @return the message bytes exchanged with each peer, broken down by peer address
+     */
+    public PeerTrafficCounters getPeerTraffic() {
+        return peerTraffic;
     }
 }
