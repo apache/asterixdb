@@ -31,6 +31,8 @@ public class NodeParameters implements Serializable {
 
     private long heartbeatPeriod;
 
+    private int heartbeatMaxMisses;
+
     private int profileDumpPeriod;
 
     private int registrationId;
@@ -57,6 +59,18 @@ public class NodeParameters implements Serializable {
 
     public void setHeartbeatPeriod(long heartbeatPeriod) {
         this.heartbeatPeriod = heartbeatPeriod;
+    }
+
+    /**
+     * @return the number of consecutive heartbeats the CC tolerates missing before it fails a node; the node applies
+     *         the same limit to the acks it expects in return. A value of 0 disables the check on the node.
+     */
+    public int getHeartbeatMaxMisses() {
+        return heartbeatMaxMisses;
+    }
+
+    public void setHeartbeatMaxMisses(int heartbeatMaxMisses) {
+        this.heartbeatMaxMisses = heartbeatMaxMisses;
     }
 
     public int getProfileDumpPeriod() {

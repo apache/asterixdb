@@ -60,6 +60,7 @@ public class RegisterNodeWork extends SynchronizableWork {
         params.setClusterControllerInfo(ccs.getClusterControllerInfo());
         params.setDistributedState(ccs.getContext().getDistributedState());
         params.setHeartbeatPeriod(ccs.getCCConfig().getHeartbeatPeriodMillis());
+        params.setHeartbeatMaxMisses(ccs.getCCConfig().getHeartbeatMaxMisses());
         params.setProfileDumpPeriod(ccs.getCCConfig().getProfileDumpPeriod());
         params.setRegistrationId(registrationId);
         try {
