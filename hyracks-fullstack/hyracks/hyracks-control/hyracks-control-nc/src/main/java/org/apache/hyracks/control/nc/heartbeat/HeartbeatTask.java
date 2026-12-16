@@ -38,14 +38,22 @@ public class HeartbeatTask implements Runnable {
     private final IClusterController cc;
     private final long heartbeatPeriodNanos;
     private final InetSocketAddress ncAddress;
+    private final HeartbeatAckTracker ackTracker;
+    private final Runnable ackLimitAction;
 
+    /**
+     * @param ackLimitAction run on the heartbeat thread, ahead of each heartbeat, for as long as the ack tracker
+     *                       reports its limit reached
+     */
     public HeartbeatTask(String ncId, HeartbeatData hbData, IClusterController cc, long heartbeatPeriod,
-            InetSocketAddress ncAddress) {
+            InetSocketAddress ncAddress, HeartbeatAckTracker ackTracker, Runnable ackLimitAction) {
         this.ncId = ncId;
         this.hbData = hbData;
         this.cc = cc;
         this.heartbeatPeriodNanos = TimeUnit.MILLISECONDS.toNanos(heartbeatPeriod);
         this.ncAddress = ncAddress;
+        this.ackTracker = ackTracker;
+        this.ackLimitAction = ackLimitAction;
     }
 
     @Override
@@ -53,7 +61,7 @@ public class HeartbeatTask implements Runnable {
         while (!Thread.currentThread().isInterrupted()) {
             try {
                 long nextFireNanoTime = System.nanoTime() + heartbeatPeriodNanos;
-                final boolean success = execute();
+                final boolean success = runOnce();
                 long delayNanos = success ? nextFireNanoTime - System.nanoTime() : ONE_SECOND_NANOS;
                 if (delayNanos > 0) {
                     delayBlock.tryAcquire(delayNanos, TimeUnit.NANOSECONDS); //NOSONAR - ignore result of tryAcquire
@@ -68,11 +76,21 @@ public class HeartbeatTask implements Runnable {
         LOGGER.log(Level.INFO, "Heartbeat task interrupted; shutting down");
     }
 
+    boolean runOnce() throws InterruptedException {
+        // checked ahead of the send, so that each counted heartbeat has had a full period in which to be acked
+        if (ackTracker.isLimitReached()) {
+            ackLimitAction.run();
+        }
+        return execute();
+    }
+
     private boolean execute() throws InterruptedException {
         try {
             synchronized (hbData) {
                 cc.nodeHeartbeat(ncId, hbData, ncAddress);
             }
+            // a send that fails outright is retried within a second and is not a heartbeat the CC could have acked
+            ackTracker.heartbeatSent();
             LOGGER.trace("Successfully sent heartbeat");
             return true;
         } catch (InterruptedException e) {

@@ -19,6 +19,7 @@
 package org.apache.hyracks.control.nc.heartbeat;
 
 import java.net.InetSocketAddress;
+import java.util.concurrent.TimeUnit;
 
 import org.apache.hyracks.api.control.CcId;
 import org.apache.hyracks.api.exceptions.ErrorCode;
@@ -26,6 +27,7 @@ import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.control.common.heartbeat.HeartbeatData;
 import org.apache.hyracks.control.nc.CcConnection;
 import org.apache.hyracks.control.nc.NodeControllerService;
+import org.apache.hyracks.util.ExitUtil;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
@@ -35,13 +37,17 @@ public class HeartbeatManager {
     private final CcConnection ccc;
     private final Thread hbThread;
     private final CcId ccId;
+    private final HeartbeatAckTracker ackTracker;
 
     private HeartbeatManager(NodeControllerService ncs, CcConnection ccc, HeartbeatData hbData,
             InetSocketAddress ncAddress) {
         this.ncs = ncs;
         this.ccc = ccc;
-        hbThread = new Thread(new HeartbeatTask(ncs.getId(), hbData, ccc.getClusterControllerService(),
-                ccc.getNodeParameters().getHeartbeatPeriod(), ncAddress), ncs.getId() + "-Heartbeat");
+        ackTracker = new HeartbeatAckTracker(ccc.getNodeParameters().getHeartbeatMaxMisses());
+        hbThread = new Thread(
+                new HeartbeatTask(ncs.getId(), hbData, ccc.getClusterControllerService(),
+                        ccc.getNodeParameters().getHeartbeatPeriod(), ncAddress, ackTracker, this::ackLimitReached),
+                ncs.getId() + "-Heartbeat");
         hbThread.setPriority(Thread.MAX_PRIORITY);
         hbThread.setDaemon(true);
         ccId = ccc.getCcId();
@@ -64,13 +70,34 @@ public class HeartbeatManager {
 
     public void notifyAck(HyracksDataException exception) {
         LOGGER.debug("ack rec'd from {} w/ exception: {}", ccId::toString, () -> String.valueOf(exception));
+        // a negative ack counts too: either kind shows the CC is hearing us
+        ackTracker.ackReceived();
         if (exception != null && exception.matches(ErrorCode.NO_SUCH_NODE)) {
             LOGGER.info("{} indicates it does not recognize us; force a reconnect", ccId);
             try {
                 ccc.forceReregister(ncs);
+                // heartbeats sent while the registration was pending had no registered node to be acked against
+                ackTracker.ackReceived();
             } catch (Exception e) {
                 LOGGER.warn("ignoring exception attempting to re-register with {}", ccId, e);
             }
+        }
+    }
+
+    public HeartbeatAckTracker getAckTracker() {
+        return ackTracker;
+    }
+
+    private void ackLimitReached() {
+        long silentMillis = TimeUnit.NANOSECONDS.toMillis(ackTracker.getNanosSinceLastAck());
+        if (ccId.equals(ncs.getPrimaryCcId())) {
+            // the CC will have failed this node by now, and nothing short of an ack would tell us otherwise
+            LOGGER.fatal("{} has not acked any of our last {} heartbeats (last ack {}ms ago); halting", ccId,
+                    ackTracker.getUnackedHeartbeats(), silentMillis);
+            ExitUtil.halt(ExitUtil.EC_NC_HEARTBEATS_UNACKNOWLEDGED);
+        } else {
+            LOGGER.warn("{} has not acked any of our last {} heartbeats (last ack {}ms ago)", ccId,
+                    ackTracker.getUnackedHeartbeats(), silentMillis);
         }
     }
 }

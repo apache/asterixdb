@@ -175,7 +175,8 @@ public class CCConfig extends ControllerConfig {
                 case HEARTBEAT_PERIOD:
                     return "Sets the time duration between two heartbeats from each node controller in milliseconds";
                 case HEARTBEAT_MAX_MISSES:
-                    return "Sets the maximum number of missed heartbeats before a node can be considered dead";
+                    return "Sets the maximum number of missed heartbeats before a node can be considered dead, and of "
+                            + "unacknowledged heartbeats before a node halts";
                 case DEAD_NODE_SWEEP_THRESHOLD:
                     return "Sets the frequency (in milliseconds) to process nodes that can be considered dead";
                 case PROFILE_DUMP_PERIOD:
