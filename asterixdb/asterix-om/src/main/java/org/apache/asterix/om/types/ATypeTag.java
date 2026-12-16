@@ -102,6 +102,7 @@ public enum ATypeTag implements IEnumSerializer {
     public static final byte SERIALIZED_BINARY_TYPE_TAG = BINARY.serialize();
     public static final byte SERIALIZED_UUID_TYPE_TAG = UUID.serialize();
     public static final byte SERIALIZED_GEOMETRY_TYPE_TAG = GEOMETRY.serialize();
+    public static final byte SERIALIZED_ANY_TYPE_TAG = ANY.serialize();
 
     /*
      * Serialized Tags end

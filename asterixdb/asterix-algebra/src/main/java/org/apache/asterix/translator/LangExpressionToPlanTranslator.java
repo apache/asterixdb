@@ -193,7 +193,8 @@ abstract class LangExpressionToPlanTranslator
     private static final Set<FunctionIdentifier> VECTOR_SEARCH_FUNCTIONS =
             Set.of(BuiltinFunctions.EUCLIDEAN_DISTANCE, BuiltinFunctions.EUCLIDEAN_SQUARED_DISTANCE,
                     BuiltinFunctions.COSINE_SIMILARITY, BuiltinFunctions.COSINE_DISTANCE, BuiltinFunctions.DOT_PRODUCT,
-                    BuiltinFunctions.DOT_DISTANCE, BuiltinFunctions.VECTOR_DISTANCE, BuiltinFunctions.ANN_DISTANCE);
+                    BuiltinFunctions.DOT_DISTANCE, BuiltinFunctions.VECTOR_DISTANCE, BuiltinFunctions.ANN_DISTANCE,
+                    BuiltinFunctions.SPARSE_VECTOR_DOT_PRODUCT);
 
     public LangExpressionToPlanTranslator(MetadataProvider metadataProvider, int currentVarCounterValue)
             throws AlgebricksException {

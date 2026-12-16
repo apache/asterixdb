@@ -10742,6 +10742,25 @@
       </compilation-unit>
     </test-case>
   </test-group>
+  <test-group name="sparse-vector">
+    <test-case FilePath="sparse-vector">
+      <compilation-unit name="sparse-vector-similarity">
+        <output-dir compare="Text">sparse-vector-similarity</output-dir>
+      </compilation-unit>
+    </test-case>
+    <test-case FilePath="sparse-vector">
+      <compilation-unit name="sparse-vector-similarity_errors">
+        <output-dir compare="Text">none</output-dir>
+        <expected-error>ASX0002: Type mismatch: function sparse-vector-similarity expects its 2nd input parameter to be of type object, but the actual input type is array</expected-error>
+        <expected-error>ASX0006: Invalid format for sparse vector: indices and values arrays must have equal length in sparse-vector-similarity</expected-error>
+        <expected-error>ASX0037: Type mismatch: expected value of type tinyint, smallint, integer or bigint, but got the value of type string</expected-error>
+        <expected-error>ASX0006: Invalid format for sparse vector: values must be finite numbers in sparse-vector-similarity</expected-error>
+        <expected-error>sparse_vector_similarity metric must be a compile-time string literal</expected-error>
+        <expected-error>unknown sparse_vector_similarity metric 'cosine'; supported metrics: DOT</expected-error>
+        <source-location>false</source-location>
+      </compilation-unit>
+    </test-case>
+  </test-group>
   <test-group name="spatial">
     <test-case FilePath="spatial">
       <compilation-unit name="cell-aggregation-with-filtering">
