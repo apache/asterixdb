@@ -601,7 +601,10 @@ public class IntroduceSelectAccessMethodRule extends AbstractIntroduceAccessMeth
                     res = chosenPrimaryIndex.getAccessMethod().applySelectPlanTransformation(afterSelectRefs, selectRef,
                             subTree, chosenPrimaryIndex.getIndex(), analysisCtx, context);
                     context.addToDontApplySet(this, selectRef.getValue());
-                } else if (coverigIndexes.isEmpty() && nonCoverigIndexes.size() == 1) {
+                } else if (coverigIndexes.isEmpty()
+                        && (nonCoverigIndexes.size() == 1 || subTree.hasDataSourceInput())) {
+                    // INTERSECT outputs only primary keys, so it can't retain the input of the data source.
+
                     // Gets the analysis context for the given index.
                     AccessMethodAnalysisContext analysisCtx =
                             analyzedAMs.get(nonCoverigIndexes.get(0).getAccessMethod());

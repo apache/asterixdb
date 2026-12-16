@@ -1,0 +1,7 @@
+/sparse-vector-dot-product-check\([^\n]*, 4\.9E-324, 10\)/
+/sparse-vector-dot-product-check\([^\n]*, 6\.0\)/
+/(sparse-vector-dot-product-check\([^\n]*, 4\.9E-324\)[\s\S]*){2}/
+/sparse-vector-dot-product-check\([^\n]*, 5\.500000000000001\)/
+/sparse-vector-dot-product-check\([^\n]*, 0\.5000000000000001\)/
+/index-search\([^\n]*, 6\.500000000000001, /
+/data-scan [^\n]*<- sv\.Docs/

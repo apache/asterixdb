@@ -67,7 +67,8 @@ public enum ATypeTag implements IEnumSerializer {
     UUID(38),
     SHORTWITHOUTTYPEINFO(40),
     NULL(41),
-    GEOMETRY(42);
+    GEOMETRY(42),
+    BIGINTWITHOUTTYPEINFO(43);
 
     /*
      * Serialized Tags begin

@@ -49,7 +49,8 @@ public class DatasetConfig {
         LENGTH_PARTITIONED_NGRAM_INVIX,
         ARRAY,
         SAMPLE,
-        VTREE
+        VTREE,
+        SPARSE_VECTOR
     }
 
     public enum TransactionState {

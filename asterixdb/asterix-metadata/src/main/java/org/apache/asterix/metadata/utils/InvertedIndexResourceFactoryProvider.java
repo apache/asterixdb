@@ -31,6 +31,7 @@ import org.apache.asterix.common.context.IStorageComponentProvider;
 import org.apache.asterix.common.exceptions.AsterixException;
 import org.apache.asterix.common.exceptions.CompilationException;
 import org.apache.asterix.common.exceptions.ErrorCode;
+import org.apache.asterix.dataflow.data.common.SparseVectorTokenizerFactory;
 import org.apache.asterix.formats.nontagged.NullIntrospector;
 import org.apache.asterix.metadata.api.IResourceFactoryProvider;
 import org.apache.asterix.metadata.declared.MetadataProvider;
@@ -45,7 +46,10 @@ import org.apache.hyracks.algebricks.common.exceptions.AlgebricksException;
 import org.apache.hyracks.algebricks.data.ITypeTraitProvider;
 import org.apache.hyracks.api.dataflow.value.IBinaryComparatorFactory;
 import org.apache.hyracks.api.dataflow.value.ITypeTraits;
+import org.apache.hyracks.data.std.accessors.LongBinaryComparatorFactory;
 import org.apache.hyracks.data.std.accessors.ShortBinaryComparatorFactory;
+import org.apache.hyracks.data.std.primitive.FixedLengthTypeTrait;
+import org.apache.hyracks.data.std.primitive.LongPointable;
 import org.apache.hyracks.data.std.primitive.ShortPointable;
 import org.apache.hyracks.storage.am.common.api.IMetadataPageManagerFactory;
 import org.apache.hyracks.storage.am.lsm.common.api.ILSMIOOperationCallbackFactory;
@@ -70,14 +74,9 @@ public class InvertedIndexResourceFactoryProvider implements IResourceFactoryPro
             ARecordType recordType, ARecordType metaType, ILSMMergePolicyFactory mergePolicyFactory,
             Map<String, String> mergePolicyProperties, ITypeTraits[] filterTypeTraits,
             IBinaryComparatorFactory[] filterCmpFactories) throws AlgebricksException {
-        // Get basic info
-        List<List<String>> primaryKeys = dataset.getPrimaryKeys();
-        Index.TextIndexDetails indexDetails = (Index.TextIndexDetails) index.getIndexDetails();
-        List<List<String>> secondaryKeys = indexDetails.getKeyFieldNames();
-        List<String> filterFieldName = DatasetUtil.getFilterField(dataset);
-        int numPrimaryKeys = primaryKeys.size();
-        int numSecondaryKeys = secondaryKeys.size();
-        // Validate
+        boolean isSparseVector = index.getIndexType() == IndexType.SPARSE_VECTOR;
+        int numPrimaryKeys = dataset.getPrimaryKeys().size();
+        int numSecondaryKeys = ((Index.IKeyFieldsIndexDetails) index.getIndexDetails()).getKeyFieldNames().size();
         if (dataset.getDatasetType() != DatasetType.INTERNAL) {
             throw new CompilationException(ErrorCode.COMPILATION_INDEX_TYPE_NOT_SUPPORTED_FOR_DATASET_TYPE,
                     index.getIndexType().name(), dataset.getDatasetType());
@@ -89,9 +88,10 @@ public class InvertedIndexResourceFactoryProvider implements IResourceFactoryPro
         if (numSecondaryKeys > 1) {
             throw new AsterixException("Cannot create composite inverted index on multiple fields.");
         }
-        boolean isPartitioned = index.getIndexType() == IndexType.LENGTH_PARTITIONED_WORD_INVIX
-                || index.getIndexType() == IndexType.LENGTH_PARTITIONED_NGRAM_INVIX;
-        int numTokenKeyPairFields = (!isPartitioned) ? 1 + numPrimaryKeys : 2 + numPrimaryKeys;
+        boolean isPartitioned = !isSparseVector && (index.getIndexType() == IndexType.LENGTH_PARTITIONED_WORD_INVIX
+                || index.getIndexType() == IndexType.LENGTH_PARTITIONED_NGRAM_INVIX);
+        int numTokenKeyPairFields = (isPartitioned || isSparseVector) ? 2 + numPrimaryKeys : 1 + numPrimaryKeys;
+        List<String> filterFieldName = DatasetUtil.getFilterField(dataset);
         int[] invertedIndexFields = null;
         int[] secondaryFilterFieldsForNonBulkLoadOps = null;
         int[] invertedIndexFieldsForNonBulkLoadOps = null;
@@ -108,7 +108,39 @@ public class InvertedIndexResourceFactoryProvider implements IResourceFactoryPro
                 invertedIndexFieldsForNonBulkLoadOps[i] = i;
             }
             secondaryFilterFields = new int[filterFieldName.size()];
-            secondaryFilterFields[0] = numTokenKeyPairFields - numPrimaryKeys + numPrimaryKeys;
+            secondaryFilterFields[0] = numTokenKeyPairFields;
+        }
+        ITypeTraits[] pkTypeTraits = getInvListTypeTraits(mdProvider, dataset, recordType, metaType);
+        IBinaryComparatorFactory[] pkCmpFactories =
+                getInvListComparatorFactories(mdProvider, dataset, recordType, metaType);
+        ITypeTraits[] invListTypeTraits;
+        IBinaryComparatorFactory[] invListCmpFactories;
+        ITypeTraits[] tokenTypeTraits;
+        IBinaryComparatorFactory[] tokenCmpFactories;
+        IBinaryTokenizerFactory tokenizerFactory;
+        IFullTextConfigEvaluatorFactory fullTextConfigEvaluatorFactory;
+        if (isSparseVector) {
+            invListTypeTraits = new ITypeTraits[pkTypeTraits.length + 1];
+            System.arraycopy(pkTypeTraits, 0, invListTypeTraits, 0, pkTypeTraits.length);
+            // DoublePointable.TYPE_TRAITS is an anonymous class, which cannot be persisted.
+            invListTypeTraits[pkTypeTraits.length] = new FixedLengthTypeTrait(Double.BYTES);
+            invListCmpFactories = pkCmpFactories;
+            tokenTypeTraits = new ITypeTraits[] { LongPointable.TYPE_TRAITS };
+            tokenCmpFactories = new IBinaryComparatorFactory[] { LongBinaryComparatorFactory.INSTANCE };
+            tokenizerFactory =
+                    new SparseVectorTokenizerFactory(((Index.SparseVectorIndexDetails) index.getIndexDetails())
+                            .getVectorRecordType(recordType, metaType));
+            fullTextConfigEvaluatorFactory = FullTextUtil.fetchFilterAndCreateConfigEvaluator(mdProvider,
+                    index.getDatabaseName(), index.getDataverseName(), null);
+        } else {
+            invListTypeTraits = pkTypeTraits;
+            invListCmpFactories = pkCmpFactories;
+            Index.TextIndexDetails textDetails = (Index.TextIndexDetails) index.getIndexDetails();
+            tokenTypeTraits = getTokenTypeTraits(dataset, index, recordType, metaType);
+            tokenCmpFactories = getTokenComparatorFactories(dataset, index, recordType, metaType);
+            tokenizerFactory = getTokenizerFactory(dataset, index, recordType, metaType);
+            fullTextConfigEvaluatorFactory = FullTextUtil.fetchFilterAndCreateConfigEvaluator(mdProvider,
+                    index.getDatabaseName(), index.getDataverseName(), textDetails.getFullTextConfigName());
         }
         IStorageComponentProvider storageComponentProvider = mdProvider.getStorageComponentProvider();
         IStorageManager storageManager = storageComponentProvider.getStorageManager();
@@ -121,23 +153,12 @@ public class InvertedIndexResourceFactoryProvider implements IResourceFactoryPro
         ILSMIOOperationSchedulerProvider ioSchedulerProvider =
                 storageComponentProvider.getIoOperationSchedulerProvider();
         double bloomFilterFalsePositiveRate = mdProvider.getStorageProperties().getBloomFilterFalsePositiveRate();
-        ITypeTraits[] typeTraits = getInvListTypeTraits(mdProvider, dataset, recordType, metaType);
-        IBinaryComparatorFactory[] cmpFactories =
-                getInvListComparatorFactories(mdProvider, dataset, recordType, metaType);
-        ITypeTraits[] tokenTypeTraits = getTokenTypeTraits(dataset, index, recordType, metaType);
-        IBinaryComparatorFactory[] tokenCmpFactories =
-                getTokenComparatorFactories(dataset, index, recordType, metaType);
-        IBinaryTokenizerFactory tokenizerFactory = getTokenizerFactory(dataset, index, recordType, metaType);
-        IFullTextConfigEvaluatorFactory fullTextConfigEvaluatorFactory =
-                FullTextUtil.fetchFilterAndCreateConfigEvaluator(mdProvider, index.getDatabaseName(),
-                        index.getDataverseName(), indexDetails.getFullTextConfigName());
-
         ITypeTraitProvider typeTraitProvider = mdProvider.getDataFormat().getTypeTraitProvider();
-        return new LSMInvertedIndexLocalResourceFactory(storageManager, typeTraits, cmpFactories, filterTypeTraits,
-                filterCmpFactories, secondaryFilterFields, opTrackerFactory, ioOpCallbackFactory,
+        return new LSMInvertedIndexLocalResourceFactory(storageManager, invListTypeTraits, invListCmpFactories,
+                filterTypeTraits, filterCmpFactories, secondaryFilterFields, opTrackerFactory, ioOpCallbackFactory,
                 pageWriteCallbackFactory, metadataPageManagerFactory, vbcProvider, ioSchedulerProvider,
                 mergePolicyFactory, mergePolicyProperties, true, tokenTypeTraits, tokenCmpFactories, tokenizerFactory,
-                fullTextConfigEvaluatorFactory, isPartitioned, false, invertedIndexFields,
+                fullTextConfigEvaluatorFactory, isPartitioned, isSparseVector, invertedIndexFields,
                 secondaryFilterFieldsForNonBulkLoadOps, invertedIndexFieldsForNonBulkLoadOps,
                 bloomFilterFalsePositiveRate, typeTraitProvider.getTypeTrait(BuiltinType.ANULL),
                 NullIntrospector.INSTANCE);

@@ -311,10 +311,12 @@ public class IntroduceSecondaryIndexInsertDeleteRule implements IAlgebraicRewrit
                     secondaryKeySources = valueIndexDetails.getKeyFieldSourceIndicators();
                     break;
                 case TEXT:
-                    Index.TextIndexDetails textIndexDetails = (Index.TextIndexDetails) index.getIndexDetails();
-                    secondaryKeyFields = textIndexDetails.getKeyFieldNames();
-                    secondaryKeyTypes = textIndexDetails.getKeyFieldTypes();
-                    secondaryKeySources = textIndexDetails.getKeyFieldSourceIndicators();
+                case SPARSE_VECTOR:
+                    Index.IKeyFieldsIndexDetails keyFieldsIndexDetails =
+                            (Index.IKeyFieldsIndexDetails) index.getIndexDetails();
+                    secondaryKeyFields = keyFieldsIndexDetails.getKeyFieldNames();
+                    secondaryKeyTypes = keyFieldsIndexDetails.getKeyFieldTypes();
+                    secondaryKeySources = keyFieldsIndexDetails.getKeyFieldSourceIndicators();
                     break;
                 case ARRAY:
                     // These details are handled separately for array indexes.
@@ -438,7 +440,12 @@ public class IntroduceSecondaryIndexInsertDeleteRule implements IAlgebraicRewrit
                     secondaryKeyType = keyPairType.getLeft();
 
                     List<Object> varTypes = new ArrayList<>();
-                    varTypes.add(NonTaggedFormatUtil.getTokenType(secondaryKeyType));
+                    boolean isSparseVector = index.getIndexType() == IndexType.SPARSE_VECTOR;
+                    if (isSparseVector) {
+                        varTypes.add(BuiltinType.BIGINTWITHOUTTYPEINFO);
+                    } else {
+                        varTypes.add(NonTaggedFormatUtil.getTokenType(secondaryKeyType));
+                    }
 
                     // If the index is a length-partitioned, then create
                     // additional variable - number of token.
@@ -451,6 +458,13 @@ public class IntroduceSecondaryIndexInsertDeleteRule implements IAlgebraicRewrit
                         lengthVarRef.setSourceLocation(sourceLoc);
                         tokenizeKeyExprs.add(new MutableObject<ILogicalExpression>(lengthVarRef));
                         varTypes.add(BuiltinType.SHORTWITHOUTTYPEINFO);
+                    } else if (isSparseVector) {
+                        LogicalVariable weightVar = context.newVar();
+                        tokenizeKeyVars.add(weightVar);
+                        VariableReferenceExpression weightVarRef = new VariableReferenceExpression(weightVar);
+                        weightVarRef.setSourceLocation(sourceLoc);
+                        tokenizeKeyExprs.add(new MutableObject<ILogicalExpression>(weightVarRef));
+                        varTypes.add(BuiltinType.ADOUBLE);
                     }
 
                     // TokenizeOperator to tokenize [SK, PK] pairs
@@ -476,6 +490,10 @@ public class IntroduceSecondaryIndexInsertDeleteRule implements IAlgebraicRewrit
                     indexUpdate.setSourceLocation(sourceLoc);
                     indexUpdate.setAdditionalFilteringExpressions(
                             OperatorManipulationUtil.cloneExpressions(filteringExpressions));
+                    if (isSparseVector) {
+                        // The weight is not a sort key.
+                        indexUpdate.setNumberOfOrderingSecondaryKeys(tokenizeKeyVars.size() - 1);
+                    }
                     indexUpdate.getInputs().add(new MutableObject<ILogicalOperator>(tokenUpdate));
                 } else {
                     // When TokenizeOperator is not needed
@@ -872,10 +890,12 @@ public class IntroduceSecondaryIndexInsertDeleteRule implements IAlgebraicRewrit
                     indicators = valueIndexDetails.getKeyFieldSourceIndicators();
                     break;
                 case TEXT:
-                    Index.TextIndexDetails textIndexDetails = (Index.TextIndexDetails) index.getIndexDetails();
-                    skNames = textIndexDetails.getKeyFieldNames();
-                    skTypes = textIndexDetails.getKeyFieldTypes();
-                    indicators = textIndexDetails.getKeyFieldSourceIndicators();
+                case SPARSE_VECTOR:
+                    Index.IKeyFieldsIndexDetails keyFieldsIndexDetails =
+                            (Index.IKeyFieldsIndexDetails) index.getIndexDetails();
+                    skNames = keyFieldsIndexDetails.getKeyFieldNames();
+                    skTypes = keyFieldsIndexDetails.getKeyFieldTypes();
+                    indicators = keyFieldsIndexDetails.getKeyFieldSourceIndicators();
                     break;
                 case VTREE:
                     Index.VectorIndexDetails vectorIndexDetails = (Index.VectorIndexDetails) index.getIndexDetails();
@@ -974,6 +994,14 @@ public class IntroduceSecondaryIndexInsertDeleteRule implements IAlgebraicRewrit
                         theFieldAccessFunc = castConstructorFunction(indexFieldId.funId, indexFieldId.extraArg,
                                 theFieldAccessFunc, sourceLoc);
                     }
+                }
+                if (!afterOp && index.getIndexType() == IndexType.SPARSE_VECTOR) {
+                    // Rejects a malformed vector before the primary index changes.
+                    context.addNotToBeInlinedVar(fieldVar);
+                    theFieldAccessFunc = new ScalarFunctionCallExpression(
+                            BuiltinFunctions.getBuiltinFunctionInfo(BuiltinFunctions.SPARSE_VECTOR_KEY_CHECK),
+                            new MutableObject<>(theFieldAccessFunc));
+                    theFieldAccessFunc.setSourceLocation(sourceLoc);
                 }
                 vars.add(fieldVar);
                 exprs.add(new MutableObject<>(theFieldAccessFunc));

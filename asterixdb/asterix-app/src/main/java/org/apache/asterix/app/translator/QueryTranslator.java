@@ -1892,7 +1892,8 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
                     }
 
                     if (fieldTypePrime == null) {
-                        if (indexType != IndexType.BTREE && indexType != IndexType.VTREE) {
+                        if (indexType != IndexType.BTREE && indexType != IndexType.VTREE
+                                && indexType != IndexType.SPARSE_VECTOR) {
                             if (projectPath != null) {
                                 String fieldName =
                                         LogRedactionUtil.userData(RecordUtil.toFullyQualifiedName(projectPath));
@@ -2106,6 +2107,10 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
                         indexDetails = new Index.TextIndexDetails(keyFieldNames, keyFieldSourceIndicators,
                                 keyFieldTypes, overridesFieldTypes, stmtCreateIndex.getGramLength(),
                                 stmtCreateIndex.getFullTextConfigName());
+                        break;
+                    case SPARSE_VECTOR:
+                        indexDetails = new Index.SparseVectorIndexDetails(keyFieldNames, keyFieldSourceIndicators,
+                                keyFieldTypes, overridesFieldTypes, stmtCreateIndex.getSparseVectorParameters());
                         break;
                     default:
                         throw new CompilationException(ErrorCode.COMPILATION_ILLEGAL_STATE, sourceLoc,

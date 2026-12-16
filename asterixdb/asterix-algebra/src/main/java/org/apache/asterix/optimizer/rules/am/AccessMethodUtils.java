@@ -2592,6 +2592,7 @@ public class AccessMethodUtils {
             case SINGLE_PARTITION_WORD_INVIX:
             case LENGTH_PARTITIONED_NGRAM_INVIX:
             case LENGTH_PARTITIONED_WORD_INVIX:
+            case SPARSE_VECTOR:
                 return true;
             default:
                 return false;
