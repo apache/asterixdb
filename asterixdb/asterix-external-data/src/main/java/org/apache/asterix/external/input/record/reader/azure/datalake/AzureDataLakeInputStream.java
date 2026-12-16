@@ -34,6 +34,7 @@ import org.apache.asterix.external.input.filter.embedder.IExternalFilterValueEmb
 import org.apache.asterix.external.input.record.reader.abstracts.AbstractExternalInputStream;
 import org.apache.asterix.external.input.record.reader.stream.AvailableInputStream;
 import org.apache.asterix.external.util.ExternalDataConstants;
+import org.apache.asterix.external.util.ExternalReadBytes;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.util.LogRedactionUtil;
 
@@ -63,7 +64,7 @@ public class AzureDataLakeInputStream extends AbstractExternalInputStream {
         try {
             fileSystemClient = client.getFileSystemClient(container);
             fileClient = fileSystemClient.getFileClient(filePaths.get(nextFileIndex));
-            in = fileClient.openInputStream().getInputStream();
+            in = ExternalReadBytes.count(fileClient.openInputStream().getInputStream());
 
             // Use gzip stream if needed
             String lowerCaseFileName = fileName.toLowerCase();

@@ -36,6 +36,7 @@ import org.apache.asterix.external.input.filter.embedder.IExternalFilterValueEmb
 import org.apache.asterix.external.input.record.reader.abstracts.AbstractExternalInputStream;
 import org.apache.asterix.external.input.record.reader.stream.AvailableInputStream;
 import org.apache.asterix.external.util.ExternalDataConstants;
+import org.apache.asterix.external.util.ExternalReadBytes;
 import org.apache.asterix.external.util.google.GCSUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
@@ -99,7 +100,7 @@ public class GCSInputStream extends AbstractExternalInputStream {
                 }
                 byte[] content = blob.getContent();
                 ObjectStoreTraffic.EXTERNAL_STORAGE.addBytesReceived(content.length);
-                in = new ByteArrayInputStream(content);
+                in = ExternalReadBytes.count(new ByteArrayInputStream(content));
                 break;
             } catch (BaseServiceException ex) {
                 if (!ex.isRetryable() || !shouldRetry(++attempt)) {

@@ -82,6 +82,11 @@ public final class ExternalFileWriter implements IExternalWriter {
     }
 
     @Override
+    public long getTotalBytesWritten() {
+        return writer.getTotalBytesWritten();
+    }
+
+    @Override
     public void abort() throws HyracksDataException {
         writer.abort();
     }

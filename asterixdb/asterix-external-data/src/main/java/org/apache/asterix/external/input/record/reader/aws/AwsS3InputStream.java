@@ -35,6 +35,7 @@ import org.apache.asterix.external.input.filter.embedder.IExternalFilterValueEmb
 import org.apache.asterix.external.input.record.reader.abstracts.AbstractExternalInputStream;
 import org.apache.asterix.external.input.record.reader.stream.AvailableInputStream;
 import org.apache.asterix.external.util.ExternalDataConstants;
+import org.apache.asterix.external.util.ExternalReadBytes;
 import org.apache.asterix.external.util.aws.AwsUtils;
 import org.apache.asterix.external.util.aws.AwsUtils.CloseableAwsClients;
 import org.apache.asterix.external.util.aws.s3.S3Utils;
@@ -95,7 +96,7 @@ public class AwsS3InputStream extends AbstractExternalInputStream {
         while (retries < MAX_RETRIES) {
             try {
                 s3InStream = s3Client.getObject(request);
-                in = s3InStream;
+                in = ExternalReadBytes.count(s3InStream);
                 break;
             } catch (NoSuchKeyException ex) {
                 LOGGER.debug(() -> "Key " + userData(request.key()) + " was not found in bucket {}" + request.bucket());

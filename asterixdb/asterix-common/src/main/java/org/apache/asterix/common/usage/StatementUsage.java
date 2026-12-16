@@ -30,19 +30,20 @@ import org.apache.asterix.common.usage.QueryOptimizer.RboReason;
 
 /**
  * What one statement used, as recorded while it was compiled and run: the {@link QueryFeature}s it used, which
- * {@link QueryOptimizer} planned it, how many documents it read or wrote where that is known, and what listing the
- * external stores it read returned. One instance belongs to one statement, and is written from that statement's
+ * {@link QueryOptimizer} planned it, how many documents and bytes it read or wrote where that is known, and what
+ * listing the external stores it read returned. One instance belongs to one statement, and is written from that statement's
  * compilation thread only.
  */
 public final class StatementUsage {
 
-    /** {@link #getDocuments()} when the statement's document count is not known */
+    /** {@link #getDocuments()} or {@link #getBytes()} when the statement's count is not known */
     public static final long UNKNOWN = -1;
 
     private final Set<QueryFeature> features = EnumSet.noneOf(QueryFeature.class);
     private boolean planned;
     private RboReason rboReason;
     private long documents = UNKNOWN;
+    private long bytes = UNKNOWN;
     private final Map<String, StoreListing> listings = new TreeMap<>();
     private final Map<ListingSource, StoreListing> sourceListings = new LinkedHashMap<>();
 
@@ -97,6 +98,15 @@ public final class StatementUsage {
     /** @return the documents the statement read or wrote, or {@link #UNKNOWN} */
     public long getDocuments() {
         return documents;
+    }
+
+    public void setBytes(long bytes) {
+        this.bytes = bytes;
+    }
+
+    /** @return the bytes the statement read from or wrote to an external store, or {@link #UNKNOWN} */
+    public long getBytes() {
+        return bytes;
     }
 
     /** @return the listing recorded for the store, created empty if there is none yet */
@@ -171,8 +181,8 @@ public final class StatementUsage {
     }
 
     /**
-     * @return a copy of what compilation recorded, without the document count or the listings, which belong to one
-     *         run: a statement that reuses the plan lists nothing
+     * @return a copy of what compilation recorded, without the document and byte counts or the listings, which belong
+     *         to one run: a statement that reuses the plan lists nothing
      */
     public StatementUsage compiledCopy() {
         StatementUsage copy = new StatementUsage();
@@ -183,6 +193,7 @@ public final class StatementUsage {
     @Override
     public String toString() {
         return "{features: " + features + ", optimizer: " + getOptimizer() + ", rboReason: " + rboReason
-                + ", documents: " + documents + ", listings: " + listings + ", sourceListings: " + sourceListings + "}";
+                + ", documents: " + documents + ", bytes: " + bytes + ", listings: " + listings + ", sourceListings: "
+                + sourceListings + "}";
     }
 }

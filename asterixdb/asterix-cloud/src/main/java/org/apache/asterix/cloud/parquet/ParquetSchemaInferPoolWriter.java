@@ -39,6 +39,7 @@ public class ParquetSchemaInferPoolWriter {
     private final ParquetExternalWriterFactory writerFactory;
     private final List<ParquetSchemaTree.SchemaNode> schemaNodes;
     private final List<IExternalWriter> writerList;
+    private long closedBytesWritten;
     private final int maxSchemas;
     private final ISchemaChecker schemaChecker;
     private final ParquetSchemaLazyVisitor schemaLazyVisitor;
@@ -113,10 +114,26 @@ public class ParquetSchemaInferPoolWriter {
     }
 
     private void closeWriter(int index) throws HyracksDataException {
-        if (writerList.get(index) != null) {
-            writerList.get(index).close();
+        IExternalWriter writer = writerList.get(index);
+        if (writer != null) {
             writerList.set(index, null);
+            try {
+                writer.close();
+            } finally {
+                closedBytesWritten += writer.getTotalBytesWritten();
+            }
         }
+    }
+
+    /** @return the bytes written by every writer of the pool so far, those closed and those still open */
+    public long getTotalBytesWritten() {
+        long written = closedBytesWritten;
+        for (IExternalWriter writer : writerList) {
+            if (writer != null) {
+                written += writer.getTotalBytesWritten();
+            }
+        }
+        return written;
     }
 
 }

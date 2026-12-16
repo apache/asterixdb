@@ -27,12 +27,14 @@ import org.apache.asterix.common.exceptions.ErrorCode;
 import org.apache.asterix.common.exceptions.RuntimeDataException;
 import org.apache.asterix.runtime.writer.IExternalFileWriter;
 import org.apache.asterix.runtime.writer.IExternalPrinter;
+import org.apache.asterix.runtime.writer.WrittenBytes;
 import org.apache.commons.io.FileUtils;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.exceptions.SourceLocation;
 import org.apache.hyracks.data.std.api.IValueReference;
 
 final class LocalFSExternalFileWriter implements IExternalFileWriter {
+    private final WrittenBytes writtenBytes = new WrittenBytes();
     private final IExternalPrinter printer;
     private final ILocalFSValidator validator;
     private final SourceLocation pathSourceLocation;
@@ -66,7 +68,7 @@ final class LocalFSExternalFileWriter implements IExternalFileWriter {
                 throw RuntimeDataException.create(ErrorCode.COULD_NOT_CREATE_FILE, currentFile.getAbsolutePath());
             }
             currentFileStream = new FileOutputStream(currentFile);
-            printer.newStream(new BufferedOutputStream(currentFileStream));
+            printer.newStream(writtenBytes.count(new BufferedOutputStream(currentFileStream)));
         } catch (IOException e) {
             throw HyracksDataException.create(e);
         }
@@ -82,11 +84,16 @@ final class LocalFSExternalFileWriter implements IExternalFileWriter {
     public long getBytesWritten() throws HyracksDataException {
         try {
             // lags behind by whatever the buffered stream has not flushed yet
-            long writtenBytes = currentFileStream == null ? 0 : currentFileStream.getChannel().position();
-            return Math.max(writtenBytes, printer.getBytesWritten());
+            long position = currentFileStream == null ? 0 : currentFileStream.getChannel().position();
+            return Math.max(position, printer.getBytesWritten());
         } catch (IOException e) {
             throw HyracksDataException.create(e);
         }
+    }
+
+    @Override
+    public long getTotalBytesWritten() {
+        return writtenBytes.get();
     }
 
     @Override

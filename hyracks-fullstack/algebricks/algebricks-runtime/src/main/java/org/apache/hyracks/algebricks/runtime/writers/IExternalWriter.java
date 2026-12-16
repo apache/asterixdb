@@ -54,4 +54,12 @@ public interface IExternalWriter {
      * Flush the final result and close the writer
      */
     void close() throws HyracksDataException;
+
+    /**
+     * @return the bytes written to the destination so far, across every file, or 0 when the writer does not count
+     *         them; exact once the writer is closed
+     */
+    default long getTotalBytesWritten() {
+        return 0;
+    }
 }

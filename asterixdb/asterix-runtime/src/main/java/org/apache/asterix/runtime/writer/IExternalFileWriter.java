@@ -63,6 +63,14 @@ public interface IExternalFileWriter {
     long getBytesWritten() throws HyracksDataException;
 
     /**
+     * Bytes written to every file so far, closed ones included, as they reached the destination: after
+     * compression, and with what is only written when a file is closed. Exact once the writer is closed.
+     *
+     * @return bytes written to all files
+     */
+    long getTotalBytesWritten();
+
+    /**
      * Run the abort sequence in case of a failure
      */
     void abort() throws HyracksDataException;
