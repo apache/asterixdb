@@ -20,6 +20,8 @@ package org.apache.hyracks.net.protocols.muxdemux;
 
 import java.util.concurrent.atomic.AtomicLong;
 
+import org.apache.hyracks.api.network.PeerTrafficCounters;
+
 public class MuxDemuxPerformanceCounters {
     private final AtomicLong payloadBytesRead;
 
@@ -29,11 +31,14 @@ public class MuxDemuxPerformanceCounters {
 
     private final AtomicLong signalingBytesWritten;
 
+    private final PeerTrafficCounters peerTraffic;
+
     public MuxDemuxPerformanceCounters() {
         payloadBytesRead = new AtomicLong();
         payloadBytesWritten = new AtomicLong();
         signalingBytesRead = new AtomicLong();
         signalingBytesWritten = new AtomicLong();
+        peerTraffic = new PeerTrafficCounters();
     }
 
     public void addPayloadBytesRead(long delta) {
@@ -66,5 +71,12 @@ public class MuxDemuxPerformanceCounters {
 
     public long getSignalingBytesWritten() {
         return signalingBytesWritten.get();
+    }
+
+    /**
+     * @return the payload and signaling bytes exchanged with each peer, broken down by peer address
+     */
+    public PeerTrafficCounters getPeerTraffic() {
+        return peerTraffic;
     }
 }

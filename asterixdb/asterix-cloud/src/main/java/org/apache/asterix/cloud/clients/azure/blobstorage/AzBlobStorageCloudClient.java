@@ -54,8 +54,10 @@ import org.apache.asterix.cloud.clients.profiler.IRequestProfilerLimiter;
 import org.apache.asterix.cloud.clients.profiler.RequestLimiterNoOpProfiler;
 import org.apache.asterix.common.exceptions.ErrorCode;
 import org.apache.asterix.common.exceptions.RuntimeDataException;
+import org.apache.asterix.common.storage.ObjectStoreTraffic;
 import org.apache.asterix.external.util.azure.AzureConstants;
 import org.apache.asterix.external.util.azure.AzureUtils;
+import org.apache.asterix.external.util.traffic.AzTrafficPolicy;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.io.FileReference;
 import org.apache.hyracks.cloud.io.ICloudProperties;
@@ -458,6 +460,7 @@ public class AzBlobStorageCloudClient implements ICloudClient {
         }
         configCredentialsToAzClient(blobServiceClientBuilder, config);
         blobServiceClientBuilder.addPolicy(AzRequestMetricsPolicy.INSTANCE);
+        blobServiceClientBuilder.addPolicy(new AzTrafficPolicy(ObjectStoreTraffic.REMOTE_STORAGE));
 
         ConnectionProvider.Builder builder = ConnectionProvider.builder("azblob-client-" + (async ? "async" : "sync"))
                 .maxConnections(config.getRequestsMaxHttpConnections())

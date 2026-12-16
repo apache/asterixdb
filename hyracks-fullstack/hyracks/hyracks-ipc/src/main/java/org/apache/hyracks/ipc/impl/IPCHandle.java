@@ -24,6 +24,7 @@ import java.nio.channels.SelectionKey;
 import java.util.concurrent.TimeUnit;
 
 import org.apache.hyracks.api.network.ISocketChannel;
+import org.apache.hyracks.api.network.TrafficCounter;
 import org.apache.hyracks.ipc.api.IIPCHandle;
 import org.apache.hyracks.ipc.exceptions.IPCException;
 import org.apache.logging.log4j.LogManager;
@@ -53,6 +54,8 @@ final class IPCHandle implements IIPCHandle {
 
     private ISocketChannel socketChannel;
 
+    private TrafficCounter peerTraffic;
+
     IPCHandle(IPCSystem system, InetSocketAddress remoteAddress) {
         this.system = system;
         this.remoteAddress = remoteAddress;
@@ -60,6 +63,24 @@ final class IPCHandle implements IIPCHandle {
         outBuffer = ByteBuffer.allocate(DEFAULT_BUFFER_SIZE);
         outBuffer.flip();
         state = HandleState.INITIAL;
+    }
+
+    /**
+     * Returns the traffic counters of the host at the other end of this handle's socket. This is the socket's
+     * actual peer, not {@link #getRemoteAddress()}, which an inbound handle learns from the handshake. Called only
+     * from the connection manager's selector thread.
+     */
+    TrafficCounter getPeerTraffic() {
+        if (peerTraffic == null) {
+            InetSocketAddress peer =
+                    (InetSocketAddress) socketChannel.getSocketChannel().socket().getRemoteSocketAddress();
+            TrafficCounter traffic = system.getPerformanceCounters().getPeerTraffic().forPeer(peer);
+            if (peer == null) {
+                return traffic;
+            }
+            peerTraffic = traffic;
+        }
+        return peerTraffic;
     }
 
     @Override

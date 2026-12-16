@@ -47,6 +47,8 @@ import org.apache.asterix.cloud.clients.profiler.IRequestProfilerLimiter;
 import org.apache.asterix.cloud.clients.profiler.RequestLimiterNoOpProfiler;
 import org.apache.asterix.common.exceptions.ErrorCode;
 import org.apache.asterix.common.exceptions.RuntimeDataException;
+import org.apache.asterix.common.storage.ObjectStoreTraffic;
+import org.apache.asterix.external.util.traffic.TrafficCountingHttpClient;
 import org.apache.http.impl.client.HttpClientBuilder;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.io.FileReference;
@@ -380,7 +382,8 @@ public class GCSCloudClient implements ICloudClient {
         if (config.getMaxLifetimeSeconds() > 0) {
             hcb.setConnectionTimeToLive(config.getMaxLifetimeSeconds(), TimeUnit.SECONDS);
         }
-        ApacheHttpTransport transport = new ApacheHttpTransport(new GCSRequestMetricsHttpClient(hcb.build()));
+        ApacheHttpTransport transport = new ApacheHttpTransport(new GCSRequestMetricsHttpClient(
+                new TrafficCountingHttpClient(hcb.build(), ObjectStoreTraffic.REMOTE_STORAGE)));
         return HttpStorageOptions.defaults().getDefaultTransportOptions().toBuilder()
                 .setHttpTransportFactory(() -> transport).build();
     }

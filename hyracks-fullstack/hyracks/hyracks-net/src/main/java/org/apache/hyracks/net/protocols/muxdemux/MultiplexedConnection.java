@@ -31,6 +31,7 @@ import org.apache.hyracks.api.comm.IConnectionWriterState;
 import org.apache.hyracks.api.comm.MuxDemuxCommand;
 import org.apache.hyracks.api.exceptions.NetException;
 import org.apache.hyracks.api.network.ISocketChannel;
+import org.apache.hyracks.api.network.TrafficCounter;
 import org.apache.hyracks.net.protocols.tcp.ITCPConnectionEventListener;
 import org.apache.hyracks.net.protocols.tcp.TCPConnection;
 import org.apache.hyracks.util.JSONUtil;
@@ -65,6 +66,8 @@ public class MultiplexedConnection implements ITCPConnectionEventListener {
 
     private TCPConnection tcpConnection;
 
+    private TrafficCounter peerTraffic;
+
     private int lastChannelWritten;
 
     private int nConnectionAttempts;
@@ -93,6 +96,7 @@ public class MultiplexedConnection implements ITCPConnectionEventListener {
 
     synchronized void setTCPConnection(TCPConnection tcpConnection) {
         this.tcpConnection = tcpConnection;
+        peerTraffic = muxDemux.getPerformanceCounters().getPeerTraffic().forPeer(tcpConnection.getRemoteAddress());
         tcpConnection.enable(SelectionKey.OP_READ);
         notifyAll();
     }
@@ -192,6 +196,7 @@ public class MultiplexedConnection implements ITCPConnectionEventListener {
             if (len > 0) {
                 int written = sc.write(cmdWriteBuffer);
                 muxDemux.getPerformanceCounters().addSignalingBytesWritten(written);
+                peerTraffic.addBytesSent(written);
                 if (written < len) {
                     return false;
                 }
@@ -204,6 +209,7 @@ public class MultiplexedConnection implements ITCPConnectionEventListener {
                         pendingBuffer.limit(pendingWriteSize + pendingBuffer.position());
                         int written = sc.write(pendingBuffer);
                         muxDemux.getPerformanceCounters().addPayloadBytesWritten(written);
+                        peerTraffic.addBytesSent(written);
                         pendingWriteSize -= written;
                     } finally {
                         pendingBuffer.limit(oldLimit);
@@ -360,6 +366,7 @@ public class MultiplexedConnection implements ITCPConnectionEventListener {
                     throw new NetException("Socket Closed");
                 }
                 muxDemux.getPerformanceCounters().addSignalingBytesRead(read);
+                peerTraffic.addBytesReceived(read);
                 if (readerState.readBuffer.remaining() > 0) {
                     return;
                 }
@@ -415,7 +422,9 @@ public class MultiplexedConnection implements ITCPConnectionEventListener {
             if (readerState.pendingReadSize > 0) {
                 ++chunksRead;
                 int newPendingReadSize = readerState.ccb.read(sc, readerState.pendingReadSize);
-                muxDemux.getPerformanceCounters().addPayloadBytesRead(readerState.pendingReadSize - newPendingReadSize);
+                int payloadRead = readerState.pendingReadSize - newPendingReadSize;
+                muxDemux.getPerformanceCounters().addPayloadBytesRead(payloadRead);
+                peerTraffic.addBytesReceived(payloadRead);
                 readerState.pendingReadSize = newPendingReadSize;
                 if (readerState.pendingReadSize > 0) {
                     return;

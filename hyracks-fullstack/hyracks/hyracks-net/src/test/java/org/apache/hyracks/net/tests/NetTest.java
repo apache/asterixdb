@@ -18,23 +18,29 @@
  */
 package org.apache.hyracks.net.tests;
 
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
 import java.util.LinkedList;
+import java.util.Map;
 import java.util.Queue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.LongSupplier;
 
 import org.apache.hyracks.api.comm.IBufferAcceptor;
 import org.apache.hyracks.api.comm.ICloseableBufferAcceptor;
+import org.apache.hyracks.api.network.TrafficCounter;
 import org.apache.hyracks.ipc.sockets.PlainSocketChannelFactory;
 import org.apache.hyracks.net.protocols.muxdemux.ChannelControlBlock;
 import org.apache.hyracks.net.protocols.muxdemux.FullFrameChannelInterfaceFactory;
 import org.apache.hyracks.net.protocols.muxdemux.IChannelOpenListener;
 import org.apache.hyracks.net.protocols.muxdemux.MultiplexedConnection;
 import org.apache.hyracks.net.protocols.muxdemux.MuxDemux;
+import org.apache.hyracks.net.protocols.muxdemux.MuxDemuxPerformanceCounters;
 import org.junit.After;
 import org.junit.Assert;
 import org.junit.Test;
@@ -73,6 +79,34 @@ public class NetTest {
         t2.join();
 
         Assert.assertFalse("Failure flag was set to true", failFlag.get());
+
+        // two writers, 10000 frames of 1KB each, all from md1 to md2
+        long payload = 2L * 10000 * 1024;
+        for (MuxDemux md : new MuxDemux[] { md1, md2 }) {
+            MuxDemuxPerformanceCounters counters = md.getPerformanceCounters();
+            Map<InetAddress, TrafficCounter> peers = counters.getPeerTraffic().getPeers();
+            Assert.assertEquals(peers.keySet().toString(), 1, peers.size());
+            TrafficCounter peer = peers.values().iterator().next();
+            awaitEqual(() -> counters.getPayloadBytesWritten() + counters.getSignalingBytesWritten(),
+                    peer::getBytesSent);
+            awaitEqual(() -> counters.getPayloadBytesRead() + counters.getSignalingBytesRead(), peer::getBytesReceived);
+        }
+        Assert.assertTrue(md1.getPerformanceCounters().getPeerTraffic().getPeers().values().iterator().next()
+                .getBytesSent() >= payload);
+        Assert.assertTrue(md2.getPerformanceCounters().getPeerTraffic().getPeers().values().iterator().next()
+                .getBytesReceived() >= payload);
+    }
+
+    /**
+     * The totals and the per-peer counters are bumped one after the other, so give the last update a moment
+     * to land.
+     */
+    private static void awaitEqual(LongSupplier expected, LongSupplier actual) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (expected.getAsLong() != actual.getAsLong() && System.nanoTime() < deadline) {
+            Thread.sleep(10);
+        }
+        Assert.assertEquals(expected.getAsLong(), actual.getAsLong());
     }
 
     private Thread createThread(final MultiplexedConnection md1md2, final int factor) {

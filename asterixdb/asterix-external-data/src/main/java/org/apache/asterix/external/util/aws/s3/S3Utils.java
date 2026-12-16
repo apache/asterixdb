@@ -88,6 +88,7 @@ import org.apache.asterix.common.api.IApplicationContext;
 import org.apache.asterix.common.exceptions.CompilationException;
 import org.apache.asterix.common.exceptions.ErrorCode;
 import org.apache.asterix.common.external.IExternalFilterEvaluator;
+import org.apache.asterix.common.storage.ObjectStoreTraffic;
 import org.apache.asterix.common.usage.ExternalListingScope;
 import org.apache.asterix.external.input.record.reader.abstracts.AbstractExternalInputStreamFactory;
 import org.apache.asterix.external.util.ExternalDataConstants;
@@ -96,6 +97,7 @@ import org.apache.asterix.external.util.ExternalDataUtils;
 import org.apache.asterix.external.util.aws.AwsUtils;
 import org.apache.asterix.external.util.aws.AwsUtils.CloseableAwsClients;
 import org.apache.asterix.external.util.iceberg.IcebergUtils;
+import org.apache.asterix.external.util.traffic.S3TrafficInterceptor;
 import org.apache.hadoop.mapred.JobConf;
 import org.apache.hyracks.algebricks.common.exceptions.AlgebricksException;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
@@ -168,6 +170,8 @@ public class S3Utils {
             awsClients.setHttpClient(httpClient);
         }
         applyChecksumBehavior(builder, resolveChecksumBehavior(configuration));
+        builder.overrideConfiguration(
+                c -> c.addExecutionInterceptor(new S3TrafficInterceptor(ObjectStoreTraffic.EXTERNAL_STORAGE)));
         awsClients.setConsumingClient(builder.build());
         return awsClients;
     }

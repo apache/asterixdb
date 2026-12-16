@@ -31,6 +31,7 @@ import org.apache.asterix.common.api.IApplicationContext;
 import org.apache.asterix.common.exceptions.CompilationException;
 import org.apache.asterix.common.exceptions.ErrorCode;
 import org.apache.asterix.common.exceptions.RuntimeDataException;
+import org.apache.asterix.common.storage.ObjectStoreTraffic;
 import org.apache.asterix.external.input.filter.embedder.IExternalFilterValueEmbedder;
 import org.apache.asterix.external.input.record.reader.abstracts.AbstractExternalInputStream;
 import org.apache.asterix.external.input.record.reader.stream.AvailableInputStream;
@@ -96,7 +97,9 @@ public class GCSInputStream extends AbstractExternalInputStream {
                             + container);
                     return false;
                 }
-                in = new ByteArrayInputStream(blob.getContent());
+                byte[] content = blob.getContent();
+                ObjectStoreTraffic.EXTERNAL_STORAGE.addBytesReceived(content.length);
+                in = new ByteArrayInputStream(content);
                 break;
             } catch (BaseServiceException ex) {
                 if (!ex.isRetryable() || !shouldRetry(++attempt)) {

@@ -21,6 +21,7 @@ package org.apache.asterix.cloud.clients.aws.s3;
 import org.apache.asterix.cloud.clients.metrics.CloudRequestFailure;
 import org.apache.asterix.cloud.clients.metrics.CloudRequestListeners;
 import org.apache.asterix.cloud.clients.metrics.CloudRequestOperation;
+import org.apache.asterix.common.storage.ObjectStoreTraffic;
 
 import software.amazon.awssdk.transfer.s3.progress.TransferListener;
 
@@ -42,6 +43,7 @@ final class S3DownloadMetricsListener implements TransferListener {
 
     @Override
     public void transferComplete(Context.TransferComplete context) {
+        ObjectStoreTraffic.REMOTE_STORAGE.addBytesReceived(context.progressSnapshot().transferredBytes());
         report(null);
     }
 

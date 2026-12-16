@@ -32,6 +32,8 @@ import java.util.concurrent.ExecutionException;
 
 import org.apache.asterix.cloud.clients.AbstractParallelDownloader;
 import org.apache.asterix.cloud.clients.profiler.IRequestProfilerLimiter;
+import org.apache.asterix.common.storage.ObjectStoreTraffic;
+import org.apache.asterix.external.util.traffic.S3TrafficInterceptor;
 import org.apache.commons.io.FileUtils;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.io.FileReference;
@@ -272,7 +274,8 @@ class S3ParallelDownloader extends AbstractParallelDownloader {
         }
 
         builder.httpClient(nettyClient);
-        builder.overrideConfiguration(c -> c.addExecutionInterceptor(S3RequestMetricsInterceptor.INSTANCE));
+        builder.overrideConfiguration(c -> c.addExecutionInterceptor(S3RequestMetricsInterceptor.INSTANCE)
+                .addExecutionInterceptor(new S3TrafficInterceptor(ObjectStoreTraffic.REMOTE_STORAGE)));
         return builder.build();
     }
 
