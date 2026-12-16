@@ -26,6 +26,7 @@ Copyright 2015-${.now?string('yyyy')} The Apache Software Foundation
 
 This product includes software developed at
 The Apache Software Foundation (http://www.apache.org/).
+<#include "source_notices.ftl">
 <#list noticeMap>
 
 AsterixDB utilizes many libraries, which come with the following applicable NOTICE(s):

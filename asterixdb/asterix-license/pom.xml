@@ -63,7 +63,7 @@
             </generatedFile>
             <generatedFile>
               <!-- TODO(mblow): share the template with hyracks as a maven artifact -->
-              <template>src/main/licenses/templates/asterix-notice.ftl</template>
+              <template>src/main/licenses/templates/asterix-source-notice.ftl</template>
               <outputFile>NOTICE</outputFile>
             </generatedFile>
           </generatedFiles>
@@ -90,6 +90,7 @@
             <asterixAppResourcesPrefix>asterix-app/src/main/resources/</asterixAppResourcesPrefix>
             <asterixDashboardResourcesPrefix>asterix-dashboard/src/node/src/</asterixDashboardResourcesPrefix>
             <asterixOmSourcePrefix>asterix-om/src/main/java/</asterixOmSourcePrefix>
+            <asterixExternalDataSourcePrefix>asterix-external-data/src/main/java/</asterixExternalDataSourcePrefix>
             <packageName />
           </templateProperties>
         </configuration>

@@ -326,3 +326,22 @@
     For more details on the original project and licensing, please visit
     https://github.com/bedatadriven/jackson-datatype-jts.
 </@license>
+<@license component="AsterixDB OM" location="${asterixOmLocation!}" filePrefix="${asterixOmSourcePrefix!}"
+          files="org/apache/asterix/om/base/temporal/GregorianCalendarSystem.java"
+          licenseName="The Apache Software License, Version 2.0">
+    Adapted from Joda-Time (https://www.joda.org/joda-time/)
+
+    Copyright 2001-2005 Stephen Colebourne
+
+    http://www.apache.org/licenses/LICENSE-2.0
+</@license>
+<@license component="AsterixDB External Data" location="${asterixExternalDataLocation!}"
+          filePrefix="${asterixExternalDataSourcePrefix!}"
+          files=["org/apache/asterix/external/input/record/reader/delta/DataTypeJsonSerDe.java",
+                 "org/apache/asterix/external/input/record/reader/delta/PredicateSerDe.java",
+                 "org/apache/asterix/external/input/record/reader/delta/RowSerDe.java"]
+          licenseName="The Apache Software License, Version 2.0">
+    Copyright (2023) The Delta Lake Project Authors.
+
+    http://www.apache.org/licenses/LICENSE-2.0
+</@license>

@@ -713,6 +713,31 @@
    For more details on the original project and licensing, please visit
    https://github.com/bedatadriven/jackson-datatype-jts.
 ---
+   Portions of the AsterixDB OM
+       located at:
+         asterix-om/src/main/java/org/apache/asterix/om/base/temporal/GregorianCalendarSystem.java
+
+   are available under The Apache Software License, Version 2.0:
+---
+   Adapted from Joda-Time (https://www.joda.org/joda-time/)
+
+   Copyright 2001-2005 Stephen Colebourne
+
+   http://www.apache.org/licenses/LICENSE-2.0
+---
+   Portions of the AsterixDB External Data
+       located at:
+         asterix-external-data/src/main/java/org/apache/asterix/external/input/record/reader/delta/DataTypeJsonSerDe.java,
+         asterix-external-data/src/main/java/org/apache/asterix/external/input/record/reader/delta/PredicateSerDe.java,
+       and
+         asterix-external-data/src/main/java/org/apache/asterix/external/input/record/reader/delta/RowSerDe.java
+
+   are available under The Apache Software License, Version 2.0:
+---
+   Copyright (2023) The Delta Lake Project Authors.
+
+   http://www.apache.org/licenses/LICENSE-2.0
+---
    Portions of the AsterixDB API examples
        located at:
          asterix-examples/src/main/resources/admaql101-demo/bottle.py,
@@ -873,19 +898,6 @@
    COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
    IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
    CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
----
-   Portions of the AsterixDB External Data
-       located at:
-         asterix-external-data/src/main/java/org/apache/asterix/external/input/record/reader/delta/DataTypeJsonSerDe.java,
-         asterix-external-data/src/main/java/org/apache/asterix/external/input/record/reader/delta/PredicateSerDe.java,
-       and
-         asterix-external-data/src/main/java/org/apache/asterix/external/input/record/reader/delta/RowSerDe.java
-
-   are available under The Apache Software License, Version 2.0:
----
-   Copyright (2023) The Delta Lake Project Authors.
-
-   http://www.apache.org/licenses/LICENSE-2.0
 ---
    Portions of the AsterixDB tests
        located at:
