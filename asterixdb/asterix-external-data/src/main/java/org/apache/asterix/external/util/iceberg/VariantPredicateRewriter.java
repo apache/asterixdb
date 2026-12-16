@@ -19,12 +19,14 @@
 package org.apache.asterix.external.util.iceberg;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
+import org.apache.asterix.external.input.filter.IcebergTableFilterEvaluatorFactory;
 import org.apache.iceberg.Schema;
 import org.apache.iceberg.expressions.And;
 import org.apache.iceberg.expressions.Expression;
@@ -123,11 +125,26 @@ public final class VariantPredicateRewriter {
      */
     public static Expression rewrite(Expression expression, Schema schema,
             Map<String, List<String>> pathSegmentsByName) {
+        return rewrite(expression, schema, pathSegmentsByName, Collections.emptyMap(), TemporalReadOptions.DEFAULT);
+    }
+
+    /**
+     * As {@link #rewrite(Expression, Schema, Map)}, and additionally types a numeric literal as a timestamp, date or
+     * time when the filter builder recorded that it came from one, so it is compared with the sub-field's temporal
+     * bounds rather than skipped.
+     *
+     * @param literalKindsByName reference name -> literal kind, from
+     *                           {@code IcebergTableFilterEvaluatorFactory#getLiteralKinds()}
+     * @param temporalOptions    how the collection reads temporal values; a temporal literal is not typed when its
+     *                           values are read as plain numbers, since the engine then never compares them with it
+     */
+    public static Expression rewrite(Expression expression, Schema schema, Map<String, List<String>> pathSegmentsByName,
+            Map<String, String> literalKindsByName, TemporalReadOptions temporalOptions) {
         if (expression == null || schema == null || !hasVariantColumn(schema)) {
             return expression;
         }
         try {
-            return rewriteNode(expression, schema, pathSegmentsByName);
+            return rewriteNode(expression, schema, pathSegmentsByName, literalKindsByName, temporalOptions);
         } catch (RuntimeException e) {
             // Never let an optimization attempt break planning: fall back to the original predicate.
             return expression;
@@ -170,26 +187,32 @@ public final class VariantPredicateRewriter {
     }
 
     private static Expression rewriteNode(Expression expression, Schema schema,
-            Map<String, List<String>> pathSegmentsByName) {
+            Map<String, List<String>> pathSegmentsByName, Map<String, String> literalKindsByName,
+            TemporalReadOptions temporalOptions) {
         if (expression instanceof And) {
             And and = (And) expression;
-            return Expressions.and(rewriteNode(and.left(), schema, pathSegmentsByName),
-                    rewriteNode(and.right(), schema, pathSegmentsByName));
+            return Expressions.and(
+                    rewriteNode(and.left(), schema, pathSegmentsByName, literalKindsByName, temporalOptions),
+                    rewriteNode(and.right(), schema, pathSegmentsByName, literalKindsByName, temporalOptions));
         } else if (expression instanceof Or) {
             Or or = (Or) expression;
-            return Expressions.or(rewriteNode(or.left(), schema, pathSegmentsByName),
-                    rewriteNode(or.right(), schema, pathSegmentsByName));
+            return Expressions.or(
+                    rewriteNode(or.left(), schema, pathSegmentsByName, literalKindsByName, temporalOptions),
+                    rewriteNode(or.right(), schema, pathSegmentsByName, literalKindsByName, temporalOptions));
         } else if (expression instanceof Not) {
-            return Expressions.not(rewriteNode(((Not) expression).child(), schema, pathSegmentsByName));
+            return Expressions.not(rewriteNode(((Not) expression).child(), schema, pathSegmentsByName,
+                    literalKindsByName, temporalOptions));
         } else if (expression instanceof UnboundPredicate) {
-            return rewritePredicate((UnboundPredicate<?>) expression, schema, pathSegmentsByName);
+            return rewritePredicate((UnboundPredicate<?>) expression, schema, pathSegmentsByName, literalKindsByName,
+                    temporalOptions);
         }
         // Bound predicates and the alwaysTrue/alwaysFalse singletons need no rewriting.
         return expression;
     }
 
     private static Expression rewritePredicate(UnboundPredicate<?> predicate, Schema schema,
-            Map<String, List<String>> pathSegmentsByName) {
+            Map<String, List<String>> pathSegmentsByName, Map<String, String> literalKindsByName,
+            TemporalReadOptions temporalOptions) {
         String name = referenceName(predicate);
         if (name == null) {
             return predicate;
@@ -235,7 +258,8 @@ public final class VariantPredicateRewriter {
             // null-ness is not derivable from manifest bounds, so leave it alone.
             return predicate;
         }
-        String extractType = extractTypeFor(value);
+        String literalKind = literalKindsByName == null ? null : literalKindsByName.get(name);
+        String extractType = extractTypeFor(value, literalKind, temporalOptions);
         if (extractType == null) {
             return predicate;
         }
@@ -292,12 +316,38 @@ public final class VariantPredicateRewriter {
     }
 
     /**
-     * Maps a literal's Java type to the Iceberg type name {@code Expressions.extract} accepts. Only types whose
-     * variant physical representation is unambiguous are mapped; anything else yields {@code null} so the predicate is
-     * left untouched. Notably date/time literals are excluded: the filter builder normalizes them to int/long, which
-     * would be compared against a DATE/TIME-typed variant sub-field under the wrong type.
+     * Maps a literal to the Iceberg type name {@code Expressions.extract} accepts, or {@code null} to leave the
+     * predicate untouched.
+     * <p>
+     * A temporal literal reaches here as a bare number (the filter builder converts a datetime or time to microseconds
+     * and a date to days), so its Java type alone would call it {@code long} or {@code int}. {@code literalKind} says
+     * what it was: a datetime is typed {@code timestamptz}, a date {@code date}, a time {@code time}, and
+     * {@link VariantBoundsEvaluator} then compares it only with bounds of that family. A name compared with literals of
+     * more than one kind is ambiguous and declined, since the number cannot be read either way with confidence. So is a
+     * temporal literal on a collection that reads those values as plain numbers ({@code timestamp-to-long},
+     * {@code date-to-int}, {@code time-to-int}): the engine then compares a number with a datetime, which never
+     * matches, and there is nothing to model. With {@code variantTemporalStatsPushdown} off no temporal literal is
+     * typed at all.
      */
-    private static String extractTypeFor(Object value) {
+    private static String extractTypeFor(Object value, String literalKind, TemporalReadOptions temporalOptions) {
+        if (IcebergTableFilterEvaluatorFactory.AMBIGUOUS.equals(literalKind)) {
+            return null;
+        }
+        boolean temporal = IcebergTableFilterEvaluatorFactory.DATETIME.equals(literalKind)
+                || IcebergTableFilterEvaluatorFactory.DATE.equals(literalKind)
+                || IcebergTableFilterEvaluatorFactory.TIME.equals(literalKind);
+        if (temporal && !temporalOptions.enabled()) {
+            return null; // variantTemporalStatsPushdown is off
+        }
+        if (IcebergTableFilterEvaluatorFactory.DATETIME.equals(literalKind)) {
+            return value instanceof Long && !temporalOptions.timestampAsLong() ? "timestamptz" : null;
+        }
+        if (IcebergTableFilterEvaluatorFactory.DATE.equals(literalKind)) {
+            return value instanceof Integer && !temporalOptions.dateAsInt() ? "date" : null;
+        }
+        if (IcebergTableFilterEvaluatorFactory.TIME.equals(literalKind)) {
+            return value instanceof Long && !temporalOptions.timeAsInt() ? "time" : null;
+        }
         if (value instanceof CharSequence) {
             return "string";
         } else if (value instanceof Boolean) {

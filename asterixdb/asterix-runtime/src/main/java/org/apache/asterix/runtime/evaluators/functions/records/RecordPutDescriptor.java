@@ -42,18 +42,20 @@ public class RecordPutDescriptor extends AbstractScalarFunctionDynamicDescriptor
 
         @Override
         public IFunctionTypeInferer createFunctionTypeInferer() {
-            return FunctionTypeInferers.RECORD_MODIFY_INFERER;
+            return FunctionTypeInferers.RECORD_ADD_PUT_INFERER;
         }
     };
 
     private static final long serialVersionUID = 1L;
     private ARecordType outRecType;
     private ARecordType inRecType;
+    private IAType newFieldValueType;
 
     @Override
     public void setImmutableStates(Object... states) {
         outRecType = TypeComputeUtils.extractRecordType((IAType) states[0]);
         inRecType = TypeComputeUtils.extractRecordType((IAType) states[1]);
+        newFieldValueType = (IAType) states[2];
     }
 
     @Override
@@ -67,7 +69,8 @@ public class RecordPutDescriptor extends AbstractScalarFunctionDynamicDescriptor
                 for (int i = 0; i < args.length; i++) {
                     argEvals[i] = args[i].createScalarEvaluator(ctx);
                 }
-                return new RecordPutEvaluator(argEvals[0], argEvals[1], argEvals[2], outRecType, inRecType);
+                return new RecordPutEvaluator(argEvals[0], argEvals[1], argEvals[2], outRecType, inRecType,
+                        newFieldValueType);
             }
         };
     }

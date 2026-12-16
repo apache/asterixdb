@@ -29,6 +29,8 @@ import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.io.FileReference;
 import org.apache.hyracks.api.io.IFileHandle;
 import org.apache.hyracks.api.io.IIOManager;
+import org.apache.hyracks.api.job.profiling.IOperatorStats;
+import org.apache.hyracks.api.job.profiling.NoOpOperatorStats;
 
 public class RunFileReader implements IFrameReader {
     private final FileReference file;
@@ -37,6 +39,7 @@ public class RunFileReader implements IFrameReader {
     private final long size;
     private long readPtr;
     private boolean deleteAfterClose;
+    private IOperatorStats stats = NoOpOperatorStats.INSTANCE;
 
     public RunFileReader(FileReference file, IIOManager ioManager, long size, boolean deleteAfterRead) {
         this.file = file;
@@ -75,6 +78,7 @@ public class RunFileReader implements IFrameReader {
         if (readLength <= 0) {
             throw HyracksDataException.create(ErrorCode.EOF);
         }
+        stats.getBytesRead().update(readLength);
         readPtr += readLength;
         frame.ensureFrameSize(frame.getMinSize() * FrameHelper.deserializeNumOfMinFrame(frame.getBuffer()));
         if (frame.getBuffer().hasRemaining()) {
@@ -83,6 +87,7 @@ public class RunFileReader implements IFrameReader {
                 if (readLength < 0) {
                     throw HyracksDataException.create(ErrorCode.EOF);
                 }
+                stats.getBytesRead().update(readLength);
                 readPtr += readLength;
             }
             if (frame.getBuffer().hasRemaining()) { // file is vanished.
@@ -121,5 +126,9 @@ public class RunFileReader implements IFrameReader {
 
     public void setDeleteAfterClose(boolean deleteAfterClose) {
         this.deleteAfterClose = deleteAfterClose;
+    }
+
+    public void setStats(IOperatorStats stats) {
+        this.stats = stats != null ? stats : NoOpOperatorStats.INSTANCE;
     }
 }

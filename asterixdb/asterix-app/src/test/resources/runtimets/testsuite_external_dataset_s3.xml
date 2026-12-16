@@ -599,7 +599,7 @@
       <test-case FilePath="external-dataset">
         <compilation-unit name="common/parquet/ASTERIXDB-3540">
           <placeholder name="adapter" value="S3" />
-          <output-dir compare="Clean-JSON">common/parquet/ASTERIXDB-3540</output-dir>
+          <output-dir compare="Text">common/parquet/ASTERIXDB-3540</output-dir>
         </compilation-unit>
       </test-case>
       <test-case FilePath="external-dataset">
@@ -1421,6 +1421,12 @@
     </test-case>
   </test-group>
   <test-group name="s3-include-exclude">
+    <test-case FilePath="external-dataset">
+      <compilation-unit name="s3/listing-metrics">
+        <placeholder name="adapter" value="S3" />
+        <output-dir compare="Text">s3/listing-metrics</output-dir>
+      </compilation-unit>
+    </test-case>
     <test-case FilePath="external-dataset">
       <compilation-unit name="common/include-exclude/bad-name-1">
         <placeholder name="adapter" value="S3" />

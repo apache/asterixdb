@@ -1,0 +1,62 @@
+distribute result [$$95] [cardinality: 5.0E11, doc-size: -2.0, op-cost: 0.0, total-cost: 1.2500199998474E11]
+-- DISTRIBUTE_RESULT  |PARTITIONED|
+  exchange [cardinality: 5.0E11, doc-size: -2.0, op-cost: 0.0, total-cost: 1.2500199998474E11]
+  -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+    assign [$$95] <- [{"U1": $$U1, "U2": $$U2, "augmentedUser1": $$113, "augmentedUser2": $$114, "augmentedUser3": object-add($$114, "favoriteColor", "Red"), "augmentedUser4": object-add(object-add($$114, "favoriteColor", "Red"), "favoriteDrink", "Wine")}] project: [$$95] [cardinality: 5.0E11, doc-size: -2.0, op-cost: 0.0, total-cost: 1.2500199998474E11]
+    -- ASSIGN  |PARTITIONED|
+      project ([$$U1, $$113, $$U2, $$114]) [cardinality: 5.0E11, doc-size: -2.0, op-cost: 0.0, total-cost: 1.2500199998474E11]
+      -- STREAM_PROJECT  |PARTITIONED|
+        exchange [cardinality: 5.0E11, doc-size: -2.0, op-cost: 0.0, total-cost: 1.2500199998474E11]
+        -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+          join (eq($$98, $$99)) [cardinality: 5.0E11, doc-size: -2.0, op-cost: 1.250005E11, total-cost: 1.2500199998474E11]
+          -- HYBRID_HASH_JOIN [$$98][$$99]  |PARTITIONED|
+            exchange [cardinality: 1000000.0, doc-size: -1.0, op-cost: 0.0, total-cost: 499992.37]
+            -- HASH_PARTITION_EXCHANGE [$$98]  |PARTITIONED|
+              assign [$$98] <- [to-bigint($$U1.getField("bestFriend"))] [cardinality: 1000000.0, doc-size: -1.0, op-cost: 0.0, total-cost: 499992.37]
+              -- ASSIGN  |PARTITIONED|
+                select (eq($$113.getField("name"), "John")) [cardinality: 1000000.0, doc-size: -1.0, op-cost: 0.0, total-cost: 499992.37]
+                -- STREAM_SELECT  |PARTITIONED|
+                  assign [$$113] <- [object-add($$U1, "favoriteColor", "Green")] [cardinality: 1000000.0, doc-size: -1.0, op-cost: 0.0, total-cost: 499992.37]
+                  -- ASSIGN  |PARTITIONED|
+                    assign [$$U1] <- [$$U2] project: [$$U1] [cardinality: 1000000.0, doc-size: -1.0, op-cost: 0.0, total-cost: 499992.37]
+                    -- ASSIGN  |PARTITIONED|
+                      exchange [cardinality: 1000000.0, doc-size: -1.0, op-cost: 0.0, total-cost: 499992.37]
+                      -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+                        replicate [cardinality: 1000000.0, doc-size: -1.0, op-cost: 0.0, total-cost: 499992.37]
+                        -- REPLICATE  |PARTITIONED|
+                          exchange [cardinality: 1000000.0, doc-size: -1.0, op-cost: 0.0, total-cost: 499992.37]
+                          -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+                            project ([$$U2]) [cardinality: 1000000.0, doc-size: -1.0, op-cost: 0.0, total-cost: 499992.37]
+                            -- STREAM_PROJECT  |PARTITIONED|
+                              exchange [cardinality: 1000000.0, doc-size: -1.0, op-cost: 0.0, total-cost: 499992.37]
+                              -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+                                data-scan []<-[$$97, $$U2] <- test.Users [cardinality: 1000000.0, doc-size: -1.0, op-cost: 0.0, total-cost: 499992.37]
+                                -- DATASOURCE_SCAN  |PARTITIONED|
+                                  exchange [cardinality: 0.0, doc-size: 0.0, op-cost: 0.0, total-cost: 0.0]
+                                  -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+                                    empty-tuple-source [cardinality: 0.0, doc-size: 0.0, op-cost: 0.0, total-cost: 0.0]
+                                    -- EMPTY_TUPLE_SOURCE  |PARTITIONED|
+            exchange [cardinality: 1000000.0, doc-size: -1.0, op-cost: 0.0, total-cost: 499992.37]
+            -- HASH_PARTITION_EXCHANGE [$$99]  |PARTITIONED|
+              select (eq($$114.getField("name"), "Sally")) [cardinality: 1000000.0, doc-size: -1.0, op-cost: 0.0, total-cost: 499992.37]
+              -- STREAM_SELECT  |PARTITIONED|
+                assign [$$99] <- [object-add(object-add($$114, "favoriteColor", "Red"), "favoriteDrink", "Wine").getField(0)] [cardinality: 1000000.0, doc-size: -1.0, op-cost: 0.0, total-cost: 499992.37]
+                -- ASSIGN  |PARTITIONED|
+                  assign [$$114] <- [object-add($$U2, "favoriteFood", "Pizza")] [cardinality: 1000000.0, doc-size: -1.0, op-cost: 0.0, total-cost: 499992.37]
+                  -- ASSIGN  |PARTITIONED|
+                    exchange [cardinality: 1000000.0, doc-size: -1.0, op-cost: 0.0, total-cost: 499992.37]
+                    -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+                      replicate [cardinality: 1000000.0, doc-size: -1.0, op-cost: 0.0, total-cost: 499992.37]
+                      -- REPLICATE  |PARTITIONED|
+                        exchange [cardinality: 1000000.0, doc-size: -1.0, op-cost: 0.0, total-cost: 499992.37]
+                        -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+                          project ([$$U2]) [cardinality: 1000000.0, doc-size: -1.0, op-cost: 0.0, total-cost: 499992.37]
+                          -- STREAM_PROJECT  |PARTITIONED|
+                            exchange [cardinality: 1000000.0, doc-size: -1.0, op-cost: 0.0, total-cost: 499992.37]
+                            -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+                              data-scan []<-[$$97, $$U2] <- test.Users [cardinality: 1000000.0, doc-size: -1.0, op-cost: 0.0, total-cost: 499992.37]
+                              -- DATASOURCE_SCAN  |PARTITIONED|
+                                exchange [cardinality: 0.0, doc-size: 0.0, op-cost: 0.0, total-cost: 0.0]
+                                -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+                                  empty-tuple-source [cardinality: 0.0, doc-size: 0.0, op-cost: 0.0, total-cost: 0.0]
+                                  -- EMPTY_TUPLE_SOURCE  |PARTITIONED|

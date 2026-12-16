@@ -20,6 +20,8 @@ package org.apache.hyracks.cloud.filesystem;
 
 import java.io.File;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 import javax.swing.filechooser.FileSystemView;
@@ -55,5 +57,24 @@ public class PhysicalDriveTest {
         drive.computeAndCheckIsPressuredQuietly();
         Assert.assertEquals(allocated / 2, drive.getAllocatedCapacity(), 1);
         Assert.assertEquals(allocated / 4, drive.getPressureCapacity(), 1);
+    }
+
+    @Test
+    public void eachCheckMeasuresAgainOnceTheLastMeasurementIsOverASecondOld() throws Exception {
+        List<IODeviceHandle> devices = List.of(new IODeviceHandle(new File(".").getAbsoluteFile(), null));
+        AtomicLong used = new AtomicLong();
+        AtomicLong now = new AtomicLong();
+        PhysicalDrive drive =
+                new PhysicalDrive(devices, () -> 0.5d, () -> 0.8d, () -> 0L, drives -> used.get(), now::get);
+
+        used.set(drive.getPressureCapacity() + 1);
+        now.addAndGet(TimeUnit.SECONDS.toNanos(1));
+        Assert.assertTrue("a measurement a second old is still recent", drive.hasSpace());
+        now.incrementAndGet();
+        Assert.assertFalse(drive.isUnpressured());
+
+        used.set(0);
+        now.addAndGet(TimeUnit.MILLISECONDS.toNanos(1100));
+        Assert.assertTrue(drive.hasSpace());
     }
 }

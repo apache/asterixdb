@@ -1,0 +1,3 @@
+/"physical-operator"\s*:\s*"NESTED_LOOP"/
+/"id"\s*:\s*"ANID:0"[^}]*?"bytes-written"\s*:\s*"128 KiB"/
+/"id"\s*:\s*"ANID:1"[^}]*?"bytes-read"\s*:\s*"128 KiB"/

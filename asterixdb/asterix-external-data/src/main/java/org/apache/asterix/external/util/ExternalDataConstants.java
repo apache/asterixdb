@@ -463,6 +463,11 @@ public class ExternalDataConstants {
         // that should have been returned, which is what earns it a switch of its own.
         public static final String VARIANT_STATS_PUSHDOWN = "variantStatsPushdown";
         public static final boolean DEFAULT_VARIANT_STATS_PUSHDOWN = true;
+        // Within stats pushdown, pruning on timestamp, date and time literals has its own switch: it rests on more
+        // assumptions than a numeric comparison (millisecond truncation, the configured timezone, nanosecond bounds),
+        // so it can be turned off on its own without losing pruning on numbers and strings.
+        public static final String VARIANT_TEMPORAL_STATS_PUSHDOWN = "variantTemporalStatsPushdown";
+        public static final boolean DEFAULT_VARIANT_TEMPORAL_STATS_PUSHDOWN = true;
 
         // Splitting changes neither which rows are returned nor which files are read -- only how the same work is
         // divided across partitions -- so unlike the two flags above it cannot drop a row. It still gets a switch

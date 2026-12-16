@@ -297,11 +297,17 @@ public class QueryColumnMetadata extends AbstractColumnImmutableReadMetadata {
     }
 
     protected static void logSchema(String jobId, ObjectSchemaNode root, String schemaSource,
-            IFieldNamesDictionary fieldNamesDictionary) throws HyracksDataException {
+            IFieldNamesDictionary fieldNamesDictionary) {
         if (jobId != null && LOGGER.isDebugEnabled() && System.nanoTime() % LOG_PROBABILITY == 0) {
-            SchemaJSONBuilderVisitor schemaBuilder = new SchemaJSONBuilderVisitor(fieldNamesDictionary);
-            String schema = LogRedactionUtil.userData(schemaBuilder.build(root));
-            LOGGER.debug("Queried {} schema [{}]: {}", schemaSource, jobId, schema);
+            // Diagnostics only: a schema that cannot be rendered must not fail the query
+            try {
+                SchemaJSONBuilderVisitor schemaBuilder = new SchemaJSONBuilderVisitor(fieldNamesDictionary);
+                String schema = LogRedactionUtil.userData(schemaBuilder.build(root));
+                LOGGER.debug("Queried {} schema [{}]: {}", schemaSource, jobId, schema);
+            } catch (Exception e) {
+                LOGGER.warn("Unable to log the queried {} schema [{}]: {}", schemaSource, jobId,
+                        LogRedactionUtil.userData(String.valueOf(e)));
+            }
         }
     }
 }

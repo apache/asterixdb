@@ -115,11 +115,14 @@ public class TestConstants {
         public static final String NO_SCHEMA_ID_SNAPSHOT_1_ID_PLACEHOLDER = "%NO_SCHEMA_ID_SNAPSHOT_1_ID%";
         public static final String RENAMED_VARIANT_PRE_RENAME_SNAPSHOT_ID_PLACEHOLDER =
                 "%RENAMED_VARIANT_PRE_RENAME_SNAPSHOT_ID%";
+        public static final String REQUESTED_FIELDS_EVOLVED_SNAPSHOT_1_ID_PLACEHOLDER =
+                "%REQUESTED_FIELDS_EVOLVED_SNAPSHOT_1_ID%";
         public static long snapshot1SnapshotIdValue;
         public static long snapshot1TimestampLongValue;
         public static String snapshot2TimestampDatetimeValue;
         public static String snapshot3TimestampDateValue;
         public static long noSchemaIdSnapshot1IdValue;
+        public static long requestedFieldsEvolvedSnapshot1IdValue;
         public static long renamedVariantPreRenameSnapshotIdValue;
     }
 }

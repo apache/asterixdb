@@ -143,4 +143,13 @@ public final class CollapseDetectorSettings {
         promoteMaxTotal = (Integer) config.apply(Option.STORAGE_COLUMN_COLLAPSE_PROMOTE_MAX_TOTAL);
         coldVisits = Math.max(MIN_COLD_VISITS, (int) Math.ceil(Math.log(1e-12) / Math.log(1 - promoteMinDensity)));
     }
+
+    /**
+     * The most names one window may mint before its node collapses, however it began: a whole fast streak's worth
+     * ({@link #growingWindowsLimit} windows of {@link #windowMaxNewNames}). Long: both are user settings, and an int
+     * product that wraps negative would collapse on the first new name.
+     */
+    public long wideWindowNames() {
+        return (long) windowMaxNewNames * growingWindowsLimit;
+    }
 }

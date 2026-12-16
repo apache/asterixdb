@@ -31,6 +31,8 @@ import org.apache.hyracks.api.dataflow.value.IBinaryComparator;
 import org.apache.hyracks.api.dataflow.value.INormalizedKeyComputer;
 import org.apache.hyracks.api.dataflow.value.RecordDescriptor;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
+import org.apache.hyracks.api.job.profiling.IOperatorStats;
+import org.apache.hyracks.api.job.profiling.NoOpOperatorStats;
 import org.apache.hyracks.dataflow.common.comm.util.FrameUtils;
 import org.apache.hyracks.dataflow.common.io.GeneratedRunFileReader;
 import org.apache.hyracks.dataflow.common.io.RunFileReader;
@@ -56,6 +58,7 @@ public abstract class AbstractExternalSortRunMerger {
     private VSizeFrame outputFrame;
     private boolean first;
     private static final Logger LOGGER = LogManager.getLogger();
+    private IOperatorStats stats = NoOpOperatorStats.INSTANCE;
 
     public AbstractExternalSortRunMerger(IHyracksTaskContext ctx, List<GeneratedRunFileReader> runs,
             IBinaryComparator[] comparators, INormalizedKeyComputer nmkComputer, RecordDescriptor recordDesc,
@@ -81,6 +84,9 @@ public abstract class AbstractExternalSortRunMerger {
     public void process(IFrameWriter finalWriter) throws HyracksDataException {
         try {
             createReusableObjects();
+            for (RunFileReader run : runs) {
+                run.setStats(stats);
+            }
             int stop = runs.size();
             currentGenerationRunAvailable.set(0, stop);
             int numberOfPasses = 1;
@@ -100,6 +106,7 @@ public abstract class AbstractExternalSortRunMerger {
                         }
                     } else {
                         RunFileWriter mergeFileWriter = prepareIntermediateMergeRunFile();
+                        mergeFileWriter.setStats(stats);
                         IFrameWriter mergeResultWriter = prepareIntermediateMergeResultWriter(mergeFileWriter);
 
                         try {
@@ -112,6 +119,7 @@ public abstract class AbstractExternalSortRunMerger {
                             mergeResultWriter.close();
                         }
                         reader = mergeFileWriter.createDeleteOnCloseReader();
+                        reader.setStats(stats);
                     }
                     runs.add(reader);
 
@@ -232,4 +240,7 @@ public abstract class AbstractExternalSortRunMerger {
 
     protected abstract int[] getSortFields();
 
+    public void setStats(IOperatorStats stats) {
+        this.stats = stats != null ? stats : NoOpOperatorStats.INSTANCE;
+    }
 }

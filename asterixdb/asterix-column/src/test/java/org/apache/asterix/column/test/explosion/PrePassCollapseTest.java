@@ -66,7 +66,8 @@ public class PrePassCollapseTest {
         NoWriteFlushColumnMetadata prePass = NoWriteFlushColumnMetadata.createMutableMetadata(
                 DefaultOpenFieldType.NESTED_OPEN_RECORD_TYPE, null, 0, false,
                 new ColumnValuesWriterFactory(multiPageOpRef), multiPageOpRef, md.serializeColumnsMetadata());
-        NoWriteColumnTransformer transformer = new NoWriteColumnTransformer(prePass, prePass.getRoot(), null);
+        NoWriteColumnTransformer transformer =
+                new NoWriteColumnTransformer(prePass, prePass.getRoot(), null, Long.MAX_VALUE);
         int columns = prePass.getNumberOfColumns();
         RecordLazyVisitablePointable pointable = new RecordLazyVisitablePointable(true);
         for (IValueReference record : ColumnFlushHarness.parse(keyedRecords(200, 100))) {

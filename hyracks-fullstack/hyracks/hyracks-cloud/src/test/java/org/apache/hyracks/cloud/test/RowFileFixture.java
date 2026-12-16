@@ -23,7 +23,6 @@ import static org.apache.hyracks.storage.common.buffercache.IBufferCache.RESERVE
 import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.nio.ByteBuffer;
-import java.nio.file.Files;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
@@ -45,6 +44,7 @@ import org.apache.hyracks.storage.common.buffercache.ICachedPage;
 import org.apache.hyracks.storage.common.buffercache.IFIFOPageWriter;
 import org.apache.hyracks.storage.common.buffercache.NoOpPageWriteCallback;
 import org.apache.hyracks.storage.common.buffercache.context.IBufferCacheReadContext;
+import org.apache.hyracks.storage.common.buffercache.context.IBufferCacheWriteContext;
 import org.apache.hyracks.storage.common.buffercache.context.read.DefaultBufferCacheReadContextProvider;
 import org.apache.hyracks.storage.common.buffercache.context.write.DefaultBufferCacheWriteContext;
 import org.apache.hyracks.storage.common.compression.SnappyCompressorDecompressor;
@@ -79,6 +79,15 @@ public final class RowFileFixture {
      * {@code extraBlockPageId + FRAMES - 1}, and makes the file's bytes its cloud copy.
      */
     public FileReference write(boolean compressed, int extraBlockPageId) throws IOException {
+        return write(compressed, extraBlockPageId, DefaultBufferCacheWriteContext.INSTANCE);
+    }
+
+    /**
+     * As {@link #write(boolean, int)}, but writes every page but the last through {@code context}; the last page is
+     * written locally, as a B-tree's metadata pages are. The cloud copy is what the writes sent to cloud storage.
+     */
+    public FileReference write(boolean compressed, int extraBlockPageId, IBufferCacheWriteContext context)
+            throws IOException {
         FileReference file = ioManager.resolve("component-" + compressed + "-" + extraBlockPageId + "-" + files++);
         if (compressed) {
             file = new CompressedFileReference(file.getDeviceHandle(), SnappyCompressorDecompressor.INSTANCE,
@@ -90,6 +99,8 @@ public final class RowFileFixture {
             bufferCache.openFile(fileId);
             ICompressedPageWriter lafWriter = bufferCache.getCompressedPageWriter(fileId);
             IFIFOPageWriter writer = bufferCache.createFIFOWriter(NoOpPageWriteCallback.INSTANCE,
+                    HaltOnFailureCallback.INSTANCE, context);
+            IFIFOPageWriter lastPageWriter = bufferCache.createFIFOWriter(NoOpPageWriteCallback.INSTANCE,
                     HaltOnFailureCallback.INSTANCE, DefaultBufferCacheWriteContext.INSTANCE);
             writeOrdinaryPage(bufferCache, lafWriter, writer, fileId, 0);
             for (int pageId = LARGE_PAGE_ID + 1; pageId < extraBlockPageId; pageId++) {
@@ -100,13 +111,13 @@ public final class RowFileFixture {
             lafWriter.prepareWrite(page);
             page.getBuffer().put(0, largePage());
             writer.write(page);
-            writeOrdinaryPage(bufferCache, lafWriter, writer, fileId, extraBlockPageId + FRAMES - 1);
+            writeOrdinaryPage(bufferCache, lafWriter, lastPageWriter, fileId, extraBlockPageId + FRAMES - 1);
             lafWriter.endWriting();
             bufferCache.closeFile(fileId);
         } finally {
             bufferCache.close();
         }
-        ioManager.remote.put(file.getRelativePath(), Files.readAllBytes(file.getFile().toPath()));
+        ioManager.remote.put(file.getRelativePath(), ioManager.uploaded.get(file.getRelativePath()));
         return file;
     }
 

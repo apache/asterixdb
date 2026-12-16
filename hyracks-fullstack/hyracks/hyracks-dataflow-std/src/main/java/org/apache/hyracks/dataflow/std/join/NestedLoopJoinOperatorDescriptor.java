@@ -19,6 +19,8 @@
 
 package org.apache.hyracks.dataflow.std.join;
 
+import static org.apache.hyracks.dataflow.std.util.ProfilingUtils.profiling;
+
 import java.nio.ByteBuffer;
 
 import org.apache.hyracks.api.comm.VSizeFrame;
@@ -36,6 +38,8 @@ import org.apache.hyracks.api.dataflow.value.RecordDescriptor;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.job.IOperatorDescriptorRegistry;
 import org.apache.hyracks.api.job.JobId;
+import org.apache.hyracks.api.job.profiling.IOperatorStats;
+import org.apache.hyracks.api.job.profiling.NoOpOperatorStats;
 import org.apache.hyracks.dataflow.common.comm.io.FrameTupleAccessor;
 import org.apache.hyracks.dataflow.common.comm.util.FrameUtils;
 import org.apache.hyracks.dataflow.std.base.AbstractActivityNode;
@@ -118,12 +122,14 @@ public class NestedLoopJoinOperatorDescriptor extends AbstractOperatorDescriptor
             return new AbstractUnaryInputSinkOperatorNodePushable() {
                 private JoinCacheTaskState state;
                 private VSizeFrame inFrame;
+                private IOperatorStats stats = NoOpOperatorStats.INSTANCE;
 
                 @Override
                 public void open() throws HyracksDataException {
                     state = new JoinCacheTaskState(jobletCtx.getJobId(), new TaskId(getActivityId(), partition));
                     state.joiner = new NestedLoopJoin(jobletCtx, new FrameTupleAccessor(rd0),
                             new FrameTupleAccessor(rd1), memSize, isLeftOuter, nullWriters1);
+                    state.joiner.setStats(stats);
                     inFrame = new VSizeFrame(ctx);
                 }
 
@@ -148,6 +154,11 @@ public class NestedLoopJoinOperatorDescriptor extends AbstractOperatorDescriptor
                 public void fail() throws HyracksDataException {
                     // No variables to update.
                 }
+
+                @Override
+                public void setOperatorStats(IOperatorStats stats) {
+                    this.stats = profiling(ctx) && stats != null ? stats : NoOpOperatorStats.INSTANCE;
+                }
             };
         }
     }
@@ -165,12 +176,14 @@ public class NestedLoopJoinOperatorDescriptor extends AbstractOperatorDescriptor
             return new AbstractUnaryInputUnaryOutputOperatorNodePushable() {
                 private JoinCacheTaskState state;
                 boolean failed = false;
+                private IOperatorStats stats = NoOpOperatorStats.INSTANCE;
 
                 @Override
                 public void open() throws HyracksDataException {
                     state = (JoinCacheTaskState) ctx.getStateObject(
                             new TaskId(new ActivityId(getOperatorId(), JOIN_CACHE_ACTIVITY_ID), partition));
                     state.joiner.setComparator(comparatorFactory.createTuplePairComparator(ctx));
+                    state.joiner.setStats(stats);
                     writer.open();
                 }
 
@@ -204,6 +217,11 @@ public class NestedLoopJoinOperatorDescriptor extends AbstractOperatorDescriptor
                 public void fail() throws HyracksDataException {
                     failed = true;
                     writer.fail();
+                }
+
+                @Override
+                public void setOperatorStats(IOperatorStats stats) {
+                    this.stats = profiling(ctx) && stats != null ? stats : NoOpOperatorStats.INSTANCE;
                 }
 
                 private void closeOnFail() {

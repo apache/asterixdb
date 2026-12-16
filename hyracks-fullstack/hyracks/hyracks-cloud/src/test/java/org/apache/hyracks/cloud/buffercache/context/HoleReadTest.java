@@ -30,9 +30,13 @@ import static org.apache.hyracks.cloud.test.RowFileFixture.ordinaryPage;
 import static org.apache.hyracks.cloud.test.RowFileFixture.read;
 import static org.apache.hyracks.storage.common.buffercache.IBufferCache.RESERVED_HEADER_BYTES;
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.channels.ClosedByInterruptException;
+import java.nio.channels.FileChannel;
 import java.nio.file.Files;
+import java.nio.file.StandardOpenOption;
 import java.util.Collections;
 import java.util.List;
 
@@ -46,6 +50,7 @@ import org.apache.hyracks.storage.common.buffercache.context.IBufferCacheReadCon
 import org.apache.hyracks.storage.common.buffercache.context.read.DefaultBufferCacheReadContextProvider;
 import org.junit.After;
 import org.junit.Assert;
+import org.junit.Assume;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
@@ -203,6 +208,89 @@ public class HoleReadTest {
                 fixture.readPage(file, new DefaultCloudReadContext(drive(false), 100 * SLOT), 0, 1));
         Assert.assertArrayEquals(new long[] { 0, SLOT }, ioManager.cloudRequests.get(0));
         Assert.assertTrue(ioManager.localWrites.isEmpty());
+    }
+
+    @Test
+    public void aPageThatCannotBeSavedForLackOfSpaceIsStillReturned() throws Exception {
+        FileReference file = fixture.writeAndHole(false, NON_CONTIGUOUS);
+        ioManager.writeFailure = size -> noSpace();
+        Assert.assertArrayEquals(ordinaryPage(0), fixture.readPage(file, readAhead(5 * SLOT), 0, 1));
+        byte[] local = Files.readAllBytes(file.getFile().toPath());
+        Assert.assertArrayEquals("the local copy must still be a hole", new byte[local.length], local);
+    }
+
+    @Test
+    public void aPageWhoseHeaderCannotBeSavedIsReturnedWholeAndLeftAHole() throws Exception {
+        FileReference file = fixture.writeAndHole(false, NON_CONTIGUOUS);
+        // the body is saved, then the header, which commits the page, fails
+        ioManager.writeFailure = size -> size == RESERVED_HEADER_BYTES ? noSpace() : null;
+        Assert.assertArrayEquals(ordinaryPage(0), fixture.readPage(file, cloudContext(true), 0, 1));
+        assertStillAHole(file, 0, 1, ordinaryPage(0));
+    }
+
+    @Test
+    public void aLargePageThatCannotBeSavedForLackOfSpaceIsStillReturned() throws Exception {
+        for (boolean compressed : new boolean[] { false, true }) {
+            for (boolean onlyTheHeaderFails : new boolean[] { false, true }) {
+                FileReference file = fixture.writeAndHole(compressed, NON_CONTIGUOUS);
+                ioManager.writeFailure =
+                        size -> !onlyTheHeaderFails || size == RESERVED_HEADER_BYTES ? noSpace() : null;
+                Assert.assertArrayEquals(largePage(), readLargePage(file, cloudContext(true)));
+                assertStillAHole(file, LARGE_PAGE_ID, FRAMES, largePage());
+            }
+        }
+    }
+
+    @Test
+    public void aWriteFailureOtherThanNoSpaceStillFailsTheRead() throws Exception {
+        FileReference file = fixture.writeAndHole(false, NON_CONTIGUOUS);
+        ioManager.writeFailure = size -> new IOException("Input/output error");
+        try {
+            fixture.readPage(file, cloudContext(true), 0, 1);
+            Assert.fail("only a full disk may be ignored");
+        } catch (HyracksDataException e) {
+            Assert.assertFalse(BufferCacheCloudReadContextUtil.isNoSpaceLeft(e));
+        }
+    }
+
+    @Test
+    public void aFullDiskIsRecognisedFromTheErrorTheJdkReports() throws Exception {
+        File full = new File("/dev/full");
+        Assume.assumeTrue("needs a device that is always full", full.exists());
+        try (FileChannel channel = FileChannel.open(full.toPath(), StandardOpenOption.WRITE)) {
+            channel.write(ByteBuffer.allocate(PAGE_SIZE));
+            Assert.fail("a write to " + full + " must fail");
+        } catch (IOException e) {
+            Assert.assertTrue(e.toString(),
+                    BufferCacheCloudReadContextUtil.isNoSpaceLeft(HyracksDataException.create(e)));
+        }
+    }
+
+    @Test
+    public void aWriteFailureIsTakenForAFullDiskWhenTheDriveHasLessRoomThanTheWriteNeeded() {
+        // ENOSPC as reported under another locale
+        HyracksDataException translated =
+                HyracksDataException.create(new IOException("No queda espacio en el dispositivo"));
+        Assert.assertTrue(BufferCacheCloudReadContextUtil.isFull(translated, () -> SLOT - 1, SLOT));
+        Assert.assertFalse(BufferCacheCloudReadContextUtil.isFull(translated, () -> SLOT, SLOT));
+        Assert.assertTrue(BufferCacheCloudReadContextUtil
+                .isFull(HyracksDataException.create(new IOException("Disk quota exceeded")), () -> SLOT, SLOT));
+        Assert.assertFalse("an interrupted write is not a full disk", BufferCacheCloudReadContextUtil
+                .isFull(HyracksDataException.create(new ClosedByInterruptException()), () -> 0, SLOT));
+    }
+
+    /**
+     * Reads the page again, with the disk no longer full: a page that is still a hole is read from the cloud storage
+     */
+    private void assertStillAHole(FileReference file, int pageId, int frames, byte[] expected) throws Exception {
+        ioManager.writeFailure = size -> null;
+        ioManager.cloudRequests.clear();
+        Assert.assertArrayEquals(expected, fixture.readPage(file, cloudContext(true), pageId, frames));
+        Assert.assertFalse("the page must still be a hole", ioManager.cloudRequests.isEmpty());
+    }
+
+    private static IOException noSpace() {
+        return new IOException("No space left on device");
     }
 
     private static IBufferCacheReadContext readAhead(long size) {

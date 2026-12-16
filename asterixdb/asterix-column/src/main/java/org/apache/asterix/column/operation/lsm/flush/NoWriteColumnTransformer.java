@@ -43,13 +43,32 @@ public class NoWriteColumnTransformer
     private int currentBatchVersion;
     private int beforeTransformColumnsCount = 0;
     private AbstractSchemaNestedNode currentParent;
+    /** New names one tuple may mint in an object before the rest are counted as its map's; see {@link #visit}. */
+    private final long wideWindowNames;
+    /** The tuple being sized, numbered by the schema copy: a node counts the names each tuple mints in it. */
+    private long currentTuple;
+    private boolean collapsedForSizing;
 
+    /**
+     * @param wideWindowNames the flush's bound on the names one tuple mints in a node before it collapses
+     *            ({@link FlushColumnMetadata#getWideDocumentNames}), or {@link Long#MAX_VALUE} when the flush never
+     *            collapses
+     */
     public NoWriteColumnTransformer(NoWriteFlushColumnMetadata columnMetadata, ObjectSchemaNode root,
-            ObjectSchemaNode metaRoot) {
+            ObjectSchemaNode metaRoot, long wideWindowNames) {
         this.columnMetadata = columnMetadata;
         this.root = root;
         this.metaColumnCount = metaRoot != null ? metaRoot.getNumberOfColumns() : 0;
+        this.wideWindowNames = wideWindowNames;
         currentBatchVersion = 1;
+    }
+
+    /**
+     * Whether a visit has routed an object's names to a map that the flush schema may not have created: the sizing
+     * schema then no longer matches the flush's, and must be copied anew before the next tuple.
+     */
+    public boolean isCollapsedForSizing() {
+        return collapsedForSizing;
     }
 
     /**
@@ -60,6 +79,7 @@ public class NoWriteColumnTransformer
      */
     public int transform(RecordLazyVisitablePointable pointable) throws HyracksDataException {
         beforeTransformColumnsCount = getNumberOfVisitedColumnsInBatch();
+        currentTuple = columnMetadata.nextTupleNumber();
         pointable.accept(this, root);
         return 0;
     }
@@ -87,14 +107,37 @@ public class NoWriteColumnTransformer
             objectNode.needAllColumns(false);
         }
 
+        /*
+         * This schema never decides a collapse; the flush's own detector does, as the flush writes the tuple, after this
+         * pass has sized it. Counted as columns here, one document of a hundred thousand new names would ask for a
+         * hundred thousand column buffers the flush never uses, more than the pool holds. But the flush also collapses
+         * a node once the tuple has minted wideWindowNames names in it, over all its visits of the node (see
+         * ColumnTransformer), and this pass applies the same bound at the same points: before each field written, and
+         * once the visit's fields are done. Names its detector routes to the map sooner only leave this count high.
+         * What this pass cannot foresee is a detector collapse after the visit's last new name: the flush then builds
+         * the map entry-less, a key and a missing item, two columns this count lacks until the copy is taken anew.
+         */
+        objectNode.onTupleVisit(currentTuple);
         for (int i = 0; i < pointable.getNumberOfChildren(); i++) {
             pointable.nextChild();
             IValueReference fieldName = pointable.getFieldName();
             ATypeTag childTypeTag = pointable.getChildTypeTag();
-            if (childTypeTag != ATypeTag.MISSING && objectNode.routesToMap(fieldName, columnMetadata)) {
+            if (childTypeTag == ATypeTag.MISSING) {
+                // The flush writes no MISSING field, and checks the bound only before a field it writes
+                continue;
+            }
+            if (!objectNode.isCollapsed() && objectNode.getTupleMintedNames() >= wideWindowNames) {
+                objectNode.collapseForSizing();
+                collapsedForSizing = true;
+            }
+            if (objectNode.routesToMap(fieldName, columnMetadata)) {
                 newDiscoveredColumns += visitMapEntry(objectNode, pointable.getChildVisitablePointable(), childTypeTag);
-            } else if (childTypeTag != ATypeTag.MISSING) {
+            } else {
+                int childrenBefore = objectNode.getChildren().size();
                 AbstractSchemaNode childNode = objectNode.getOrCreateChild(fieldName, childTypeTag, columnMetadata);
+                if (objectNode.getChildren().size() > childrenBefore) {
+                    objectNode.onTupleNameMinted();
+                }
                 acceptActualNode(pointable.getChildVisitablePointable(), childNode);
                 int childDiscoveredColumns = childNode.getNewDiscoveredColumns();
                 if (childNode.formerChildNullVersion() == currentBatchVersion) {
@@ -108,6 +151,16 @@ public class NoWriteColumnTransformer
                 childNode.setNewDiscoveredColumns(0);
                 currentParent.incrementColumns(childNode.getDeltaColumnsChanged());
             }
+        }
+
+        if (!objectNode.isCollapsed() && objectNode.getTupleMintedNames() >= wideWindowNames) {
+            // As the flush does once the visit's fields are done (ColumnTransformer)
+            objectNode.collapseForSizing();
+            collapsedForSizing = true;
+        }
+        if (objectNode.isCollapsed() && objectNode.getMapNode() == null) {
+            // The flush builds this map entry-less: the node collapsed, and no key has routed to it (ColumnTransformer)
+            newDiscoveredColumns += visitEmptyMap(objectNode);
         }
 
         if (pointable.getNumberOfChildren() == 0) {
@@ -219,7 +272,8 @@ public class NoWriteColumnTransformer
      */
     private int visitMapEntry(ObjectSchemaNode objectNode, AbstractLazyVisitablePointable value, ATypeTag typeTag)
             throws HyracksDataException {
-        MapSchemaNode map = objectNode.getMapNode();
+        // Created here when the node collapsed for sizing, or collapsed in the flush schema before its map's first entry.
+        MapSchemaNode map = objectNode.getOrCreateMapNode(columnMetadata);
         AbstractSchemaNestedNode previousParent = currentParent;
         currentParent = map;
         if (map.getVisitedBatchVersion() != currentBatchVersion) {
@@ -237,6 +291,27 @@ public class NoWriteColumnTransformer
         int newDiscoveredColumns = map.getNumberOfColumns() - map.getNumberOfVisitedColumnsInBatch();
         map.setNumberOfVisitedColumnsInBatch(map.getNumberOfColumns());
         currentParent = previousParent;
+        objectNode.incrementColumns(map.getDeltaColumnsChanged());
+        return newDiscoveredColumns;
+    }
+
+    /**
+     * Counts the map the flush builds, with no entry, for a node that collapsed before any key routed to it: its key
+     * column and a missing item. A later key of another type makes that item a union, a column more than the key alone.
+     *
+     * @return the columns of the map this batch had not counted yet
+     */
+    private int visitEmptyMap(ObjectSchemaNode objectNode) throws HyracksDataException {
+        MapSchemaNode map = objectNode.getOrCreateMapNode(columnMetadata);
+        if (map.getVisitedBatchVersion() != currentBatchVersion) {
+            map.setVisitedBatchVersion(currentBatchVersion);
+            map.setNumberOfVisitedColumnsInBatch(0);
+            map.setMissingInitiallyInBatch(false);
+            map.needAllColumns(false);
+        }
+        map.getOrCreateItem(ATypeTag.MISSING, columnMetadata);
+        int newDiscoveredColumns = map.getNumberOfColumns() - map.getNumberOfVisitedColumnsInBatch();
+        map.setNumberOfVisitedColumnsInBatch(map.getNumberOfColumns());
         objectNode.incrementColumns(map.getDeltaColumnsChanged());
         return newDiscoveredColumns;
     }

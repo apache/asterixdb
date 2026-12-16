@@ -65,6 +65,16 @@ public class HttpFunctionConnectionManagerTest {
                     .getBytes(StandardCharsets.US_ASCII);
     private static final String UNREADABLE_CERTIFICATE =
             "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n";
+    // any readable certificate: it is only trusted, by requests over plain HTTP that never check it
+    private static final String CERTIFICATE = String.join("\n", "-----BEGIN CERTIFICATE-----",
+            "MIIBUTCB+KADAgECAggxBTH93Sc6kzAKBggqhkjOPQQDAjAUMRIwEAYDVQQDEwkx",
+            "MjcuMC4wLjEwIBcNMjYxMTA5MjAxOTA1WhgPMjEyNjEwMTYyMDE5MDVaMBQxEjAQ",
+            "BgNVBAMTCTEyNy4wLjAuMTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABHnNSvgh",
+            "kUlVlzs7WxjekuGCWnTP1LwHFiM0KJjxIg0eeQc2/guaxN3Xa3vrBRH5mgOBoRmG",
+            "R0oWS4X8otn0RLejMjAwMB0GA1UdDgQWBBQKBDoFywwkCxcfctfZVZivU7UfhDAP",
+            "BgNVHREECDAGhwR/AAABMAoGCCqGSM49BAMCA0gAMEUCIHRTVnKlOW/AF/zhhaqc",
+            "t8j3Ab29/4U6mjqRv7cFmA4SAiEAtKtOvva8FwlE8WC8WZo2Jn8pB+IY/cuHcsQ+", "qX7PRcM=",
+            "-----END CERTIFICATE-----");
 
     // accepts connections and never answers, as an endpoint that hangs does
     private ServerSocket server;
@@ -180,6 +190,27 @@ public class HttpFunctionConnectionManagerTest {
     }
 
     @Test
+    public void connectionIsReusedOnlyByRequestsOfTheSameTrust() throws Exception {
+        try (ServerSocket keepAlive = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {
+            AtomicInteger keepAliveConnections = new AtomicInteger();
+            Thread acceptor = new Thread(() -> answerAll(keepAlive, keepAliveConnections));
+            acceptor.setDaemon(true);
+            acceptor.start();
+            String keepAliveUrl = "http://127.0.0.1:" + keepAlive.getLocalPort() + "/ok";
+            for (int round = 0; round < 2; round++) {
+                // the authorities of the JVM, those of the certificate alone, and both
+                assertEquals(HttpStatus.SC_OK,
+                        get(keepAliveUrl, HttpFunctionConnectionManager.createContext(null, null)));
+                assertEquals(HttpStatus.SC_OK,
+                        get(keepAliveUrl, HttpFunctionConnectionManager.createContext(CERTIFICATE, null)));
+                assertEquals(HttpStatus.SC_OK,
+                        get(keepAliveUrl, HttpFunctionConnectionManager.createContext(CERTIFICATE, true, null)));
+                assertEquals(3, keepAliveConnections.get());
+            }
+        }
+    }
+
+    @Test
     public void unreadableCertificateIsAnInvalidOption() {
         try {
             HttpFunctionConnectionManager.createContext(UNREADABLE_CERTIFICATE, null);
@@ -267,7 +298,12 @@ public class HttpFunctionConnectionManagerTest {
     }
 
     private int get(String url) throws HyracksDataException {
-        return execute(new HttpGet(url), LONG_TIMEOUT_MILLIS, response -> response.getStatusLine().getStatusCode());
+        return get(url, HttpClientContext.create());
+    }
+
+    private int get(String url, HttpClientContext context) throws HyracksDataException {
+        return execute(client, new HttpGet(url), context, LONG_TIMEOUT_MILLIS,
+                response -> response.getStatusLine().getStatusCode());
     }
 
     private <T> T execute(HttpGet request, long timeoutMillis, ResponseHandler<T> handler) throws HyracksDataException {
@@ -276,9 +312,52 @@ public class HttpFunctionConnectionManagerTest {
 
     private static <T> T execute(CloseableHttpClient client, HttpGet request, long timeoutMillis,
             ResponseHandler<T> handler) throws HyracksDataException {
-        return HttpFunctionConnectionManager.execute(client, request, HttpClientContext.create(),
+        return execute(client, request, HttpClientContext.create(), timeoutMillis, handler);
+    }
+
+    private static <T> T execute(CloseableHttpClient client, HttpGet request, HttpClientContext context,
+            long timeoutMillis, ResponseHandler<T> handler) throws HyracksDataException {
+        return HttpFunctionConnectionManager.execute(client, request, context,
                 System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis), handler, null,
                 request.getURI().toString(), (int) TimeUnit.MILLISECONDS.toSeconds(timeoutMillis));
+    }
+
+    // answers every request on each connection and keeps it open, as a server that keeps connections alive does
+    private static void answerAll(ServerSocket server, AtomicInteger connections) {
+        while (!server.isClosed()) {
+            Socket socket;
+            try {
+                socket = server.accept();
+            } catch (IOException e) {
+                return;
+            }
+            connections.incrementAndGet();
+            Thread answerer = new Thread(() -> {
+                try (socket) {
+                    while (readRequestHead(socket.getInputStream())) {
+                        socket.getOutputStream().write(KEEP_ALIVE_RESPONSE);
+                        socket.getOutputStream().flush();
+                    }
+                } catch (IOException e) {
+                    // the client closed the connection
+                }
+            });
+            answerer.setDaemon(true);
+            answerer.start();
+        }
+    }
+
+    // reads a request up to the end of its headers, which ends a GET; false if the connection ended first
+    private static boolean readRequestHead(InputStream in) throws IOException {
+        int matched = 0;
+        while (matched < REQUEST_HEADERS_END.length) {
+            int b = in.read();
+            if (b < 0) {
+                return false;
+            }
+            matched = b == REQUEST_HEADERS_END[matched] ? matched + 1 : (b == REQUEST_HEADERS_END[0] ? 1 : 0);
+        }
+        return true;
     }
 
     // answers one request on each connection, announcing that it keeps it open, then closes it without a word, as
@@ -287,15 +366,7 @@ public class HttpFunctionConnectionManagerTest {
         while (!server.isClosed()) {
             try (Socket socket = server.accept()) {
                 connections.incrementAndGet();
-                InputStream in = socket.getInputStream();
-                int matched = 0;
-                while (matched < REQUEST_HEADERS_END.length) {
-                    int b = in.read();
-                    if (b < 0) {
-                        break;
-                    }
-                    matched = b == REQUEST_HEADERS_END[matched] ? matched + 1 : (b == REQUEST_HEADERS_END[0] ? 1 : 0);
-                }
+                readRequestHead(socket.getInputStream());
                 socket.getOutputStream().write(KEEP_ALIVE_RESPONSE);
                 socket.getOutputStream().flush();
             } catch (IOException e) {

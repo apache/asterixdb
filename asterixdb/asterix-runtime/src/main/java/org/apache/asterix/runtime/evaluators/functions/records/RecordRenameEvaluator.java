@@ -96,9 +96,9 @@ class RecordRenameEvaluator extends AbstractRecordFunctionEvaluator {
                 final IVisitablePointable fieldName = fieldNames.get(i);
                 final IVisitablePointable fieldValue = fieldValues.get(i);
                 if (!PointableHelper.isEqual(fieldName, oldFieldNamePointable, stringBinaryComparator)) {
-                    addField(fieldName, fieldValue);
+                    addInputField(fieldName, fieldValue, i);
                 } else {
-                    addField(newFieldNamePointable, fieldValue);
+                    addInputField(newFieldNamePointable, fieldValue, i);
                 }
             }
             outRecordBuilder.write(resultOutput, true);
@@ -106,15 +106,5 @@ class RecordRenameEvaluator extends AbstractRecordFunctionEvaluator {
             throw HyracksDataException.create(e);
         }
         result.set(resultStorage);
-    }
-
-    private void addField(IPointable fieldName, IPointable fieldValue) throws HyracksDataException {
-        int pos = outputRecordTypeInfo.getFieldIndex(fieldName.getByteArray(), fieldName.getStartOffset() + 1,
-                fieldName.getLength() - 1);
-        if (pos >= 0) {
-            outRecordBuilder.addField(pos, fieldValue);
-        } else {
-            outRecordBuilder.addField(fieldName, fieldValue);
-        }
     }
 }

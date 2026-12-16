@@ -20,6 +20,8 @@ package org.apache.asterix.external.util.aws;
 
 import static org.apache.asterix.common.exceptions.ErrorCode.PARAM_NOT_ALLOWED_IF_PARAM_IS_PRESENT;
 import static org.apache.asterix.common.exceptions.ErrorCode.REQUIRED_PARAM_IF_PARAM_IS_PRESENT;
+import static org.apache.asterix.external.util.ExternalDataConstants.CERTIFICATES_FIELD_NAME;
+import static org.apache.asterix.external.util.ExternalDataUtils.getDisableSslVerify;
 import static org.apache.asterix.external.util.ExternalDataUtils.getFirstProvided;
 import static org.apache.asterix.external.util.ExternalDataUtils.isAuthFlagSet;
 import static org.apache.asterix.external.util.ExternalDataUtils.validateAndGetBooleanProperty;
@@ -42,11 +44,14 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import javax.net.ssl.TrustManager;
+
 import org.apache.asterix.common.api.IApplicationContext;
 import org.apache.asterix.common.exceptions.CompilationException;
 import org.apache.asterix.common.exceptions.ErrorCode;
 import org.apache.asterix.common.external.AwsAssumeRoleFailureReason;
 import org.apache.asterix.common.external.IExternalStatsTracker;
+import org.apache.asterix.external.util.TlsUtils;
 import org.apache.hyracks.api.util.CleanupUtils;
 import org.apache.hyracks.util.LogRedactionUtil;
 import org.apache.logging.log4j.LogManager;
@@ -71,14 +76,32 @@ import software.amazon.awssdk.core.exception.SdkServiceException;
 import software.amazon.awssdk.core.interceptor.Context;
 import software.amazon.awssdk.core.interceptor.ExecutionAttributes;
 import software.amazon.awssdk.core.interceptor.ExecutionInterceptor;
+import software.amazon.awssdk.http.SdkHttpClient;
+import software.amazon.awssdk.http.SdkHttpConfigurationOption;
+import software.amazon.awssdk.http.TlsTrustManagersProvider;
+import software.amazon.awssdk.http.apache.ApacheHttpClient;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.sts.StsClient;
 import software.amazon.awssdk.services.sts.StsClientBuilder;
 import software.amazon.awssdk.services.sts.auth.StsAssumeRoleCredentialsProvider;
 import software.amazon.awssdk.services.sts.model.AssumeRoleRequest;
 import software.amazon.awssdk.services.sts.model.AssumeRoleResponse;
+import software.amazon.awssdk.utils.AttributeMap;
 
 public class AwsUtils {
+
+    private static final class StaticTrustManagersProvider implements TlsTrustManagersProvider {
+        private final TrustManager[] trustManagers;
+
+        private StaticTrustManagersProvider(TrustManager[] trustManagers) {
+            this.trustManagers = trustManagers;
+        }
+
+        @Override
+        public TrustManager[] trustManagers() {
+            return trustManagers;
+        }
+    }
 
     private static final Logger LOGGER = LogManager.getLogger();
     // STS error codes, from its AssumeRole and common error references
@@ -392,6 +415,39 @@ public class AwsUtils {
         return null;
     }
 
+    private static SdkHttpClient createHttpClient(String pemCertificates) throws CompilationException {
+        TrustManager[] trustManagers = buildTrustManagers(pemCertificates);
+        TlsTrustManagersProvider trustManagersProvider = new StaticTrustManagersProvider(trustManagers);
+        return ApacheHttpClient.builder().tlsTrustManagersProvider(trustManagersProvider).build();
+    }
+
+    private static TrustManager[] buildTrustManagers(String pemCertificates) throws CompilationException {
+        try {
+            return TlsUtils.buildTrustManagers(pemCertificates, true);
+        } catch (Exception e) {
+            throw new CompilationException(ErrorCode.EXTERNAL_SOURCE_ERROR, e, getMessageOrToString(e));
+        }
+    }
+
+    /**
+     * The HTTP client the SSL settings call for: one that trusts every certificate when {@code disableSslVerify} is
+     * set, else one that also trusts the given {@code certificates}, else {@code null} for the SDK's default. Shared by
+     * the AWS clients (S3, Glue) so they handle SSL alike. The SDK does not close a client handed to a builder, so the
+     * caller registers it with {@link CloseableAwsClients#setHttpClient} for {@link #closeClients} to close.
+     */
+    public static SdkHttpClient buildHttpClient(Map<String, String> configuration) throws CompilationException {
+        if (getDisableSslVerify(configuration)) {
+            AttributeMap.Builder attributeMapBuilder = AttributeMap.builder();
+            attributeMapBuilder.put(SdkHttpConfigurationOption.TRUST_ALL_CERTIFICATES, true);
+            return ApacheHttpClient.builder().buildWithDefaults(attributeMapBuilder.build());
+        }
+        String certificates = configuration.get(CERTIFICATES_FIELD_NAME);
+        if (certificates != null && !certificates.isBlank()) {
+            return createHttpClient(certificates);
+        }
+        return null;
+    }
+
     /**
      * Generates a random external ID to be used in cross-account role assumption.
      *
@@ -413,14 +469,18 @@ public class AwsUtils {
 
         AwsCredentialsProvider credentialsProvider = clients.getCredentialsProvider();
         if (credentialsProvider instanceof StsAssumeRoleCredentialsProvider assumeRoleCredsProvider) {
-            CleanupUtils.nonThrowingClose(null, clients.getConsumingClient(), clients.getStsClient(), assumeRoleCredsProvider);
+            CleanupUtils.nonThrowingClose(null, clients.getConsumingClient(), clients.getHttpClient(),
+                    clients.getStsClient(), assumeRoleCredsProvider);
         } else {
-            CleanupUtils.nonThrowingClose(null, clients.getConsumingClient(), clients.getStsClient());
+            CleanupUtils.nonThrowingClose(null, clients.getConsumingClient(), clients.getHttpClient(),
+                    clients.getStsClient());
         }
     }
 
     public static class CloseableAwsClients {
         private AwsClient consumingClient;
+        // the SDK does not close an HTTP client handed to a service client's builder, so it is closed here
+        private SdkHttpClient httpClient;
         private StsClient stsClient;
         private AwsCredentialsProvider credentialsProvider;
 
@@ -430,6 +490,10 @@ public class AwsUtils {
 
         public AwsClient getConsumingClient() {
             return consumingClient;
+        }
+
+        public SdkHttpClient getHttpClient() {
+            return httpClient;
         }
 
         public StsClient getStsClient() {
@@ -442,6 +506,10 @@ public class AwsUtils {
 
         public void setConsumingClient(AwsClient consumingClient) {
             this.consumingClient = consumingClient;
+        }
+
+        public void setHttpClient(SdkHttpClient httpClient) {
+            this.httpClient = httpClient;
         }
 
         public void setStsClient(StsClient stsClient) {

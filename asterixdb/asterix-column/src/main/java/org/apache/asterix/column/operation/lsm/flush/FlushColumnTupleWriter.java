@@ -107,8 +107,14 @@ public class FlushColumnTupleWriter extends AbstractColumnTupleWriter {
                 columnMetadata.getDatasetType(), columnMetadata.getMetaType(), columnMetadata.getNumberOfPrimaryKeys(),
                 columnMetadata.isMetaContainsKey(), writerFactory, multiPageOpRef,
                 columnMetadata.serializeColumnsMetadata());
-        transformerForCurrentTuple = new NoWriteColumnTransformer(columnMetadataWithCurrentTuple,
-                columnMetadataWithCurrentTuple.getRoot(), columnMetadataWithCurrentTuple.getMetaRoot());
+        transformerForCurrentTuple =
+                new NoWriteColumnTransformer(columnMetadataWithCurrentTuple, columnMetadataWithCurrentTuple.getRoot(),
+                        columnMetadataWithCurrentTuple.getMetaRoot(), columnMetadata.getWideDocumentNames());
+    }
+
+    /** Whether a pre-pass transformer has collapsed a node of the copy that this flush's schema may not have. */
+    protected boolean isPrePassCollapsedForSizing() {
+        return transformerForCurrentTuple.isCollapsedForSizing();
     }
 
     /** Called once the pre-pass schema has been copied anew, for pre-pass transformers of its own to follow it. */
@@ -227,7 +233,7 @@ public class FlushColumnTupleWriter extends AbstractColumnTupleWriter {
     }
 
     public void updateColumnMetadataForCurrentTuple(ITupleReference tuple) throws HyracksDataException {
-        if (columnMetadata.getRoutingChanges() != routingChangesCopied) {
+        if (columnMetadata.getRoutingChanges() != routingChangesCopied || isPrePassCollapsedForSizing()) {
             // Counted again by the copy, whose visits start afresh: an over-count, which only closes a page early.
             columnsVisitedBeforeCopy = presentColumnsIndexes.cardinality();
             try {

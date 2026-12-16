@@ -221,10 +221,18 @@ public class ColumnFlushHarness {
 
     /** A fresh, empty schema, as the first flush of a new index starts from. */
     public FlushColumnMetadata freshMetadata(int fileId) throws HyracksDataException {
+        return freshMetadata(fileId, DefaultOpenFieldType.NESTED_OPEN_RECORD_TYPE);
+    }
+
+    /**
+     * As {@link #freshMetadata(int)}, for records of {@code datasetType}: an absent optional field it declares reaches
+     * the transformers as a MISSING field, which no record parsed as fully open has.
+     */
+    public FlushColumnMetadata freshMetadata(int fileId, ARecordType datasetType) throws HyracksDataException {
         Mutable<IColumnWriteMultiPageOp> multiPageOpRef = new MutableObject<>();
         IColumnValuesWriterFactory writerFactory = new ColumnValuesWriterFactory(multiPageOpRef);
-        FlushColumnMetadata metadata = new FlushColumnMetadata(DefaultOpenFieldType.NESTED_OPEN_RECORD_TYPE, null,
-                Collections.emptyList(), null, writerFactory, multiPageOpRef, CollapseSettings.current());
+        FlushColumnMetadata metadata = new FlushColumnMetadata(datasetType, null, Collections.emptyList(), null,
+                writerFactory, multiPageOpRef, CollapseSettings.current());
         metadata.init(new TestWriteMultiPageOp(bufferCache, fileId));
         return metadata;
     }

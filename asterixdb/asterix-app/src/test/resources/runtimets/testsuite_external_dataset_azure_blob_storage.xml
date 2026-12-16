@@ -676,7 +676,7 @@
     <test-case FilePath="external-dataset">
       <compilation-unit name="common/parquet/ASTERIXDB-3540">
         <placeholder name="adapter" value="AZUREBLOB" />
-        <output-dir compare="Clean-JSON">common/parquet/ASTERIXDB-3540</output-dir>
+        <output-dir compare="Text">common/parquet/ASTERIXDB-3540</output-dir>
       </compilation-unit>
     </test-case>
     <test-case FilePath="external-dataset">

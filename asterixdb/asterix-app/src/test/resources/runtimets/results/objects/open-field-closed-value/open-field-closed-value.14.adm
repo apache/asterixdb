@@ -1,0 +1,4 @@
+{ "id": 1, "remove_fields": { "id": 1, "k": "z", "f": { "x": "a" }, "g": [ { "x": "b" } ], "h": { "y": [ { "x": "c" } ] } } }
+{ "id": 2, "remove_fields": { "id": 2, "k": "z", "f": null, "g": null, "h": null } }
+{ "id": 3, "remove_fields": { "id": 3, "k": "z" } }
+{ "id": 4, "remove_fields": { "id": 4, "k": "f", "g": [ { "x": "e" } ] } }

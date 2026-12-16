@@ -17,7 +17,9 @@
  * under the License.
  */
 
--- A sub-field that is not a decimal still fails: an unshredded VARIANT value is converted whole, decimals included.
+-- A sub-field that is not a decimal still fails, on the rows whose VARIANT value is itself a decimal: a scalar is
+-- converted whole whatever sub-field is requested. The object rows' decimal sub-fields are not requested, so they
+-- are not converted; the first top-level decimal row (DECIMAL4) is the one that fails.
 SELECT v.variant_field.int32Value
 FROM variantNoDecimalToDouble v
 ORDER BY v.id;

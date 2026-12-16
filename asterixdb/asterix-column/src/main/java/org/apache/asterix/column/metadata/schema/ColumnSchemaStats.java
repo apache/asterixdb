@@ -48,6 +48,7 @@ public final class ColumnSchemaStats {
     private final Map<CollapseTrigger, LongAdder> collapses = new EnumMap<>(CollapseTrigger.class);
     private final LongAdder keysPromoted = new LongAdder();
     private final LongAdder promotionStopped = new LongAdder();
+    private final LongAdder promotionCapped = new LongAdder();
     private volatile int columns;
     private volatile int collapsedObjects;
     private volatile int schemaBytes;
@@ -107,6 +108,16 @@ public final class ColumnSchemaStats {
         }
     }
 
+    void onPromotionCapped() {
+        if (this == DETACHED) {
+            return;
+        }
+        promotionCapped.increment();
+        if (parent != null) {
+            parent.onPromotionCapped();
+        }
+    }
+
     /**
      * Records the shape of the index's schema: its column count, its size as stored in each component it is written
      * to (before any compression), and how many of its object nodes have collapsed (have a map). Called whenever the
@@ -136,6 +147,15 @@ public final class ColumnSchemaStats {
     /** Collapsed object nodes that stopped promoting keys, because the keys they promoted went cold. */
     public long getPromotionStopped() {
         return promotionStopped.sum();
+    }
+
+    /**
+     * Collapsed object nodes that stopped promoting keys because they reached
+     * {@link CollapseDetectorSettings#promoteMaxTotal}. A node is counted as the decision that reaches the cap is made,
+     * so one that was already at it when its index opened is not counted again.
+     */
+    public long getPromotionCapped() {
+        return promotionCapped.sum();
     }
 
     /** Columns in the index's schema; zero for the node's totals. */

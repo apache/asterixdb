@@ -266,7 +266,9 @@ public class QueryServiceServlet extends AbstractQueryApiServlet {
                 if (delivery == ResultDelivery.ASYNC && !isOldApi(request)) {
                     executionState.setStatus(ResultStatus.SUCCESS, HttpResponseStatus.ACCEPTED);
                 } else {
-                    executionState.setStatus(ResultStatus.SUCCESS, HttpResponseStatus.OK);
+                    // the statements before the failed one are not rolled back, so the request has still taken effect
+                    executionState.setStatus(executionState.failedStatementCount() > 0 ? ResultStatus.PARTIAL_SUCCESS
+                            : ResultStatus.SUCCESS, HttpResponseStatus.OK);
                 }
                 response.setStatus(executionState.getHttpStatus());
             }
@@ -288,7 +290,7 @@ public class QueryServiceServlet extends AbstractQueryApiServlet {
             printResultsQuietly(responsePrinter, requestRef);
         }
         try {
-            // a request reporting its statements one by one succeeds as a request while one of them failed
+            // a request reporting its statements one by one counts the failure of one of them
             buildResponseFooters(elapsedStart, errorCount + executionState.failedStatementCount(), stats,
                     executionState, resultCharset, responsePrinter, delivery);
             responsePrinter.printFooters();
@@ -360,6 +362,7 @@ public class QueryServiceServlet extends AbstractQueryApiServlet {
         metrics.setMutationCount(stats.getMutationCount());
         metrics.setLockWaitTimeNanos(stats.getLockWaitTimeNanos());
         metrics.setRequestQueueTimeNanos(executionState.getRequestQueueTimeNanos());
+        metrics.setListing(stats.getListedFiles(), stats.getFilteredFiles());
         responsePrinter.addFooterPrinter(new CachedPlanPrinter(stats.isCachedPlan()));
         if (ResultDelivery.ASYNC != delivery) {
             responsePrinter.addFooterPrinter(new StatusPrinter(executionState.getResultStatus()));

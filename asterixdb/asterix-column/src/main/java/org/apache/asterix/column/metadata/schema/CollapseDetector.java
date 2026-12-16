@@ -221,8 +221,7 @@ final class CollapseDetector {
      * under one new name is an object of its own, bounded by its own detector.
      */
     private void checkForWideWindow(FlushColumnMetadata columnMetadata) {
-        // long: both are user settings, and an int product that wraps negative would collapse on the first new name
-        if (rate.windowNewNames >= (long) settings.windowMaxNewNames * settings.growingWindowsLimit) {
+        if (rate.windowNewNames >= settings.wideWindowNames()) {
             node.markCollapsed(columnMetadata, CollapseTrigger.WIDE_WINDOW);
         }
     }

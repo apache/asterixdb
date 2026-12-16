@@ -710,6 +710,14 @@ public abstract class AbstractLSMIndex implements ILSMIndex {
         validateComponentIds();
     }
 
+    /**
+     * Whether this atomic index holds flushed components that have not been committed yet; {@link #commit()} adds them
+     * to the disk components. Callers hold the operation tracker's lock.
+     */
+    protected boolean hasUncommittedDiskComponents() {
+        return !temporaryDiskComponents.isEmpty();
+    }
+
     @Override
     public void commit() throws HyracksDataException {
         if (abortFailed) {

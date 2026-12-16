@@ -53,6 +53,7 @@ import org.apache.iceberg.aws.glue.GlueCatalog;
 import org.apache.iceberg.rest.RESTCatalog;
 
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
+import software.amazon.awssdk.http.SdkHttpClient;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.glue.GlueClient;
 import software.amazon.awssdk.services.glue.GlueClientBuilder;
@@ -78,11 +79,16 @@ public class GlueUtils {
 
         Region region = getRegion(regionId);
         AwsCredentialsProvider credentialsProvider = buildCredentialsProvider(appCtx, configuration, awsClients);
+        SdkHttpClient httpClient = AwsUtils.buildHttpClient(configuration);
 
         GlueClientBuilder builder = GlueClient.builder();
         builder.region(region);
         builder.credentialsProvider(credentialsProvider);
         AwsUtils.setEndpoint(builder, serviceEndpoint);
+        if (httpClient != null) {
+            builder.httpClient(httpClient);
+            awsClients.setHttpClient(httpClient);
+        }
 
         awsClients.setConsumingClient(builder.build());
         return awsClients;

@@ -105,26 +105,26 @@
     <hadoop-awsjavasdk.version>1.12.797</hadoop-awsjavasdk.version>
 
     <!-- keep in sync with hyracks-fullstack/pom.xml -->
-    <awsjavasdk.version>2.59.16</awsjavasdk.version>
+    <awsjavasdk.version>2.61.1</awsjavasdk.version>
     <!-- @derived-from: software.amazon.awssdk:aws-sdk-java-pom:${awsjavasdk.version}#awscrt.version -->
     <awsjavasdk.crt.version>0.50.1</awsjavasdk.crt.version>
 
     <!-- azure-storage-blob vendors relocated Apache Arrow (arrow-format) and FlatBuffers
          (flatbuffers-java) sources, listed in its shade-apache-arrow-format profile; review the
          license accounting for them whenever this version changes. -->
-    <azureblobjavasdk.version>12.37.2</azureblobjavasdk.version>
-    <azurecommonjavasdk.version>12.36.2</azurecommonjavasdk.version>
-    <azureidentity.version>1.19.0</azureidentity.version>
-    <azuredatalakejavasdk.version>12.30.2</azuredatalakejavasdk.version>
-    <azurecore.version>1.61.0</azurecore.version>
-    <azurecorehttpnetty.version>1.17.0</azurecorehttpnetty.version>
+    <azureblobjavasdk.version>12.37.3</azureblobjavasdk.version>
+    <azurecommonjavasdk.version>12.36.3</azurecommonjavasdk.version>
+    <azureidentity.version>1.19.1</azureidentity.version>
+    <azuredatalakejavasdk.version>12.30.3</azuredatalakejavasdk.version>
+    <azurecore.version>1.62.0</azurecore.version>
+    <azurecorehttpnetty.version>1.18.0</azurecorehttpnetty.version>
 
     <!-- keep in sync with hyracks-fullstack/pom.xml -->
-    <google-cloud-storage.version>2.79.0</google-cloud-storage.version>
+    <google-cloud-storage.version>2.81.0</google-cloud-storage.version>
     <hadoop-azuresdk.version>8.6.6</hadoop-azuresdk.version>
     <hadoop-gcs.version>hadoop3-2.2.36</hadoop-gcs.version>
     <io.opencensus.version>0.31.1</io.opencensus.version>
-    <protobuf-java.version>4.36.2</protobuf-java.version>
+    <protobuf-java.version>4.37.0</protobuf-java.version>
 
     <icebergjavasdk.version>1.12.0</icebergjavasdk.version>
 
@@ -637,7 +637,7 @@
             <dependency>
               <groupId>com.github.javaparser</groupId>
               <artifactId>javaparser-core</artifactId>
-              <version>3.28.2</version>
+              <version>3.29.0</version>
             </dependency>
           </dependencies>
         </plugin>
@@ -1745,19 +1745,19 @@
       <dependency>
         <groupId>io.projectreactor.netty</groupId>
         <artifactId>reactor-netty</artifactId>
-        <version>1.3.7</version>
+        <version>1.3.9</version>
       </dependency>
       <!-- @pinned-with: ${azurecorehttpnetty.version} -->
       <dependency>
         <groupId>io.projectreactor.netty</groupId>
         <artifactId>reactor-netty-core</artifactId>
-        <version>1.3.7</version>
+        <version>1.3.9</version>
       </dependency>
       <!-- @pinned-with: ${azurecorehttpnetty.version} -->
       <dependency>
         <groupId>io.projectreactor.netty</groupId>
         <artifactId>reactor-netty-http</artifactId>
-        <version>1.3.7</version>
+        <version>1.3.9</version>
       </dependency>
       <!-- Azure Blob Storage end -->
       <!-- Google Cloud Storage start -->
@@ -1804,7 +1804,7 @@
       <dependency>
         <groupId>org.postgresql</groupId>
         <artifactId>postgresql</artifactId>
-        <version>42.7.14</version>
+        <version>42.7.15</version>
       </dependency>
       <dependency>
         <groupId>org.testcontainers</groupId>
@@ -1877,11 +1877,16 @@
         <artifactId>aircompressor</artifactId>
         <version>2.0.3</version>
       </dependency>
+      <!-- Ahead of the 1.5.7-24 parquet declares: 1.6.0-2 fixes CVE-2026-150713,
+           CVE-2026-150714, CVE-2026-150715 and CVE-2026-150716, which no 1.5.7 release
+           carries. Every member parquet, commons-compress and netty call still
+           resolves in 1.6.0-2; return to parquet's version once it declares that
+           or later. -->
       <!-- @pinned-with: ${parquet.version} -->
       <dependency>
         <groupId>com.github.luben</groupId>
         <artifactId>zstd-jni</artifactId>
-        <version>1.5.7-24</version>
+        <version>1.6.0-2</version>
       </dependency>
       <!-- @pinned-with: ${parquet.version} -->
       <dependency>

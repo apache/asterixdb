@@ -1,0 +1,36 @@
+{ "a": 3, "arr": [ { "w": 10 }, { "w": 20 } ], "b": "bee", "bin": hex("010203"), "bo": true, "d": date("2022-01-08"), "dot.ted": "dotted", "f": 2.5, "n": { "arr": [ 1, { "w": 2 } ], "x": 7, "y": { "z": "zz" } }, "naïve": "accented", "nul": null, "sp ace": "spaced", "t": datetime("2023-11-14T22:13:20.123"), "u": uuid("f24f9b64-81fa-49d1-b74e-8c09a6e31c56") }
+{ "b": "only b", "nul": null }
+42
+[ 1, "two" ]
+null
+null
+{ "a": "str", "n": "notobj" }
+{ "a": 0, "arr": [  ], "n": { "x": 5 } }
+{ "a": { "inner": 1 }, "b": [ "p", "q" ] }
+{ "a": 3, "arr": [ { "w": 10 }, { "w": 20 } ], "b": "bee", "bin": hex("010203"), "bo": true, "d": date("2022-01-08"), "dot.ted": "dotted", "f": 2.5, "n": { "arr": [ 1, { "w": 2 } ], "x": 7, "y": { "z": "zz" } }, "naïve": "accented", "nul": null, "sp ace": "spaced", "t": datetime("2023-11-14T22:13:20.123"), "u": uuid("f24f9b64-81fa-49d1-b74e-8c09a6e31c56") }
+{ "b": "only b", "nul": null }
+42
+[ 1, "two" ]
+null
+null
+{ "a": "str", "n": "notobj" }
+{ "a": 0, "arr": [  ], "n": { "x": 5 } }
+{ "a": { "inner": 1 }, "b": [ "p", "q" ] }
+{ "a": 3, "arr": [ { "w": 10 }, { "w": 20 } ], "b": "bee", "bin": hex("010203"), "bo": true, "d": date("2022-01-08"), "dot.ted": "dotted", "f": 2.5, "n": { "arr": [ 1, { "w": 2 } ], "x": 7, "y": { "z": "zz" } }, "naïve": "accented", "nul": null, "sp ace": "spaced", "t": datetime("2023-11-14T22:13:20.123"), "u": uuid("f24f9b64-81fa-49d1-b74e-8c09a6e31c56") }
+{ "b": "only b", "nul": null }
+42
+[ 1, "two" ]
+null
+null
+{ "a": "str", "n": "notobj" }
+{ "a": 0, "arr": [  ], "n": { "x": 5 } }
+{ "a": { "inner": 1 }, "b": [ "p", "q" ] }
+{ "a": 3, "arr": [ { "w": 10 }, { "w": 20 } ], "b": "bee", "bin": hex("010203"), "bo": true, "d": date("2022-01-08"), "dot.ted": "dotted", "f": 2.5, "n": { "arr": [ 1, { "w": 2 } ], "x": 7, "y": { "z": "zz" } }, "naïve": "accented", "nul": null, "sp ace": "spaced", "t": datetime("2023-11-14T22:13:20.123"), "u": uuid("f24f9b64-81fa-49d1-b74e-8c09a6e31c56") }
+{ "b": "only b", "nul": null }
+42
+[ 1, "two" ]
+null
+null
+{ "a": "str", "n": "notobj" }
+{ "a": 0, "arr": [  ], "n": { "x": 5 } }
+{ "a": { "inner": 1 }, "b": [ "p", "q" ] }

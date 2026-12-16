@@ -1,0 +1,36 @@
+{ "id": 1, "arr": [ { "w": 10 }, { "w": 20 } ], "w0": 10, "w1": 2 }
+{ "id": 2 }
+{ "id": 3 }
+{ "id": 4 }
+{ "id": 5, "arr": null, "w0": null, "w1": null }
+{ "id": 6, "arr": null, "w0": null, "w1": null }
+{ "id": 7 }
+{ "id": 8, "arr": [  ] }
+{ "id": 9 }
+{ "id": 11, "arr": [ { "w": 10 }, { "w": 20 } ], "w0": 10, "w1": 2 }
+{ "id": 12 }
+{ "id": 13 }
+{ "id": 14 }
+{ "id": 15, "arr": null, "w0": null, "w1": null }
+{ "id": 16, "arr": null, "w0": null, "w1": null }
+{ "id": 17 }
+{ "id": 18, "arr": [  ] }
+{ "id": 19 }
+{ "id": 21, "arr": [ { "w": 10 }, { "w": 20 } ], "w0": 10, "w1": 2 }
+{ "id": 22 }
+{ "id": 23 }
+{ "id": 24 }
+{ "id": 25, "arr": null, "w0": null, "w1": null }
+{ "id": 26, "arr": null, "w0": null, "w1": null }
+{ "id": 27 }
+{ "id": 28, "arr": [  ] }
+{ "id": 29 }
+{ "id": 31, "arr": [ { "w": 10 }, { "w": 20 } ], "w0": 10, "w1": 2 }
+{ "id": 32 }
+{ "id": 33 }
+{ "id": 34 }
+{ "id": 35, "arr": null, "w0": null, "w1": null }
+{ "id": 36, "arr": null, "w0": null, "w1": null }
+{ "id": 37 }
+{ "id": 38, "arr": [  ] }
+{ "id": 39 }

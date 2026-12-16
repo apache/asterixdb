@@ -18,12 +18,14 @@
  */
 package org.apache.asterix.external.input.filter;
 
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
 import org.apache.asterix.common.external.IExternalFilterEvaluator;
 import org.apache.asterix.common.external.IExternalFilterEvaluatorFactory;
 import org.apache.asterix.external.input.filter.embedder.IExternalFilterValueEmbedder;
+import org.apache.asterix.om.types.ATypeTag;
 import org.apache.hyracks.api.application.IServiceContext;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.exceptions.IWarningCollector;
@@ -41,13 +43,55 @@ public class IcebergTableFilterEvaluatorFactory implements IExternalFilterEvalua
      */
     private final Map<String, List<String>> filterPathSegments;
 
+    /** A literal of the datetime type: reaches Iceberg as microseconds since the epoch, a {@code long}. */
+    public static final String DATETIME = "DATETIME";
+    /** A literal of the date type: reaches Iceberg as days since the epoch, an {@code int}. */
+    public static final String DATE = "DATE";
+    /** A literal of the time type: reaches Iceberg as microseconds since midnight, a {@code long}. */
+    public static final String TIME = "TIME";
+    /** Any other literal type. */
+    public static final String OTHER = "OTHER";
+    /** The name was compared with literals of more than one kind in this query. */
+    public static final String AMBIGUOUS = "AMBIGUOUS";
+
+    /**
+     * Reference name -> the kind of literal it is compared with ({@link #DATETIME}, {@link #DATE}, {@link #TIME},
+     * {@link #OTHER} or {@link #AMBIGUOUS}). Carried because the filter builder converts a temporal literal to a plain
+     * number, so {@code v.ts > datetime(..)} arrives as {@code v.ts > <long>}; a variant sub-field predicate can only
+     * be compared with temporal bounds when this says the number was a timestamp, date or time.
+     */
+    private final Map<String, String> literalKinds;
+
     public IcebergTableFilterEvaluatorFactory(Expression expression) {
-        this(expression, java.util.Collections.emptyMap());
+        this(expression, Collections.emptyMap(), Collections.emptyMap());
     }
 
     public IcebergTableFilterEvaluatorFactory(Expression expression, Map<String, List<String>> filterPathSegments) {
+        this(expression, filterPathSegments, Collections.emptyMap());
+    }
+
+    public IcebergTableFilterEvaluatorFactory(Expression expression, Map<String, List<String>> filterPathSegments,
+            Map<String, String> literalKinds) {
         this.filterExpression = expression;
         this.filterPathSegments = filterPathSegments;
+        this.literalKinds = literalKinds;
+    }
+
+    /** @return the kind a literal of type {@code literalTag} is recorded as; {@code null} is {@link #OTHER} */
+    public static String literalKind(ATypeTag literalTag) {
+        if (literalTag == null) {
+            return OTHER;
+        }
+        switch (literalTag) {
+            case DATETIME:
+                return DATETIME;
+            case DATE:
+                return DATE;
+            case TIME:
+                return TIME;
+            default:
+                return OTHER;
+        }
     }
 
     @Override
@@ -69,5 +113,10 @@ public class IcebergTableFilterEvaluatorFactory implements IExternalFilterEvalua
     /** @see #filterPathSegments */
     public Map<String, List<String>> getFilterPathSegments() {
         return filterPathSegments;
+    }
+
+    /** @see #literalKinds */
+    public Map<String, String> getLiteralKinds() {
+        return literalKinds;
     }
 }

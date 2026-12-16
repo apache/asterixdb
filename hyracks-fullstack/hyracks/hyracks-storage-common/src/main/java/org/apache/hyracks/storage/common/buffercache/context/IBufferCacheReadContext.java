@@ -26,6 +26,7 @@ import org.apache.hyracks.storage.common.buffercache.BufferCacheHeaderHelper;
 import org.apache.hyracks.storage.common.buffercache.CachedPage;
 import org.apache.hyracks.storage.common.buffercache.IBufferCache;
 import org.apache.hyracks.storage.common.buffercache.ICachedPage;
+import org.apache.hyracks.storage.common.buffercache.context.write.DefaultBufferCacheWriteContext;
 import org.apache.hyracks.storage.common.file.BufferedFileHandle;
 import org.apache.hyracks.util.IThreadStats;
 
@@ -93,5 +94,14 @@ public interface IBufferCacheReadContext {
             throws HyracksDataException {
         throw new IllegalStateException(getClass().getSimpleName() + " cannot read a large page that is a hole in "
                 + fileHandle.getFileReference());
+    }
+
+    /**
+     * @return the context a merge writes its output with. A merge's output cannot be swept while it is written, so
+     *         the context that decides which pages read from cloud storage are kept locally decides which of a
+     *         merge's pages are, too.
+     */
+    default IBufferCacheWriteContext getMergeWriteContext() {
+        return DefaultBufferCacheWriteContext.INSTANCE;
     }
 }

@@ -41,6 +41,7 @@ import org.apache.hyracks.util.string.UTF8StringWriter;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.BooleanNode;
 import com.fasterxml.jackson.databind.node.IntNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -48,7 +49,19 @@ import com.fasterxml.jackson.databind.node.TextNode;
 
 import it.unimi.dsi.fastutil.ints.IntList;
 
+/**
+ * Renders a schema as JSON, for logging and tests.
+ * <p>
+ * Every object level of a schema costs two levels of JSON (the node and its {@code fields}), and Jackson refuses to
+ * write a document nested deeper than {@code StreamWriteConstraints.getMaxNestingDepth()} (1000 by default). A record
+ * only 500 objects deep would therefore fail to render. Nested nodes that would take the output past
+ * {@link #MAX_JSON_DEPTH} are emitted as a leaf carrying {@code "truncated": true} instead of being expanded.
+ */
 public class SchemaJSONBuilderVisitor implements ISchemaNodeVisitor<JsonNode, Void> {
+    /**
+     * The deepest JSON nesting {@link #build} produces; well inside Jackson's default write limit of 1000.
+     */
+    public static final int MAX_JSON_DEPTH = 512;
     private static final String TYPE_FIELD = "type";
     private static final String ITEM_FIELD = "item";
     private static final String ITEMS_FIELD = "items";
@@ -58,8 +71,10 @@ public class SchemaJSONBuilderVisitor implements ISchemaNodeVisitor<JsonNode, Vo
     private static final String OBJECT_TYPE = "object";
     private static final String ARRAY_TYPE = "array";
     private static final String UNION_TYPE = "union";
+    private static final String TRUNCATED_FIELD = "truncated";
     private final List<String> fieldNames;
     private int level;
+    private int jsonDepth;
 
     public SchemaJSONBuilderVisitor(IFieldNamesDictionary dictionary) throws HyracksDataException {
         this.fieldNames = new ArrayList<>();
@@ -78,6 +93,8 @@ public class SchemaJSONBuilderVisitor implements ISchemaNodeVisitor<JsonNode, Vo
     }
 
     public String build(ObjectSchemaNode root) throws HyracksDataException {
+        level = 0;
+        jsonDepth = 1;
         JsonNode jsonNode = visit(root, null);
         return jsonNode.toString();
     }
@@ -95,8 +112,7 @@ public class SchemaJSONBuilderVisitor implements ISchemaNodeVisitor<JsonNode, Vo
             int index = fieldNameIndexes.getInt(i);
             String fieldName = index == MAP_FIELD_NAME_INDEX ? "<map>" : index < 0 ? "<empty>" : fieldNames.get(index);
             AbstractSchemaNode child = children.get(i);
-            JsonNode childNode = child.accept(this, null);
-            fieldsNode.putIfAbsent(fieldName, childNode);
+            fieldsNode.putIfAbsent(fieldName, visitChild(child, 2));
         }
         level--;
         jsonNode.putIfAbsent(FIELDS_FIELD, fieldsNode);
@@ -110,7 +126,7 @@ public class SchemaJSONBuilderVisitor implements ISchemaNodeVisitor<JsonNode, Vo
         jsonNode.putIfAbsent(LEVEL_FIELD, IntNode.valueOf(level));
         AbstractSchemaNode itemNode = collectionNode.getItemNode();
         level++;
-        jsonNode.putIfAbsent(ITEM_FIELD, itemNode.accept(this, null));
+        jsonNode.putIfAbsent(ITEM_FIELD, visitChild(itemNode, 1));
         level--;
         return jsonNode;
     }
@@ -122,7 +138,7 @@ public class SchemaJSONBuilderVisitor implements ISchemaNodeVisitor<JsonNode, Vo
         jsonNode.putIfAbsent(LEVEL_FIELD, IntNode.valueOf(level));
         ArrayNode itemsNode = JsonNodeFactory.instance.arrayNode();
         for (AbstractSchemaNode child : unionNode.getChildren().values()) {
-            itemsNode.add(child.accept(this, null));
+            itemsNode.add(visitChild(child, 2));
         }
         jsonNode.putIfAbsent(ITEMS_FIELD, itemsNode);
         return jsonNode;
@@ -137,4 +153,25 @@ public class SchemaJSONBuilderVisitor implements ISchemaNodeVisitor<JsonNode, Vo
         return jsonNode;
     }
 
+    /**
+     * Visits {@code child}, which sits {@code depthIncrement} JSON levels below the node being built. A nested child
+     * that could itself open two more levels past {@link #MAX_JSON_DEPTH} is not expanded.
+     */
+    private JsonNode visitChild(AbstractSchemaNode child, int depthIncrement) throws HyracksDataException {
+        int childDepth = jsonDepth + depthIncrement;
+        if (child.isNested() && childDepth > MAX_JSON_DEPTH - 2) {
+            ObjectNode truncated = JsonNodeFactory.instance.objectNode();
+            truncated.putIfAbsent(TYPE_FIELD, TextNode.valueOf(child.getTypeTag().toString()));
+            truncated.putIfAbsent(LEVEL_FIELD, IntNode.valueOf(level));
+            truncated.putIfAbsent(TRUNCATED_FIELD, BooleanNode.TRUE);
+            return truncated;
+        }
+        int savedDepth = jsonDepth;
+        jsonDepth = childDepth;
+        try {
+            return child.accept(this, null);
+        } finally {
+            jsonDepth = savedDepth;
+        }
+    }
 }

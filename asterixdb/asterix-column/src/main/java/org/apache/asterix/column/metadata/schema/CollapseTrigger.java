@@ -22,7 +22,10 @@ package org.apache.asterix.column.metadata.schema;
 public enum CollapseTrigger {
     /** New names in several consecutive windows of documents. */
     RATE("rate", true),
-    /** One window minting as many names as a whole fast streak may: a single very wide document. */
+    /**
+     * One window, or one document over all its visits of the node, minting as many names as a whole fast streak may:
+     * a single very wide document.
+     */
     WIDE_WINDOW("wide window", true),
     /** Most children absent from a batch, most of the present ones new. */
     SPARSITY("sparsity", true),

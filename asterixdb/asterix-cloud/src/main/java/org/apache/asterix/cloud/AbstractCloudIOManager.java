@@ -403,6 +403,7 @@ public abstract class AbstractCloudIOManager extends IOManager implements IParti
             // completing the upload.
             ICloudWriter cloudWriter = ((CloudFileHandle) fileHandle).getCloudWriter();
             try {
+                ensureLocalCopyReachesCloudCopy(localIoManager, fileHandle, cloudWriter.position());
                 cloudWriter.finish();
                 ((CloudFileHandle) fileHandle).uploadFinished();
             } catch (HyracksDataException e) {
@@ -420,6 +421,27 @@ public abstract class AbstractCloudIOManager extends IOManager implements IParti
         }
         // Sync only after finalizing the upload to cloud storage
         localIoManager.sync(fileHandle, metadata);
+    }
+
+    /**
+     * Fails the upload of a file that allows holes when its local copy ends before its cloud copy. Pages written to
+     * cloud storage only are holes in the local file, recognised as holes only where a locally written page follows:
+     * a page past the local end of the file reads back as nothing, and the reader takes whatever its buffer held.
+     *
+     * @param cloudLength the number of bytes written to the file's cloud copy
+     */
+    static void ensureLocalCopyReachesCloudCopy(IOManager localIoManager, IFileHandle fileHandle, long cloudLength)
+            throws HyracksDataException {
+        FileReference file = fileHandle.getFileReference();
+        if (!file.areHolesAllowed()) {
+            return;
+        }
+        // the local IOManager's size is the local file's, where this one may answer with the cloud copy's
+        long localLength = localIoManager.getSize(fileHandle);
+        if (localLength < cloudLength) {
+            throw HyracksDataException.create(new IllegalStateException("the local copy of " + file + " ends at "
+                    + localLength + " bytes, before its cloud copy, which ends at " + cloudLength));
+        }
     }
 
     @Override

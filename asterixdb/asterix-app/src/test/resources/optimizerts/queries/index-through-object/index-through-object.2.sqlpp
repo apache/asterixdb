@@ -19,7 +19,7 @@
 
 /**
  * Index on top-level field, two OBJECT_ADD function applications.
- * Index "usersNameIdx" should be used.
+ * No index is used through an OBJECT_* call (ASTERIXDB-3994).
  */
 
 DROP DATAVERSE test IF EXISTS;

@@ -24,6 +24,6 @@ import org.apache.hyracks.api.job.JobFlag;
 public class ProfilingUtils {
 
     public static boolean profiling(IHyracksTaskContext ctx) {
-        return ctx.getJobFlags().contains(JobFlag.PROFILE_RUNTIME);
+        return ctx != null && ctx.getJobFlags() != null && ctx.getJobFlags().contains(JobFlag.PROFILE_RUNTIME);
     }
 }

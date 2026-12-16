@@ -87,6 +87,8 @@ import org.apache.asterix.common.library.ILibrary;
 import org.apache.asterix.common.library.ILibraryManager;
 import org.apache.asterix.common.metadata.DataverseName;
 import org.apache.asterix.common.metadata.Namespace;
+import org.apache.asterix.common.usage.ExternalListingScope;
+import org.apache.asterix.common.usage.ListingFilterReason;
 import org.apache.asterix.dataflow.data.nontagged.printers.csv.CSVUtils;
 import org.apache.asterix.external.api.IDataParserFactory;
 import org.apache.asterix.external.api.IExternalDataSourceFactory.DataSourceType;
@@ -1285,7 +1287,8 @@ public class ExternalDataUtils {
     }
 
     /**
-     * Tests the provided key against all the provided predicates/evaluators and return true if they all pass.
+     * Tests the provided key against all the provided predicates/evaluators and return true if they all pass. A key
+     * that fails is recorded, with the test it failed, in the {@link ExternalListingScope} open on this thread.
      *
      * @param key                key
      * @param predicate          predicate
@@ -1297,8 +1300,56 @@ public class ExternalDataUtils {
     public static boolean evaluate(String key, BiPredicate<List<Matcher>, String> predicate, List<Matcher> matchers,
             ExternalDataPrefix externalDataPrefix, IExternalFilterEvaluator evaluator,
             IWarningCollector warningCollector) throws HyracksDataException {
-        return !key.isEmpty() && !key.endsWith("/") && predicate.test(matchers, key)
-                && externalDataPrefix.evaluate(key, evaluator, warningCollector);
+        return accept(filterReason(key, predicate, matchers, externalDataPrefix, evaluator, warningCollector));
+    }
+
+    /**
+     * As {@link #evaluate(String, BiPredicate, List, ExternalDataPrefix, IExternalFilterEvaluator, IWarningCollector)},
+     * for a store that says itself whether a key names a file.
+     */
+    public static boolean evaluate(boolean isFile, String key, BiPredicate<List<Matcher>, String> predicate,
+            List<Matcher> matchers, ExternalDataPrefix externalDataPrefix, IExternalFilterEvaluator evaluator,
+            IWarningCollector warningCollector) throws HyracksDataException {
+        return accept(filterReason(isFile, key, predicate, matchers, externalDataPrefix, evaluator, warningCollector));
+    }
+
+    /**
+     * @return the first test the key fails, in the order {@link ListingFilterReason#NOT_A_FILE},
+     *         {@link ListingFilterReason#INCLUDE_EXCLUDE}, {@link ListingFilterReason#PATH_FILTER}, or null when it
+     *         passes them all; the tests after the failing one are not run
+     */
+    public static ListingFilterReason filterReason(String key, BiPredicate<List<Matcher>, String> predicate,
+            List<Matcher> matchers, ExternalDataPrefix externalDataPrefix, IExternalFilterEvaluator evaluator,
+            IWarningCollector warningCollector) throws HyracksDataException {
+        return filterReason(!key.isEmpty() && !key.endsWith("/"), key, predicate, matchers, externalDataPrefix,
+                evaluator, warningCollector);
+    }
+
+    /**
+     * As {@link #filterReason(String, BiPredicate, List, ExternalDataPrefix, IExternalFilterEvaluator,
+     * IWarningCollector)}, for a store that says itself whether a key names a file.
+     */
+    public static ListingFilterReason filterReason(boolean isFile, String key,
+            BiPredicate<List<Matcher>, String> predicate, List<Matcher> matchers, ExternalDataPrefix externalDataPrefix,
+            IExternalFilterEvaluator evaluator, IWarningCollector warningCollector) throws HyracksDataException {
+        if (!isFile) {
+            return ListingFilterReason.NOT_A_FILE;
+        }
+        if (!predicate.test(matchers, key)) {
+            return ListingFilterReason.INCLUDE_EXCLUDE;
+        }
+        if (!externalDataPrefix.evaluate(key, evaluator, warningCollector)) {
+            return ListingFilterReason.PATH_FILTER;
+        }
+        return null;
+    }
+
+    private static boolean accept(ListingFilterReason reason) {
+        if (reason == null) {
+            return true;
+        }
+        ExternalListingScope.filtered(reason);
+        return false;
     }
 
     public static String getDefinitionOrPath(Map<String, String> configuration) {

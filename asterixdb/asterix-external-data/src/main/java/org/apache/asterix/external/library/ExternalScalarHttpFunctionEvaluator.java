@@ -406,10 +406,16 @@ class ExternalScalarHttpFunctionEvaluator extends ExternalScalarFunctionEvaluato
         return tag == ATypeTag.SERIALIZED_NULL_TYPE_TAG || tag == ATypeTag.SERIALIZED_MISSING_TYPE_TAG;
     }
 
+    // a field of a query string or of a form is plain text, which cannot say that there is no value, so a NULL or
+    // MISSING argument is left out: sent as null, it would be the string "null", and sent empty, the empty string
+    private boolean isFormField(int argIndex) {
+        return !urlTemplate.references(argIndex) && !isNullOrMissing(argIndex);
+    }
+
     private void appendForm(StringBuilder out, String firstSeparator) throws HyracksDataException {
         String separator = firstSeparator;
         for (int i = 0; i < argValues.length; i++) {
-            if (!urlTemplate.references(i)) {
+            if (isFormField(i)) {
                 String text = getArgumentText(i);
                 out.append(separator).append(parameterPrefixes[i])
                         .append(urlencode ? URLEncoder.encode(text, StandardCharsets.UTF_8) : text);
@@ -434,7 +440,7 @@ class ExternalScalarHttpFunctionEvaluator extends ExternalScalarFunctionEvaluato
 
     private void writeMultipartBody() throws HyracksDataException {
         for (int i = 0; i < argValues.length; i++) {
-            if (!urlTemplate.references(i)) {
+            if (isFormField(i)) {
                 bodyStream.print(parameterPrefixes[i]);
                 bodyStream.print(getArgumentText(i));
                 bodyStream.print(CRLF);

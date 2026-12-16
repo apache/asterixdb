@@ -30,7 +30,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Stream;
 
-import org.apache.commons.io.FileUtils;
 import org.apache.commons.lang3.mutable.Mutable;
 import org.apache.commons.lang3.tuple.Pair;
 import org.apache.hyracks.algebricks.common.exceptions.AlgebricksException;
@@ -89,6 +88,7 @@ import org.apache.hyracks.algebricks.core.algebra.operators.logical.WindowOperat
 import org.apache.hyracks.algebricks.core.algebra.operators.logical.WriteOperator;
 import org.apache.hyracks.api.dataflow.OperatorDescriptorId;
 import org.apache.hyracks.api.exceptions.ErrorCode;
+import org.apache.hyracks.util.StorageUtil;
 
 import com.fasterxml.jackson.core.JsonFactory;
 import com.fasterxml.jackson.core.JsonGenerator;
@@ -131,6 +131,10 @@ public class LogicalOperatorPrettyPrintVisitorJson extends AbstractLogicalOperat
     private static final String FRAME_COUNT = "frame-count";
 
     private static final String TUPLE_BYTES = "tuple-bytes";
+
+    private static final String BYTES_WRITTEN = "bytes-written";
+
+    private static final String BYTES_READ = "bytes-read";
 
     private static final String AVG_TUPLES_PER_FRAME = "avg-tuples-per-frame";
     private static final String NAME = "name";
@@ -297,7 +301,7 @@ public class LogicalOperatorPrettyPrintVisitorJson extends AbstractLogicalOperat
 
     }
 
-    private class OperatorProfile {
+    private static class OperatorProfile {
 
         Map<String, String> activityNames;
         Map<String, MinMax<Double>> activityTimes;
@@ -308,6 +312,8 @@ public class LogicalOperatorPrettyPrintVisitorJson extends AbstractLogicalOperat
         Map<String, Long> activityFrameCountTotal;
         Map<String, WeightedAvg> activityAvgTuplesPerFrame;
         Map<String, Long> activityTupleBytes;
+        Map<String, Long> activityBytesWritten;
+        Map<String, Long> activityBytesRead;
 
         OperatorProfile() {
             activityNames = new HashMap<>();
@@ -319,6 +325,8 @@ public class LogicalOperatorPrettyPrintVisitorJson extends AbstractLogicalOperat
             activityFrameCountTotal = new HashMap<>();
             activityAvgTuplesPerFrame = new HashMap<>();
             activityTupleBytes = new HashMap<>();
+            activityBytesWritten = new HashMap<>();
+            activityBytesRead = new HashMap<>();
         }
 
         void updateOperator(String extendedOpId, String name, double time, long cardinality, long minSize, long maxSize,
@@ -342,6 +350,14 @@ public class LogicalOperatorPrettyPrintVisitorJson extends AbstractLogicalOperat
         void updateOperator(String extendedOpId, String name, double time) {
             activityNames.put(extendedOpId, name);
             updateMinMax(time, extendedOpId, activityTimes);
+        }
+
+        void updateBytesWritten(String extendedOpId, long bytes) {
+            activityBytesWritten.compute(extendedOpId, (id, total) -> total == null ? bytes : total + bytes);
+        }
+
+        void updateBytesRead(String extendedOpId, long bytes) {
+            activityBytesRead.compute(extendedOpId, (id, total) -> total == null ? bytes : total + bytes);
         }
 
         private <T extends Comparable<T>> void updateMinMax(T comp, String id, Map<String, MinMax<T>> opMap) {
@@ -387,6 +403,14 @@ public class LogicalOperatorPrettyPrintVisitorJson extends AbstractLogicalOperat
                     } else {
                         info.updateOperator(identities.getLeft().getActivityAndLocalId(), identities.getRight(),
                                 counters.get("run-time").asDouble());
+                    }
+                    JsonNode bytesWritten = counters.get("bytes-written");
+                    if (bytesWritten != null) {
+                        info.updateBytesWritten(identities.getLeft().getActivityAndLocalId(), bytesWritten.asLong());
+                    }
+                    JsonNode bytesRead = counters.get("bytes-read");
+                    if (bytesRead != null) {
+                        info.updateBytesRead(identities.getLeft().getActivityAndLocalId(), bytesRead.asLong());
                     }
                 }
                 for (JsonNode partition : task.get("partition-send-profile")) {
@@ -462,8 +486,8 @@ public class LogicalOperatorPrettyPrintVisitorJson extends AbstractLogicalOperat
 
     private void printActivityStats(Optional<MinMax<Double>> time, Optional<MinMax<Long>> card,
             Optional<Long> totalCard, Optional<MinMax<Long>> tupleSize, Optional<WeightedAvg> avgTupleSize,
-            Optional<Long> frameCount, Optional<WeightedAvg> avgTuplesPerFrame, Optional<Long> tupleBytes)
-            throws IOException {
+            Optional<Long> frameCount, Optional<WeightedAvg> avgTuplesPerFrame, Optional<Long> tupleBytes,
+            Optional<Long> bytesWritten, Optional<Long> bytesRead) throws IOException {
         if (time.isPresent()) {
             jsonGenerator.writeNumberField(MIN_TIME, time.get().min);
             jsonGenerator.writeNumberField(MAX_TIME, time.get().max);
@@ -489,7 +513,13 @@ public class LogicalOperatorPrettyPrintVisitorJson extends AbstractLogicalOperat
             jsonGenerator.writeNumberField(AVG_TUPLES_PER_FRAME, avgTuplesPerFrame.get().avg);
         }
         if (tupleBytes.isPresent()) {
-            jsonGenerator.writeStringField(TUPLE_BYTES, FileUtils.byteCountToDisplaySize(tupleBytes.get()));
+            jsonGenerator.writeStringField(TUPLE_BYTES, StorageUtil.toHumanReadableSize(tupleBytes.get()));
+        }
+        if (bytesWritten.isPresent()) {
+            jsonGenerator.writeStringField(BYTES_WRITTEN, StorageUtil.toHumanReadableSize(bytesWritten.get()));
+        }
+        if (bytesRead.isPresent()) {
+            jsonGenerator.writeStringField(BYTES_READ, StorageUtil.toHumanReadableSize(bytesRead.get()));
         }
     }
 
@@ -503,8 +533,10 @@ public class LogicalOperatorPrettyPrintVisitorJson extends AbstractLogicalOperat
             Optional<Long> frameCount = info.activityFrameCountTotal.values().stream().findFirst();
             Optional<WeightedAvg> avgTuplesPerFrame = info.activityAvgTuplesPerFrame.values().stream().findFirst();
             Optional<Long> tupleBytes = info.activityTupleBytes.values().stream().findFirst();
-            printActivityStats(times, cards, total, tupleSizes, avgTupleSize, frameCount, avgTuplesPerFrame,
-                    tupleBytes);
+            Optional<Long> bytesSpilled = info.activityBytesWritten.values().stream().findFirst();
+            Optional<Long> bytesReadFromDisk = info.activityBytesRead.values().stream().findFirst();
+            printActivityStats(times, cards, total, tupleSizes, avgTupleSize, frameCount, avgTuplesPerFrame, tupleBytes,
+                    bytesSpilled, bytesReadFromDisk);
         } else if (info.activityTimes.size() > 1) {
             jsonGenerator.writeArrayFieldStart("activity-stats");
             for (String acId : info.activityTimes.keySet()) {
@@ -521,7 +553,9 @@ public class LogicalOperatorPrettyPrintVisitorJson extends AbstractLogicalOperat
                         Optional.ofNullable(info.activityAvgTupleSizes.get(acId)),
                         Optional.ofNullable(info.activityFrameCountTotal.get(acId)),
                         Optional.ofNullable(info.activityAvgTuplesPerFrame.get(acId)),
-                        Optional.ofNullable(info.activityTupleBytes.get(acId)));
+                        Optional.ofNullable(info.activityTupleBytes.get(acId)),
+                        Optional.ofNullable(info.activityBytesWritten.get(acId)),
+                        Optional.ofNullable(info.activityBytesRead.get(acId)));
                 jsonGenerator.writeEndObject();
             }
             jsonGenerator.writeEndArray();

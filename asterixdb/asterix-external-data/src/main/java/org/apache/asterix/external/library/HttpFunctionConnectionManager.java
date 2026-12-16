@@ -85,6 +85,7 @@ public final class HttpFunctionConnectionManager {
     private static final String DEADLINE_THREAD_NAME = "external-http-function-deadline";
     private static final String SOCKET_FACTORY_ATTRIBUTE = "external-http-function.socket-factory";
     private static final String TLS_PROTOCOL = "TLS";
+    private static final Trust JVM_TRUST = new Trust(null, true);
     private static final ScheduledThreadPoolExecutor DEADLINE_TIMER = createDeadlineTimer();
 
     private HttpFunctionConnectionManager() {
@@ -198,9 +199,11 @@ public final class HttpFunctionConnectionManager {
         if (certificate != null) {
             context.setAttribute(SOCKET_FACTORY_ATTRIBUTE,
                     new SSLConnectionSocketFactory(createSslContext(certificate, jvmAuthorities, sourceLoc)));
-            // a pooled connection is reused only by requests of the same token, so never by one trusting others
-            context.setUserToken(new Trust(certificate, jvmAuthorities));
         }
+        // a pooled connection is reused only by requests of the same token, so never by one trusting others. Every
+        // request has one: the pool hands a connection that has none to requests of any token, which skip the
+        // handshake that would have checked their own authorities
+        context.setUserToken(certificate == null ? JVM_TRUST : new Trust(certificate, jvmAuthorities));
         return context;
     }
 

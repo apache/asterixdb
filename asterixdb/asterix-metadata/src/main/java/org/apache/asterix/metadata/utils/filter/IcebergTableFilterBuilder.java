@@ -77,6 +77,11 @@ public class IcebergTableFilterBuilder extends AbstractFilterBuilder {
      * list, meaning "ambiguous within this query".
      */
     private final Map<String, List<String>> pathSegments = new HashMap<>();
+    /**
+     * Reference name -> the kind of literal it is compared with: a temporal literal reaches Iceberg as a bare number,
+     * so this is the only record that it was one. See {@link IcebergTableFilterEvaluatorFactory#getLiteralKinds()}.
+     */
+    private final Map<String, String> literalKinds = new HashMap<>();
 
     public IcebergTableFilterBuilder(ExternalDatasetProjectionFiltrationInfo projectionFiltrationInfo,
             JobGenContext context, IVariableTypeEnvironment typeEnv) {
@@ -93,7 +98,7 @@ public class IcebergTableFilterBuilder extends AbstractFilterBuilder {
                 LOGGER.warn("Error creating IcebergTable filter expression, skipping filter pushdown", e);
             }
         }
-        return new IcebergTableFilterEvaluatorFactory(icebergTablePredicate, pathSegments);
+        return new IcebergTableFilterEvaluatorFactory(icebergTablePredicate, pathSegments, literalKinds);
     }
 
     /**
@@ -315,8 +320,9 @@ public class IcebergTableFilterBuilder extends AbstractFilterBuilder {
         }
         // When operands are flipped, reverse the comparison direction
         FunctionIdentifier effectiveFid = flipped ? flipComparison(fid) : fid;
-        return buildComparisonExpression(effectiveFid, columnName, literalValue,
-                tryGetLiteralTypeTag(flipped ? left : right));
+        ATypeTag literalTag = tryGetLiteralTypeTag(flipped ? left : right);
+        recordLiteralKind(columnName, literalTag);
+        return buildComparisonExpression(effectiveFid, columnName, literalValue, literalTag);
     }
 
     private static boolean isRange(FunctionIdentifier fid) {
@@ -556,6 +562,16 @@ public class IcebergTableFilterBuilder extends AbstractFilterBuilder {
         } else {
             throw new RuntimeException("Unsupported column expression: " + expression);
         }
+    }
+
+    /**
+     * Remembers what kind of literal {@code name} is compared with. A name compared with two different kinds in one
+     * query is recorded as ambiguous, and a consumer must then not rely on either.
+     */
+    private void recordLiteralKind(String name, ATypeTag literalTag) {
+        String kind = IcebergTableFilterEvaluatorFactory.literalKind(literalTag);
+        literalKinds.merge(name, kind,
+                (existing, added) -> existing.equals(added) ? existing : IcebergTableFilterEvaluatorFactory.AMBIGUOUS);
     }
 
     /**

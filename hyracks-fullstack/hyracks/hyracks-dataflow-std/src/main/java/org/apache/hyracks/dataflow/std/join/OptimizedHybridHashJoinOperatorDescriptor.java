@@ -18,6 +18,8 @@
  */
 package org.apache.hyracks.dataflow.std.join;
 
+import static org.apache.hyracks.dataflow.std.util.ProfilingUtils.profiling;
+
 import java.io.DataInput;
 import java.io.DataOutput;
 import java.io.IOException;
@@ -283,7 +285,7 @@ public class OptimizedHybridHashJoinOperatorDescriptor extends AbstractOperatorD
                         new FieldHashPartitionComputerFamily(buildKeys, buildHashFunctionFactories)
                                 .createPartitioner(INIT_SEED);
                 boolean failed = false;
-                IOperatorStats stats = new NoOpOperatorStats();
+                IOperatorStats stats = NoOpOperatorStats.INSTANCE;
 
                 @Override
                 public void open() throws HyracksDataException {
@@ -297,7 +299,6 @@ public class OptimizedHybridHashJoinOperatorDescriptor extends AbstractOperatorD
                             state.numOfPartitions, PROBE_REL, BUILD_REL, probeRd, buildRd, probeHpc, buildHpc,
                             probePredEval, buildPredEval, isLeftOuter, nonMatchWriterFactories);
                     state.hybridHJ.setOperatorStats(stats);
-
                     state.hybridHJ.initBuild();
                     if (LOGGER.isTraceEnabled()) {
                         LOGGER.trace(
@@ -338,7 +339,7 @@ public class OptimizedHybridHashJoinOperatorDescriptor extends AbstractOperatorD
 
                 @Override
                 public void setOperatorStats(IOperatorStats stats) {
-                    this.stats = stats;
+                    this.stats = profiling(ctx) && stats != null ? stats : NoOpOperatorStats.INSTANCE;
                 }
 
             };
@@ -394,7 +395,7 @@ public class OptimizedHybridHashJoinOperatorDescriptor extends AbstractOperatorD
                 private FrameTupleAppender nullResultAppender = null;
                 private FrameTupleAccessor probeTupleAccessor;
                 private boolean failed = false;
-                IOperatorStats stats = null;
+                IOperatorStats stats = NoOpOperatorStats.INSTANCE;
 
                 @Override
                 public void open() throws HyracksDataException {
@@ -485,7 +486,7 @@ public class OptimizedHybridHashJoinOperatorDescriptor extends AbstractOperatorD
 
                 @Override
                 public void setOperatorStats(IOperatorStats stats) {
-                    this.stats = stats;
+                    this.stats = profiling(ctx) && stats != null ? stats : NoOpOperatorStats.INSTANCE;
                 }
 
                 //The buildSideReader should be always the original buildSideReader, so should the probeSideReader
@@ -589,6 +590,7 @@ public class OptimizedHybridHashJoinOperatorDescriptor extends AbstractOperatorD
                     rHHj = new OptimizedHybridHashJoin(jobletCtx, state.memForJoin, n, PROBE_REL, BUILD_REL, probeRd,
                             buildRd, probeHpc, buildHpc, null, null, isLeftOuter, nonMatchWriterFactories); //checked-confirmed
 
+                    rHHj.setOperatorStats(stats);
                     rHHj.setIsReversed(isReversed);
                     try {
                         buildSideReader.open();
@@ -746,7 +748,6 @@ public class OptimizedHybridHashJoinOperatorDescriptor extends AbstractOperatorD
                         bReader.open();
                         rPartbuff.reset();
                         while (bReader.nextFrame(rPartbuff)) {
-                            stats.getBytesRead().update(rPartbuff.getBuffer().limit());
                             // We need to allocate a copyBuffer, because this buffer gets added to the buffers list
                             // in the InMemoryHashJoin.
                             ByteBuffer copyBuffer = bufferManager.acquireFrame(rPartbuff.getFrameSize());
@@ -775,9 +776,6 @@ public class OptimizedHybridHashJoinOperatorDescriptor extends AbstractOperatorD
                         rPartbuff.reset();
                         try {
                             while (pReader.nextFrame(rPartbuff)) {
-                                if (stats != null) {
-                                    stats.getBytesRead().update(rPartbuff.getBuffer().limit());
-                                }
                                 joiner.join(rPartbuff.getBuffer(), writer);
                                 rPartbuff.reset();
                             }
@@ -802,6 +800,7 @@ public class OptimizedHybridHashJoinOperatorDescriptor extends AbstractOperatorD
                     ITuplePairComparator nljComptorOuterInner = isReversed ? buildComp : probComp;
                     NestedLoopJoin nlj = new NestedLoopJoin(jobletCtx, new FrameTupleAccessor(outerRd),
                             new FrameTupleAccessor(innerRd), memorySize, isLeftOuter, nonMatchWriter, isReversed);
+                    nlj.setStats(stats);
                     nlj.setComparator(nljComptorOuterInner);
 
                     IFrame cacheBuff = new VSizeFrame(jobletCtx);

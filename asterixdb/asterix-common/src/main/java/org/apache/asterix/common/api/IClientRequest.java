@@ -123,6 +123,7 @@ public interface IClientRequest {
 
     /**
      * Called when the job is created.
+     * Delivered on the job manager's thread: see {@link org.apache.hyracks.api.job.IJobLifecycleListener}.
      *
      * @param jobId the job id
      * @param requiredClusterCapacity the required resources by the job
@@ -133,6 +134,7 @@ public interface IClientRequest {
 
     /**
      * Called when the job starts running.
+     * Delivered on the job manager's thread: see {@link org.apache.hyracks.api.job.IJobLifecycleListener}.
      *
      * @param jobId the job id
      */
@@ -140,6 +142,7 @@ public interface IClientRequest {
 
     /**
      * Called when the job finishes.
+     * Delivered on the job manager's thread: see {@link org.apache.hyracks.api.job.IJobLifecycleListener}.
      *
      * @param jobId the job id
      * @param jobStatus the final job status

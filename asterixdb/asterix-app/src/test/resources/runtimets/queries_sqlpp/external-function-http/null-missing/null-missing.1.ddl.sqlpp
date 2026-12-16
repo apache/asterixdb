@@ -28,3 +28,15 @@ CREATE EXTERNAL FUNCTION nullCall(a, b) AT 'http://127.0.0.1:19371/echo' WITH {
 };
 -- the template takes the argument as a path segment
 CREATE EXTERNAL FUNCTION nullPath(id) AT 'http://127.0.0.1:19371/echo/items/{id}' WITH { "null-call": true };
+-- a query string or a form cannot say that there is no value, so a NULL or MISSING argument is left out of it
+CREATE EXTERNAL FUNCTION nullQuery(a, b) AT 'http://127.0.0.1:19371/echo' WITH { "null-call": true };
+CREATE EXTERNAL FUNCTION nullUrlEncoded(a, b) AT 'http://127.0.0.1:19371/echo' WITH {
+  "method": "post",
+  "body": "urlencoded",
+  "null-call": true
+};
+CREATE EXTERNAL FUNCTION nullFormData(a, b) AT 'http://127.0.0.1:19371/echo' WITH {
+  "method": "post",
+  "body": "formdata",
+  "null-call": true
+};

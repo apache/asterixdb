@@ -246,6 +246,10 @@ public class LogManager implements ILogManager, ILifeCycleComponent {
         final ILogBuffer currentPage = appendPage;
         appendPage = null;
         try {
+            // the poll() fast path ignores interrupts, which take() alone used to honor even with pages free
+            if (Thread.interrupted()) {
+                throw new InterruptedException();
+            }
             appendPage = emptyQ.poll();
             if (appendPage == null) {
                 // every log buffer is waiting to be flushed

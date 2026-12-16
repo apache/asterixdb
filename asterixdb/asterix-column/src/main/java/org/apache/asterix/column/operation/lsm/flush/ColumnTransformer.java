@@ -55,9 +55,14 @@ public class ColumnTransformer implements ILazyVisitablePointableVisitor<Abstrac
      */
     private int valuesEstimatedSize;
     private int currentBatchVersion;
+    /** New names one tuple may mint in an object before it collapses; see {@link #visit}. */
+    private final long wideDocumentNames;
+    /** The tuple being transformed, numbered by the schema: a node counts the names each tuple mints in it. */
+    private long currentTuple;
 
     public ColumnTransformer(FlushColumnMetadata columnMetadata, ObjectSchemaNode root, BitSet presentColumnsIndexes) {
         this.columnMetadata = columnMetadata;
+        this.wideDocumentNames = columnMetadata.getWideDocumentNames();
         this.root = root;
         this.presentColumnsIndexes = presentColumnsIndexes;
         nonTaggedValue = new VoidPointable();
@@ -83,6 +88,7 @@ public class ColumnTransformer implements ILazyVisitablePointableVisitor<Abstrac
     public int transform(RecordLazyVisitablePointable pointable) throws HyracksDataException {
         // clear the last present column indexes.
         primaryKeysLength = 0;
+        currentTuple = columnMetadata.nextTupleNumber();
         pointable.accept(this, root);
         return primaryKeysLength;
     }
@@ -119,6 +125,14 @@ public class ColumnTransformer implements ILazyVisitablePointableVisitor<Abstrac
         }
 
         objectNode.onDocumentVisited(columnMetadata);
+        /*
+         * One tuple mints at most wideDocumentNames names in a node that has not collapsed; later ones route to its map.
+         * The detector's wide window bounds one window, but a window can close between two items of an array, which
+         * share one node, so a document of many items can mint any number of names without it. The bound is counted
+         * over all the tuple's visits of the node, and checked where the sizing pass checks it
+         * (NoWriteColumnTransformer), so the flush never collapses for the bound later than that pass assumed.
+         */
+        objectNode.onTupleVisit(currentTuple);
         // The map is resolved on first use, not here: the node can collapse partway through this very document, and
         // the map itself is only built by the first key routed to it. Kept to few locals: this method recurses once
         // per level of a document, and every local it declares is on the stack at each level.
@@ -131,6 +145,9 @@ public class ColumnTransformer implements ILazyVisitablePointableVisitor<Abstrac
             IValueReference fieldName = pointable.getFieldName();
             ATypeTag childTypeTag = pointable.getChildTypeTag();
             if (childTypeTag != ATypeTag.MISSING) {
+                if (!objectNode.isCollapsed() && objectNode.getTupleMintedNames() >= wideDocumentNames) {
+                    objectNode.collapseForWideDocument(columnMetadata);
+                }
                 //Only write actual field values (including NULL) but ignore MISSING fields
                 if (objectNode.routesToMap(fieldName, columnMetadata)) {
                     if (mapDefLevels == null) {
@@ -166,6 +183,9 @@ public class ColumnTransformer implements ILazyVisitablePointableVisitor<Abstrac
                     // it would wrongly look like it was already growing.
                     boolean childWasGrowing = columnMetadata.isCollapseDetectorEnabled()
                             && objectNode.getChildren().size() == childrenBefore && isGrowingObject(childNode);
+                    if (objectNode.getChildren().size() > childrenBefore) {
+                        objectNode.onTupleNameMinted();
+                    }
                     acceptActualNode(pointable.getChildVisitablePointable(), childNode);
                     if (columnMetadata.isCollapseDetectorEnabled() && !childWasGrowing && isGrowingObject(childNode)) {
                         objectNode.onChildGrowing(fieldName, columnMetadata);
@@ -182,6 +202,11 @@ public class ColumnTransformer implements ILazyVisitablePointableVisitor<Abstrac
             }
         }
 
+        // Reached by the visit's last name, or followed only by MISSING fields, the bound has no field left to be
+        // checked before; the sizing pass checks it here too, so both build the map entry-less.
+        if (!objectNode.isCollapsed() && objectNode.getTupleMintedNames() >= wideDocumentNames) {
+            objectNode.collapseForWideDocument(columnMetadata);
+        }
         if (mapDefLevels != null) {
             // Close the record's group with a trailing missing entry, mirroring how a collection terminates its
             // items. The key column has to receive that level too: it is repeated in lockstep with the value node,

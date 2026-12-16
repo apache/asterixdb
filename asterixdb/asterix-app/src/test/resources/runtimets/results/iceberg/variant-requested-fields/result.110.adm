@@ -1,0 +1,36 @@
+{ "lb": "bee", "id": 1, "x1": 8, "ts": datetime("2023-11-14T22:13:20.123"), "d": date("2022-01-08"), "f": 2.5, "bo": true, "bin": hex("010203"), "u": uuid("f24f9b64-81fa-49d1-b74e-8c09a6e31c56") }
+{ "lb": "only b", "id": 2 }
+{ "id": 3 }
+{ "id": 4 }
+{ "lb": null, "id": 5, "x1": null, "ts": null, "d": null, "f": null, "bo": null, "bin": null, "u": null }
+{ "lb": null, "id": 6, "x1": null, "ts": null, "d": null, "f": null, "bo": null, "bin": null, "u": null }
+{ "id": 7 }
+{ "id": 8, "x1": 6 }
+{ "lb": null, "id": 9 }
+{ "lb": "bee", "id": 11, "x1": 8, "ts": datetime("2023-11-14T22:13:20.123"), "d": date("2022-01-08"), "f": 2.5, "bo": true, "bin": hex("010203"), "u": uuid("f24f9b64-81fa-49d1-b74e-8c09a6e31c56") }
+{ "lb": "only b", "id": 12 }
+{ "id": 13 }
+{ "id": 14 }
+{ "lb": null, "id": 15, "x1": null, "ts": null, "d": null, "f": null, "bo": null, "bin": null, "u": null }
+{ "lb": null, "id": 16, "x1": null, "ts": null, "d": null, "f": null, "bo": null, "bin": null, "u": null }
+{ "id": 17 }
+{ "id": 18, "x1": 6 }
+{ "lb": null, "id": 19 }
+{ "lb": "bee", "id": 21, "x1": 8, "ts": datetime("2023-11-14T22:13:20.123"), "d": date("2022-01-08"), "f": 2.5, "bo": true, "bin": hex("010203"), "u": uuid("f24f9b64-81fa-49d1-b74e-8c09a6e31c56") }
+{ "lb": "only b", "id": 22 }
+{ "id": 23 }
+{ "id": 24 }
+{ "lb": null, "id": 25, "x1": null, "ts": null, "d": null, "f": null, "bo": null, "bin": null, "u": null }
+{ "lb": null, "id": 26, "x1": null, "ts": null, "d": null, "f": null, "bo": null, "bin": null, "u": null }
+{ "id": 27 }
+{ "id": 28, "x1": 6 }
+{ "lb": null, "id": 29 }
+{ "lb": "bee", "id": 31, "x1": 8, "ts": datetime("2023-11-14T22:13:20.123"), "d": date("2022-01-08"), "f": 2.5, "bo": true, "bin": hex("010203"), "u": uuid("f24f9b64-81fa-49d1-b74e-8c09a6e31c56") }
+{ "lb": "only b", "id": 32 }
+{ "id": 33 }
+{ "id": 34 }
+{ "lb": null, "id": 35, "x1": null, "ts": null, "d": null, "f": null, "bo": null, "bin": null, "u": null }
+{ "lb": null, "id": 36, "x1": null, "ts": null, "d": null, "f": null, "bo": null, "bin": null, "u": null }
+{ "id": 37 }
+{ "id": 38, "x1": 6 }
+{ "lb": null, "id": 39 }

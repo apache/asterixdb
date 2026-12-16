@@ -32,6 +32,8 @@ import org.apache.hyracks.api.exceptions.ErrorCode;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.io.FileReference;
 import org.apache.hyracks.api.io.WorkspaceFileKind;
+import org.apache.hyracks.api.job.profiling.IOperatorStats;
+import org.apache.hyracks.api.job.profiling.NoOpOperatorStats;
 import org.apache.hyracks.dataflow.common.comm.io.ArrayTupleBuilder;
 import org.apache.hyracks.dataflow.common.comm.io.FrameTupleAccessor;
 import org.apache.hyracks.dataflow.common.comm.io.FrameTupleAppender;
@@ -68,6 +70,7 @@ public class NestedLoopJoin {
     private final boolean isReversed;
     private final BufferInfo tempInfo = new BufferInfo(null, -1, -1);
     private final BitSet outerMatchLOJ;
+    private IOperatorStats stats = NoOpOperatorStats.INSTANCE;
 
     public NestedLoopJoin(IHyracksJobletContext jobletContext, FrameTupleAccessor accessorOuter,
             FrameTupleAccessor accessorInner, int memBudgetInFrames, boolean isLeftOuter,
@@ -159,6 +162,7 @@ public class NestedLoopJoin {
             return;
         }
         RunFileReader runFileReader = runFileWriter.createReader();
+        runFileReader.setStats(stats);
         try {
             runFileReader.open();
             if (isLeftOuter) {
@@ -255,5 +259,10 @@ public class NestedLoopJoin {
 
     public void releaseMemory() throws HyracksDataException {
         outerBufferMngr.reset();
+    }
+
+    public void setStats(IOperatorStats stats) {
+        this.stats = stats != null ? stats : NoOpOperatorStats.INSTANCE;
+        runFileWriter.setStats(this.stats);
     }
 }

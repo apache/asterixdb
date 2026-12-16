@@ -37,6 +37,8 @@ import org.apache.iceberg.expressions.Or;
 import org.apache.iceberg.expressions.UnboundExtract;
 import org.apache.iceberg.expressions.UnboundPredicate;
 import org.apache.iceberg.types.Comparators;
+import org.apache.iceberg.types.Type;
+import org.apache.iceberg.types.Types;
 import org.apache.iceberg.types.Types.NestedField;
 import org.apache.iceberg.variants.PhysicalType;
 import org.apache.iceberg.variants.Variant;
@@ -106,15 +108,27 @@ import org.apache.logging.log4j.Logger;
 public final class VariantBoundsEvaluator {
 
     private static final Logger LOGGER = LogManager.getLogger();
+    private static final long NANOS_PER_MICRO = 1000L;
 
     private final Schema schema;
     private final Expression expression;
     private final IWarningCollector warningCollector;
+    private final TemporalReadOptions temporalOptions;
 
     public VariantBoundsEvaluator(Schema schema, Expression expression, IWarningCollector warningCollector) {
+        this(schema, expression, warningCollector, TemporalReadOptions.DEFAULT);
+    }
+
+    /**
+     * @param temporalOptions how the collection reads temporal values; decides whether a temporal bound is in the
+     *                        frame the engine compares in
+     */
+    public VariantBoundsEvaluator(Schema schema, Expression expression, IWarningCollector warningCollector,
+            TemporalReadOptions temporalOptions) {
         this.schema = schema;
         this.expression = expression;
         this.warningCollector = warningCollector;
+        this.temporalOptions = temporalOptions;
     }
 
     /**
@@ -190,10 +204,40 @@ public final class VariantBoundsEvaluator {
         if (boundKey == null) {
             return true;
         }
-        Object lower = boundValue(file.lowerBounds(), column.name(), column.fieldId(), boundKey);
-        Object upper = boundValue(file.upperBounds(), column.name(), column.fieldId(), boundKey);
+        VariantValue lowerBound = boundValue(file.lowerBounds(), column.name(), column.fieldId(), boundKey);
+        VariantValue upperBound = boundValue(file.upperBounds(), column.name(), column.fieldId(), boundKey);
+        Type literalType = extract.type();
+        Object lower = comparableBound(lowerBound, literalType);
+        Object upper = comparableBound(upperBound, literalType);
         if (lower == null && upper == null) {
             return true; // no usable bounds for this sub-field (not shredded here, or stats absent)
+        }
+        if (literalType instanceof Types.TimestampType && temporalOptions.zone() != null
+                && (isZoned(lowerBound) || isZoned(upperBound))) {
+            // A zoned value is read back shifted into the configured timezone, and the literal is written in that
+            // shifted frame, while the bound is UTC. Convert the literal back exactly as the native-column rewrite
+            // does; a local time a DST change skips or repeats has no single UTC instant, so nothing is proved then.
+            if (lower != null && upper != null && isZoned(lowerBound) != isZoned(upperBound)) {
+                return true;
+            }
+            Long stored = TimestampZonePredicateRewriter.toStoredFrame(((Number) literal).longValue(),
+                    temporalOptions.zone());
+            if (stored == null) {
+                return true;
+            }
+            literal = stored;
+        }
+        if (literalType instanceof Types.TimestampType && (isNanos(lowerBound) || isNanos(upperBound))) {
+            // A timestamp literal is microseconds; a nanosecond bound is compared at its own scale. The literal is a
+            // whole millisecond after the filter builder's widening, so scaling it up is exact.
+            if (lower != null && upper != null && isNanos(lowerBound) != isNanos(upperBound)) {
+                return true;
+            }
+            try {
+                literal = Math.multiplyExact(((Number) literal).longValue(), NANOS_PER_MICRO);
+            } catch (ArithmeticException e) {
+                return true; // outside what nanoseconds since the epoch can hold; nothing can be proved
+            }
         }
 
         if (literal instanceof CharSequence && isRange(predicate.op())
@@ -223,7 +267,7 @@ public final class VariantBoundsEvaluator {
     }
 
     /** Reads a sub-field's bound out of the manifest bound map, or {@code null} when unavailable. */
-    private Object boundValue(Map<Integer, ByteBuffer> bounds, String columnName, int fieldId, String boundKey) {
+    private VariantValue boundValue(Map<Integer, ByteBuffer> bounds, String columnName, int fieldId, String boundKey) {
         if (bounds == null) {
             return null;
         }
@@ -241,8 +285,7 @@ public final class VariantBoundsEvaluator {
                 // IllegalArgumentException, so an ordinary table shape does not travel the error path and warn.
                 return null;
             }
-            VariantValue subField = value.asObject().get(boundKey);
-            return subField == null ? null : supportedPrimitive(subField);
+            return value.asObject().get(boundKey);
         } catch (RuntimeException e) {
             // Reached when the bound is not a decodable variant at all. Concretely: VariantUtil raises
             // IllegalArgumentException or UnsupportedOperationException on an unrecognised header or type byte, and a
@@ -253,6 +296,53 @@ public final class VariantBoundsEvaluator {
             warnBoundsNotEvaluated(columnName + "." + boundKey);
             return null;
         }
+    }
+
+    /**
+     * Returns the bound's Java value when it can be compared with a literal of {@code literalType}, and {@code null}
+     * otherwise so the file is kept.
+     * <p>
+     * A timestamp, date or time literal (see {@code VariantPredicateRewriter#extractTypeFor}) is compared only with
+     * bounds of its own family, as epoch counts: a timestamp with {@code TIMESTAMPNTZ} and {@code TIMESTAMPTZ} in
+     * microseconds and their {@code _NANOS} forms in nanoseconds, a date with {@code DATE} days, a time with
+     * {@code TIME} microseconds. A {@code TIMESTAMPTZ} value is read back shifted into the configured timezone, so
+     * with one configured the literal is converted to UTC before it is compared (see {@code evalPredicate}). Bounds
+     * exist only when
+     * every value of the sub-field in the file has the shredded type (Iceberg drops them otherwise), so a row of
+     * another type cannot hide outside them. Any other literal goes through {@link #supportedPrimitive}.
+     */
+    private Object comparableBound(VariantValue value, Type literalType) {
+        if (value == null) {
+            return null;
+        }
+        if (literalType instanceof Types.TimestampType) {
+            switch (value.type()) {
+                case TIMESTAMPNTZ:
+                case TIMESTAMPNTZ_NANOS:
+                case TIMESTAMPTZ:
+                case TIMESTAMPTZ_NANOS:
+                    return value.asPrimitive().get();
+                default:
+                    return null;
+            }
+        }
+        if (literalType instanceof Types.DateType) {
+            return value.type() == PhysicalType.DATE ? value.asPrimitive().get() : null;
+        }
+        if (literalType instanceof Types.TimeType) {
+            return value.type() == PhysicalType.TIME ? value.asPrimitive().get() : null;
+        }
+        return supportedPrimitive(value);
+    }
+
+    private static boolean isZoned(VariantValue value) {
+        return value != null
+                && (value.type() == PhysicalType.TIMESTAMPTZ || value.type() == PhysicalType.TIMESTAMPTZ_NANOS);
+    }
+
+    private static boolean isNanos(VariantValue value) {
+        return value != null
+                && (value.type() == PhysicalType.TIMESTAMPTZ_NANOS || value.type() == PhysicalType.TIMESTAMPNTZ_NANOS);
     }
 
     /**

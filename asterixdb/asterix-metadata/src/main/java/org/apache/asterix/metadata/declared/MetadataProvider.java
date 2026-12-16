@@ -57,6 +57,7 @@ import org.apache.asterix.common.metadata.Namespace;
 import org.apache.asterix.common.storage.ICompressionManager;
 import org.apache.asterix.common.transactions.ITxnIdFactory;
 import org.apache.asterix.common.transactions.TxnId;
+import org.apache.asterix.common.usage.ExternalListingScope;
 import org.apache.asterix.common.usage.StatementUsage;
 import org.apache.asterix.common.utils.StorageConstants;
 import org.apache.asterix.common.utils.StoragePathUtil;
@@ -1102,8 +1103,11 @@ public class MetadataProvider implements IMetadataProvider<DataSourceId, String>
 
             // for iceberg table, add catalog properties to the configuration
             addIcebergCatalogPropertiesIfNeeded(appCtx, configuration);
-            return AdapterFactoryProvider.getAdapterFactory(getApplicationContext().getServiceContext(), adapterName,
-                    configuration, itemType, null, warningCollector, filterEvaluatorFactory);
+            // configuring the source lists its files, on this thread
+            try (ExternalListingScope listing = ExternalListingScope.open(statementUsage, adapterName)) {
+                return AdapterFactoryProvider.getAdapterFactory(getApplicationContext().getServiceContext(),
+                        adapterName, configuration, itemType, null, warningCollector, filterEvaluatorFactory);
+            }
         } catch (AlgebricksException e) {
             throw e;
         } catch (Exception e) {

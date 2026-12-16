@@ -1,0 +1,36 @@
+{ "nv": [ 7, { "z": "zz" }, [ 1, { "w": 2 } ] ], "rest": { "a": 3, "b": "bee", "bin": hex("010203"), "bo": true, "d": date("2022-01-08"), "dot.ted": "dotted", "f": 2.5, "n": { "arr": [ 1, { "w": 2 } ], "x": 7, "y": { "z": "zz" } }, "naïve": "accented", "nul": null, "sp ace": "spaced", "t": datetime("2023-11-14T22:13:20.123"), "u": uuid("f24f9b64-81fa-49d1-b74e-8c09a6e31c56") }, "id": 1 }
+{ "rest": { "b": "only b", "nul": null }, "id": 2 }
+{ "rest": null, "id": 3 }
+{ "rest": null, "id": 4 }
+{ "nv": null, "rest": null, "id": 5 }
+{ "nv": null, "rest": null, "id": 6 }
+{ "nv": null, "rest": { "a": "str", "n": "notobj" }, "id": 7 }
+{ "nv": [ 5 ], "rest": { "a": 0, "n": { "x": 5 } }, "id": 8 }
+{ "rest": { "a": { "inner": 1 }, "b": [ "p", "q" ] }, "id": 9 }
+{ "nv": [ 7, { "z": "zz" }, [ 1, { "w": 2 } ] ], "rest": { "a": 3, "b": "bee", "bin": hex("010203"), "bo": true, "d": date("2022-01-08"), "dot.ted": "dotted", "f": 2.5, "n": { "arr": [ 1, { "w": 2 } ], "x": 7, "y": { "z": "zz" } }, "naïve": "accented", "nul": null, "sp ace": "spaced", "t": datetime("2023-11-14T22:13:20.123"), "u": uuid("f24f9b64-81fa-49d1-b74e-8c09a6e31c56") }, "id": 11 }
+{ "rest": { "b": "only b", "nul": null }, "id": 12 }
+{ "rest": null, "id": 13 }
+{ "rest": null, "id": 14 }
+{ "nv": null, "rest": null, "id": 15 }
+{ "nv": null, "rest": null, "id": 16 }
+{ "nv": null, "rest": { "a": "str", "n": "notobj" }, "id": 17 }
+{ "nv": [ 5 ], "rest": { "a": 0, "n": { "x": 5 } }, "id": 18 }
+{ "rest": { "a": { "inner": 1 }, "b": [ "p", "q" ] }, "id": 19 }
+{ "nv": [ 7, { "z": "zz" }, [ 1, { "w": 2 } ] ], "rest": { "a": 3, "b": "bee", "bin": hex("010203"), "bo": true, "d": date("2022-01-08"), "dot.ted": "dotted", "f": 2.5, "n": { "arr": [ 1, { "w": 2 } ], "x": 7, "y": { "z": "zz" } }, "naïve": "accented", "nul": null, "sp ace": "spaced", "t": datetime("2023-11-14T22:13:20.123"), "u": uuid("f24f9b64-81fa-49d1-b74e-8c09a6e31c56") }, "id": 21 }
+{ "rest": { "b": "only b", "nul": null }, "id": 22 }
+{ "rest": null, "id": 23 }
+{ "rest": null, "id": 24 }
+{ "nv": null, "rest": null, "id": 25 }
+{ "nv": null, "rest": null, "id": 26 }
+{ "nv": null, "rest": { "a": "str", "n": "notobj" }, "id": 27 }
+{ "nv": [ 5 ], "rest": { "a": 0, "n": { "x": 5 } }, "id": 28 }
+{ "rest": { "a": { "inner": 1 }, "b": [ "p", "q" ] }, "id": 29 }
+{ "nv": [ 7, { "z": "zz" }, [ 1, { "w": 2 } ] ], "rest": { "a": 3, "b": "bee", "bin": hex("010203"), "bo": true, "d": date("2022-01-08"), "dot.ted": "dotted", "f": 2.5, "n": { "arr": [ 1, { "w": 2 } ], "x": 7, "y": { "z": "zz" } }, "naïve": "accented", "nul": null, "sp ace": "spaced", "t": datetime("2023-11-14T22:13:20.123"), "u": uuid("f24f9b64-81fa-49d1-b74e-8c09a6e31c56") }, "id": 31 }
+{ "rest": { "b": "only b", "nul": null }, "id": 32 }
+{ "rest": null, "id": 33 }
+{ "rest": null, "id": 34 }
+{ "nv": null, "rest": null, "id": 35 }
+{ "nv": null, "rest": null, "id": 36 }
+{ "nv": null, "rest": { "a": "str", "n": "notobj" }, "id": 37 }
+{ "nv": [ 5 ], "rest": { "a": 0, "n": { "x": 5 } }, "id": 38 }
+{ "rest": { "a": { "inner": 1 }, "b": [ "p", "q" ] }, "id": 39 }

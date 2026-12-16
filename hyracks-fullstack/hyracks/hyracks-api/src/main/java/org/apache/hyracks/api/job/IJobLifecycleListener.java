@@ -24,7 +24,12 @@ import org.apache.hyracks.api.exceptions.HyracksException;
 import org.apache.hyracks.api.job.resource.IJobCapacityController;
 
 /**
- * A listener for job related events
+ * A listener for job related events.
+ * <p>
+ * Every notification is delivered on the cluster controller's work queue thread, the one thread that runs the
+ * job manager. An implementation must not block, nor wait on anything that needs that thread: a synchronous call
+ * through {@link org.apache.hyracks.api.client.IHyracksClientConnection}, or a lock that another thread holds across
+ * such a call. The job manager otherwise stalls, or deadlocks.
  */
 public interface IJobLifecycleListener {
     /**

@@ -53,9 +53,11 @@ import org.apache.asterix.common.api.IApplicationContext;
 import org.apache.asterix.common.exceptions.CompilationException;
 import org.apache.asterix.common.exceptions.ErrorCode;
 import org.apache.asterix.common.external.IExternalFilterEvaluator;
+import org.apache.asterix.common.usage.ExternalListingScope;
 import org.apache.asterix.external.input.record.reader.abstracts.AbstractExternalInputStreamFactory;
 import org.apache.asterix.external.util.ExternalDataConstants;
 import org.apache.asterix.external.util.ExternalDataPrefix;
+import org.apache.asterix.external.util.ExternalDataUtils;
 import org.apache.asterix.external.util.azure.AzureConstants;
 import org.apache.asterix.external.util.azure.AzureUtils;
 import org.apache.asterix.external.util.azure.blob.BlobUtils;
@@ -71,6 +73,7 @@ import com.azure.core.credential.AzureSasCredential;
 import com.azure.core.credential.TokenRequestContext;
 import com.azure.core.http.netty.NettyAsyncHttpClientBuilder;
 import com.azure.core.http.rest.PagedIterable;
+import com.azure.core.http.rest.PagedResponse;
 import com.azure.identity.ClientSecretCredentialBuilder;
 import com.azure.identity.ManagedIdentityCredentialBuilder;
 import com.azure.storage.common.StorageSharedKeyCredential;
@@ -258,10 +261,15 @@ public class DatalakeUtils {
             listOptions.setPath(getPrefix(configuration, false, false));
             PagedIterable<PathItem> pathItems = fileSystemClient.listPaths(listOptions, null);
 
-            // Collect the paths to files only
-            collectAndFilterDatalakeFiles(pathItems, includeExcludeMatcher.getPredicate(),
-                    includeExcludeMatcher.getMatchersList(), filesOnly, externalDataPrefix, evaluator,
-                    warningCollector);
+            // page by page, as iterating the items would, so that each request is counted
+            for (PagedResponse<PathItem> page : pathItems.iterableByPage()) {
+                ExternalListingScope.listRequest();
+                ExternalListingScope.listed(page.getValue().size());
+                // Collect the paths to files only
+                collectAndFilterDatalakeFiles(page.getValue(), includeExcludeMatcher.getPredicate(),
+                        includeExcludeMatcher.getMatchersList(), filesOnly, externalDataPrefix, evaluator,
+                        warningCollector);
+            }
 
             // Warn if no files are returned
             if (filesOnly.isEmpty() && warningCollector.shouldWarn()) {
@@ -289,17 +297,11 @@ public class DatalakeUtils {
             IWarningCollector warningCollector) throws HyracksDataException {
         for (PathItem item : items) {
             String uri = item.getName();
-            if (evaluate(item, uri, predicate, matchers, externalDataPrefix, evaluator, warningCollector)) {
+            if (ExternalDataUtils.evaluate(!item.isDirectory(), uri, predicate, matchers, externalDataPrefix, evaluator,
+                    warningCollector)) {
                 filesOnly.add(item);
             }
         }
-    }
-
-    private static boolean evaluate(PathItem item, String key, BiPredicate<List<Matcher>, String> predicate,
-            List<Matcher> matchers, ExternalDataPrefix externalDataPrefix, IExternalFilterEvaluator evaluator,
-            IWarningCollector warningCollector) throws HyracksDataException {
-        return !item.isDirectory() && predicate.test(matchers, key)
-                && externalDataPrefix.evaluate(key, evaluator, warningCollector);
     }
 
     /**

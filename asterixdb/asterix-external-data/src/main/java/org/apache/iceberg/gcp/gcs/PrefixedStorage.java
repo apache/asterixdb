@@ -22,6 +22,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.Map;
 
+import org.apache.asterix.external.util.ExternalDataUtils;
 import org.apache.asterix.external.util.google.GCSUtils;
 import org.apache.asterix.external.util.iceberg.IcebergUtils;
 import org.apache.iceberg.EnvironmentContext;
@@ -43,11 +44,12 @@ import com.google.cloud.storage.StorageOptions;
 
 /**
  * Copy of {@link <a href="https://github.com/apache/iceberg/blob/apache-iceberg-1.11.0/gcp/src/main/java/org/apache/iceberg/gcp/gcs/PrefixedStorage.java">PrefixedStorage</a>}
- * with one change, marked below: the terminal branch of {@link #credentials(GCPProperties)} falls back to
+ * with two changes, marked below. First, the terminal branch of {@link #credentials(GCPProperties)} falls back to
  * {@link GCSUtils#buildCredentials} over the collection's own properties instead of returning null. Upstream has no
  * property for a service-account JSON key, and its {@code gcs.impersonate-service-account} hardcodes
  * application-default as the source credential, so a collection's credentials cannot otherwise reach the Storage
- * client.
+ * client. Second, the collection's {@code disableSslVerify} is applied to the Storage client, which upstream has no
+ * property for either.
  *
  * <p>The copy is declared in the upstream package because that is the only lever available: the class is
  * package-private and upstream's {@code GCSFileIO} instantiates it directly, so there is nothing to subclass,
@@ -85,6 +87,11 @@ class PrefixedStorage implements AutoCloseable {
                 Credentials credentials = credentials(gcpProperties);
                 if (credentials != null) {
                     builder.setCredentials(credentials);
+                }
+
+                // diff with original: the collection's disableSslVerify applies, as it does for a plain GCS collection
+                if (disableSslVerify(gcpProperties)) {
+                    GCSUtils.disableSslVerify(builder);
                 }
 
                 return builder.build().getService();
@@ -173,6 +180,16 @@ class PrefixedStorage implements AutoCloseable {
             } catch (Exception e) {
                 throw new RuntimeException(e);
             }
+        }
+    }
+
+    // diff with original: indicates that this method is an addition to the original class
+    private static boolean disableSslVerify(GCPProperties properties) {
+        try {
+            return ExternalDataUtils
+                    .getDisableSslVerify(IcebergUtils.filterCollectionProperties(properties.properties()));
+        } catch (Exception e) {
+            throw new RuntimeException(e);
         }
     }
 

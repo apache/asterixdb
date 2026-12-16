@@ -26,9 +26,11 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.DoubleSupplier;
 import java.util.function.LongSupplier;
+import java.util.function.ToLongFunction;
 
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.io.IODeviceHandle;
@@ -41,11 +43,15 @@ import org.apache.logging.log4j.Logger;
 @ThreadSafe
 public final class PhysicalDrive implements IPhysicalDrive {
     private static final Logger LOGGER = LogManager.getLogger();
+    private static final long MAX_USED_SPACE_AGE_NANOS = TimeUnit.SECONDS.toNanos(1);
     private final List<FileStore> drivePaths;
     private final DoubleSupplier pressureThreshold;
     private final DoubleSupplier storagePercentage;
     private final LongSupplier pressureDebugSize;
+    private final ToLongFunction<List<FileStore>> usedSpaceMeter;
+    private final LongSupplier nanoClock;
     private final AtomicLong usedSpace;
+    private final AtomicLong usedSpaceMeasuredAt = new AtomicLong();
     private volatile DiskSpace diskSpace;
 
     public PhysicalDrive(List<IODeviceHandle> deviceHandles, double pressureThreshold, double storagePercentage,
@@ -59,10 +65,23 @@ public final class PhysicalDrive implements IPhysicalDrive {
      */
     public PhysicalDrive(List<IODeviceHandle> deviceHandles, DoubleSupplier pressureThreshold,
             DoubleSupplier storagePercentage, LongSupplier pressureDebugSize) throws HyracksDataException {
+        this(deviceHandles, pressureThreshold, storagePercentage, pressureDebugSize, PhysicalDrive::getUsedSpace,
+                System::nanoTime);
+    }
+
+    /**
+     * @param usedSpaceMeter measures the space used on the given drives, in bytes
+     * @param nanoClock      the time, in nanoseconds, as {@link System#nanoTime()} gives it
+     */
+    PhysicalDrive(List<IODeviceHandle> deviceHandles, DoubleSupplier pressureThreshold,
+            DoubleSupplier storagePercentage, LongSupplier pressureDebugSize,
+            ToLongFunction<List<FileStore>> usedSpaceMeter, LongSupplier nanoClock) throws HyracksDataException {
         drivePaths = getDrivePaths(deviceHandles);
         this.pressureThreshold = pressureThreshold;
         this.storagePercentage = storagePercentage;
         this.pressureDebugSize = pressureDebugSize;
+        this.usedSpaceMeter = usedSpaceMeter;
+        this.nanoClock = nanoClock;
         diskSpace = getPressureSize(drivePaths, pressureThreshold.getAsDouble(), storagePercentage.getAsDouble(),
                 pressureDebugSize.getAsLong());
         usedSpace = new AtomicLong();
@@ -84,13 +103,19 @@ public final class PhysicalDrive implements IPhysicalDrive {
         }
     }
 
+    private long measureUsedSpace() {
+        usedSpaceMeasuredAt.set(nanoClock.getAsLong());
+        long used = usedSpaceMeter.applyAsLong(drivePaths);
+        usedSpace.set(used);
+        return used;
+    }
+
     @Override
     public boolean computeAndCheckIsPressured() {
         refreshDiskSpace();
-        long usedSpace = getUsedSpace(drivePaths);
+        long usedSpace = measureUsedSpace();
         long pressureCapacity = diskSpace.getPressureCapacity();
         boolean isPressured = usedSpace > pressureCapacity;
-        this.usedSpace.set(usedSpace);
 
         if (usedSpace >= diskSpace.getAllocatedCapacity()) {
             LOGGER.warn(
@@ -113,19 +138,32 @@ public final class PhysicalDrive implements IPhysicalDrive {
     @Override
     public boolean computeAndCheckIsPressuredQuietly() {
         refreshDiskSpace();
-        long usedSpace = getUsedSpace(drivePaths);
-        this.usedSpace.set(usedSpace);
-        return usedSpace > diskSpace.getPressureCapacity();
+        return measureUsedSpace() > diskSpace.getPressureCapacity();
     }
 
     @Override
     public boolean isUnpressured() {
-        return usedSpace.get() <= diskSpace.getPressureCapacity();
+        return getRecentUsedSpace() <= diskSpace.getPressureCapacity();
     }
 
     @Override
     public boolean hasSpace() {
-        return usedSpace.get() < diskSpace.getPressureCapacity();
+        return getRecentUsedSpace() < diskSpace.getPressureCapacity();
+    }
+
+    /**
+     * Measures the drive again when it was last measured over a second ago. The sweeper measures it only every disk
+     * monitor interval, which paces the sweeps, and a burst of writes in between, such as a scan saving every page it
+     * reads, can otherwise fill the disk before it is measured again.
+     */
+    private long getRecentUsedSpace() {
+        long measuredAt = usedSpaceMeasuredAt.get();
+        long now = nanoClock.getAsLong();
+        // one caller measures; the others meanwhile go by the last measurement
+        if (now - measuredAt > MAX_USED_SPACE_AGE_NANOS && usedSpaceMeasuredAt.compareAndSet(measuredAt, now)) {
+            usedSpace.set(usedSpaceMeter.applyAsLong(drivePaths));
+        }
+        return usedSpace.get();
     }
 
     @Override

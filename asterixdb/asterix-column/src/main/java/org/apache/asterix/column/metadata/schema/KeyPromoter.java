@@ -168,8 +168,10 @@ final class KeyPromoter {
             if (pending == null) {
                 pending = new HashSet<>();
             }
-            if (pending.add(ByteBuffer.wrap(key))) {
-                promoted++;
+            if (pending.add(ByteBuffer.wrap(key)) && ++promoted == settings.promoteMaxTotal) {
+                stats.onPromotionCapped();
+                LOGGER.info("a collapsed object node reached the cap of {} promoted keys; it promotes no more",
+                        settings.promoteMaxTotal);
             }
         }
     }

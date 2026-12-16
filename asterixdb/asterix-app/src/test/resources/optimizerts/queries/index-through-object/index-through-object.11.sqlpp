@@ -19,7 +19,7 @@
 
 /**
  * Two indexes on nested fields, one OBJECT_ADD function application each.
- * Index should be used in both cases.
+ * No index is used through an OBJECT_* call (ASTERIXDB-3994).
  */
 
 DROP DATAVERSE test IF EXISTS;

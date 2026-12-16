@@ -41,14 +41,19 @@ public class FlushColumnTupleWithMetaWriter extends FlushColumnTupleWriter {
                 new ColumnTransformer(columnMetadata, columnMetadata.getMetaRoot(), presentColumnsIndexes);
         metaPointable = new TypedRecordLazyVisitablePointable(columnMetadata.getMetaType());
         metaTransformerForCurrentTuple = new NoWriteColumnTransformer(columnMetadataWithCurrentTuple,
-                columnMetadataWithCurrentTuple.getMetaRoot(), null);
+                columnMetadataWithCurrentTuple.getMetaRoot(), null, columnMetadata.getWideDocumentNames());
         metaPointableForCurrentTuple = new TypedRecordLazyVisitablePointable(columnMetadata.getMetaType());
+    }
+
+    @Override
+    protected boolean isPrePassCollapsedForSizing() {
+        return super.isPrePassCollapsedForSizing() || metaTransformerForCurrentTuple.isCollapsedForSizing();
     }
 
     @Override
     protected void onPrePassSchemaCopied() {
         metaTransformerForCurrentTuple = new NoWriteColumnTransformer(columnMetadataWithCurrentTuple,
-                columnMetadataWithCurrentTuple.getMetaRoot(), null);
+                columnMetadataWithCurrentTuple.getMetaRoot(), null, columnMetadata.getWideDocumentNames());
     }
 
     @Override

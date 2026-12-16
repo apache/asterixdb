@@ -47,6 +47,8 @@ import org.apache.asterix.external.util.ExternalDataConstants;
 import org.apache.asterix.external.util.MillisecondChronon;
 import org.apache.asterix.external.util.TimestampZoneProjector;
 import org.apache.asterix.external.util.TimestampZoneProjector.TimestampUnit;
+import org.apache.asterix.external.util.iceberg.RequestedVariantPaths;
+import org.apache.asterix.external.util.iceberg.VariantProjectionPlan;
 import org.apache.asterix.om.base.ABoolean;
 import org.apache.asterix.om.base.ANull;
 import org.apache.asterix.om.pointables.base.DefaultOpenFieldType;
@@ -67,12 +69,21 @@ import org.apache.iceberg.variants.Variant;
 import org.apache.iceberg.variants.VariantArray;
 import org.apache.iceberg.variants.VariantObject;
 import org.apache.iceberg.variants.VariantValue;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 
 public class IcebergParquetDataParser extends AbstractDataParser implements IRecordDataParser<Record> {
+    private static final Logger LOGGER = LogManager.getLogger();
     private final IcebergConverterContext parserContext;
     private final IExternalFilterValueEmbedder valueEmbedder;
     private final Schema projectedSchema;
     private final TimestampZoneProjector timestampZoneProjector;
+    /**
+     * The sub-fields of each variant column the query reads, from the same plan the reader clips Parquet columns with.
+     * Without it every field of a variant object is converted, though the query may read only a few of them, and that
+     * conversion dominated the cost of reading a serialized or partially shredded variant.
+     */
+    private final VariantProjectionPlan variantPlan;
 
     public IcebergParquetDataParser(IExternalDataRuntimeContext context, Map<String, String> conf,
             Schema projectedSchema) {
@@ -80,6 +91,21 @@ public class IcebergParquetDataParser extends AbstractDataParser implements IRec
         valueEmbedder = context.getValueEmbedder();
         this.projectedSchema = projectedSchema;
         timestampZoneProjector = new TimestampZoneProjector(parserContext.getTimeZoneId());
+        variantPlan = buildVariantPlan(projectedSchema, conf);
+    }
+
+    // Converting a variant whole is always correct, so a plan that cannot be built only costs speed.
+    private static VariantProjectionPlan buildVariantPlan(Schema projectedSchema, Map<String, String> conf) {
+        if (projectedSchema == null) {
+            return VariantProjectionPlan.none();
+        }
+        try {
+            return VariantProjectionPlan.from(projectedSchema, conf);
+        } catch (Exception e) {
+            // The reader warns for the same failure; this makes a parser-only fallback diagnosable.
+            LOGGER.debug("Converting VARIANT values whole: the requested-fields plan could not be built", e);
+            return VariantProjectionPlan.none();
+        }
     }
 
     /**
@@ -132,7 +158,7 @@ public class IcebergParquetDataParser extends AbstractDataParser implements IRec
                 value = valueEmbedder.getEmbeddedValue();
             } else {
                 valueBuffer.reset();
-                parseValue(fieldType, fieldValue, valueBuffer.getDataOutput());
+                parseFieldValue(field, fieldValue, valueBuffer.getDataOutput());
                 value = valueBuffer;
             }
 
@@ -243,10 +269,8 @@ public class IcebergParquetDataParser extends AbstractDataParser implements IRec
         List<NestedField> fields = schema.fields();
         for (int i = 0; i < fields.size(); i++) {
             NestedField field = fields.get(i);
-            String fieldName = field.name();
-            Type fieldType = field.type();
             Object fieldValue = structLike.get(i, Object.class);
-            parseValueAndAddObjectField(valueBuffer, objectBuilder, fieldType, fieldName, fieldValue);
+            parseValueAndAddObjectField(valueBuffer, objectBuilder, field, fieldValue);
         }
 
         embedMissingValues(objectBuilder, parserContext, valueEmbedder);
@@ -286,13 +310,19 @@ public class IcebergParquetDataParser extends AbstractDataParser implements IRec
     // depth counts the objects and arrays enclosing a value, so a value nested N levels deep is accepted
     // with variantDepth N and the scalar at the bottom is not a level of its own.
     private void parseVariant(Variant variant, DataOutput out) throws IOException {
-        parseVariantValue(variant.value(), out, 0);
+        parseVariantValue(variant.value(), out, 0, null);
     }
 
     // Keep the PhysicalType -> serialized-shape mapping here in sync with getVariantTypeTag's
     // PhysicalType -> ATypeTag mapping: getVariantTypeTag predicts what this method will write, and
     // nothing enforces that the two switches agree beyond this comment.
-    private void parseVariantValue(VariantValue variantValue, DataOutput out, int depth) throws IOException {
+    /**
+     * @param requested the sub-fields of this value the query reads; {@code null} or {@link RequestedVariantPaths#all()}
+     *                  converts the whole value. Only an object narrows: a scalar or an array is always converted whole,
+     *                  so a request that does not fit the value's shape reads what it read before.
+     */
+    private void parseVariantValue(VariantValue variantValue, DataOutput out, int depth,
+            RequestedVariantPaths requested) throws IOException {
         int maxVariantDepth = parserContext.getMaxVariantDepth();
         if (depth > maxVariantDepth) {
             throw RuntimeDataException.create(ErrorCode.EXTERNAL_SOURCE_ERROR,
@@ -355,7 +385,7 @@ public class IcebergParquetDataParser extends AbstractDataParser implements IRec
                 serializeUuid(variantValue.asPrimitive().get(), out);
                 return;
             case OBJECT:
-                parseVariantObject(variantValue.asObject(), out, depth);
+                parseVariantObject(variantValue.asObject(), out, depth, requested);
                 return;
             case ARRAY:
                 parseVariantArray(variantValue.asArray(), out, depth);
@@ -365,13 +395,28 @@ public class IcebergParquetDataParser extends AbstractDataParser implements IRec
         }
     }
 
-    private void parseVariantObject(VariantObject variantObject, DataOutput out, int depth) throws IOException {
+    private void parseVariantObject(VariantObject variantObject, DataOutput out, int depth,
+            RequestedVariantPaths requested) throws IOException {
         IMutableValueStorage valueBuffer = parserContext.enterObject();
         IARecordBuilder objectBuilder = parserContext.getObjectBuilder(DefaultOpenFieldType.NESTED_OPEN_RECORD_TYPE);
-        for (String fieldName : variantObject.fieldNames()) {
-            valueBuffer.reset();
-            parseVariantValue(variantObject.get(fieldName), valueBuffer.getDataOutput(), depth + 1);
-            objectBuilder.addField(parserContext.getSerializedFieldName(fieldName), valueBuffer);
+        if (requested == null || requested.isAll()) {
+            for (String fieldName : variantObject.fieldNames()) {
+                valueBuffer.reset();
+                parseVariantValue(variantObject.get(fieldName), valueBuffer.getDataOutput(), depth + 1, null);
+                objectBuilder.addField(parserContext.getSerializedFieldName(fieldName), valueBuffer);
+            }
+        } else {
+            // Look up the requested names instead of walking every field: an absent one is simply not added, which
+            // reads back MISSING exactly as it did when the whole object was converted.
+            for (String fieldName : requested.requestedFieldNames()) {
+                VariantValue fieldValue = variantObject.get(fieldName);
+                if (fieldValue == null) {
+                    continue;
+                }
+                valueBuffer.reset();
+                parseVariantValue(fieldValue, valueBuffer.getDataOutput(), depth + 1, requested.child(fieldName));
+                objectBuilder.addField(parserContext.getSerializedFieldName(fieldName), valueBuffer);
+            }
         }
         objectBuilder.write(out, true);
         parserContext.exitObject(valueBuffer, null, objectBuilder);
@@ -382,7 +427,7 @@ public class IcebergParquetDataParser extends AbstractDataParser implements IRec
         final IAsterixListBuilder arrayBuilder = parserContext.getCollectionBuilder(NESTED_OPEN_AORDERED_LIST_TYPE);
         for (int i = 0; i < variantArray.numElements(); i++) {
             valueBuffer.reset();
-            parseVariantValue(variantArray.get(i), valueBuffer.getDataOutput(), depth + 1);
+            parseVariantValue(variantArray.get(i), valueBuffer.getDataOutput(), depth + 1, null);
             arrayBuilder.addItem(valueBuffer);
         }
         arrayBuilder.write(out, true);
@@ -390,14 +435,16 @@ public class IcebergParquetDataParser extends AbstractDataParser implements IRec
     }
 
     private void parseValueAndAddObjectField(IMutableValueStorage valueBuffer, IARecordBuilder objectBuilder,
-            Type valueType, String fieldName, Object fieldValue) throws IOException {
+            NestedField field, Object fieldValue) throws IOException {
+        Type valueType = field.type();
+        String fieldName = field.name();
         ATypeTag typeTag = getTypeTag(valueType, fieldValue, parserContext);
         IValueReference value;
         if (valueEmbedder.shouldEmbed(fieldName, typeTag)) {
             value = valueEmbedder.getEmbeddedValue();
         } else {
             valueBuffer.reset();
-            parseValue(valueType, fieldValue, valueBuffer.getDataOutput());
+            parseFieldValue(field, fieldValue, valueBuffer.getDataOutput());
             value = valueBuffer;
         }
 
@@ -405,6 +452,18 @@ public class IcebergParquetDataParser extends AbstractDataParser implements IRec
             // Ignore missing values
             objectBuilder.addField(parserContext.getSerializedFieldName(fieldName), value);
         }
+    }
+
+    /**
+     * Converts one struct or root field. A variant field in the plan converts only its requested sub-fields; one in a
+     * list or map is not in the plan and is converted whole.
+     */
+    private void parseFieldValue(NestedField field, Object fieldValue, DataOutput out) throws IOException {
+        if (fieldValue != null && field.type().typeId() == Type.TypeID.VARIANT) {
+            parseVariantValue(((Variant) fieldValue).value(), out, 0, variantPlan.getByFieldId(field.fieldId()));
+            return;
+        }
+        parseValue(field.type(), fieldValue, out);
     }
 
     private void serializeNull(DataOutput out) throws HyracksDataException {
@@ -602,8 +661,8 @@ public class IcebergParquetDataParser extends AbstractDataParser implements IRec
         }
     }
 
-    // The unshredded part of a VARIANT value is converted whole, so a decimal there can fail a query that never
-    // reads that field; naming the VARIANT keeps the message from reading as if the query had asked for the decimal.
+    // A VARIANT read whole (no projection, or the query asks for the whole value) converts every field, so a decimal
+    // there can fail a query that never names it; naming the VARIANT keeps the message from reading as if it had.
     private static void ensureVariantDecimalToDoubleEnabled(PhysicalType type, IcebergConverterContext context)
             throws RuntimeDataException {
         if (!context.isDecimalToDoubleEnabled()) {

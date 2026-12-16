@@ -1,0 +1,4 @@
+{ "id": 1, "rec": { "id": 1, "k": "z", "f": { "x": "a" }, "g": [ { "x": "b" } ], "h": { "y": [ { "x": "c" } ] } }, "f_x": "a", "g_x": "b", "h_y_x": "c" }
+{ "id": 2, "rec": { "id": 2, "k": "z", "f": null, "g": null, "h": null }, "f_x": null, "g_x": null, "h_y_x": null }
+{ "id": 3, "rec": { "id": 3, "k": "z" } }
+{ "id": 4, "rec": { "id": 4, "k": "f", "g": [ { "x": "e" } ] }, "g_x": "e" }

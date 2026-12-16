@@ -1,0 +1,74 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+// A value the query does not read is no longer converted, so its conversion errors no longer fire: a DECIMAL
+// without decimal-to-double, or a value deeper than variantDepth. A shredded read already behaved this way, because
+// the reader never fetched those sub-columns; this makes serialized rows agree. Reading the value itself still fails.
+DROP COLLECTION rfNoDecimal IF EXISTS;
+DROP TYPE rfNoDecimal IF EXISTS;
+
+CREATE TYPE rfNoDecimal AS open {};
+CREATE EXTERNAL COLLECTION rfNoDecimal(rfNoDecimal)
+USING S3
+(
+    ("table-format"="iceberg"),
+    ("namespace"="my_namespace"),
+    ("tableName"="requestedFieldsDecimal"),
+    ("region"="custom-region"),
+    ("serviceEndpoint"="%DOCKER_S3_CONTAINER%"),
+    ("pathStyleAddressing"="true"),
+    ("catalogName"="myNessieCatalog"),
+    ("format"="parquet")
+);
+
+DROP COLLECTION rfNoDecimalOff IF EXISTS;
+DROP TYPE rfNoDecimalOff IF EXISTS;
+
+CREATE TYPE rfNoDecimalOff AS open {};
+CREATE EXTERNAL COLLECTION rfNoDecimalOff(rfNoDecimalOff)
+USING S3
+(
+    ("table-format"="iceberg"),
+    ("namespace"="my_namespace"),
+    ("tableName"="requestedFieldsDecimal"),
+    ("region"="custom-region"),
+    ("serviceEndpoint"="%DOCKER_S3_CONTAINER%"),
+    ("pathStyleAddressing"="true"),
+    ("catalogName"="myNessieCatalog"),
+    ("format"="parquet"),
+    ("variantProjectionPushdown"="false")
+);
+
+DROP COLLECTION rfDepth IF EXISTS;
+DROP TYPE rfDepth IF EXISTS;
+
+CREATE TYPE rfDepth AS open {};
+CREATE EXTERNAL COLLECTION rfDepth(rfDepth)
+USING S3
+(
+    ("table-format"="iceberg"),
+    ("namespace"="my_namespace"),
+    ("tableName"="depthTestVariant"),
+    ("region"="custom-region"),
+    ("serviceEndpoint"="%DOCKER_S3_CONTAINER%"),
+    ("pathStyleAddressing"="true"),
+    ("catalogName"="myNessieCatalog"),
+    ("format"="parquet"),
+    ("variantDepth"="1")
+);

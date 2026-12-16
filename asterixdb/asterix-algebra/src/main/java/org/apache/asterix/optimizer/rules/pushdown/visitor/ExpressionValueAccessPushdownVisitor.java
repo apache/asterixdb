@@ -24,6 +24,7 @@ import static org.apache.asterix.metadata.utils.PushdownUtil.YIELDABLE_FUNCTIONS
 import java.util.List;
 
 import org.apache.asterix.metadata.utils.PushdownUtil;
+import org.apache.asterix.om.functions.BuiltinFunctions;
 import org.apache.asterix.optimizer.rules.pushdown.schema.ExpectedSchemaBuilder;
 import org.apache.commons.lang3.mutable.Mutable;
 import org.apache.hyracks.algebricks.common.exceptions.AlgebricksException;
@@ -51,6 +52,7 @@ public class ExpressionValueAccessPushdownVisitor {
 
         if (isSuccessfullyPushedDown(funcExpr, producedVar, typeEnv)) {
             //We successfully pushed down the value access function
+            pushArrayIndexes(funcExpr, typeEnv);
             return true;
         }
 
@@ -101,6 +103,25 @@ public class ExpressionValueAccessPushdownVisitor {
         AbstractFunctionCallExpression funcExpr = (AbstractFunctionCallExpression) expression;
         return YIELDABLE_FUNCTIONS.contains(funcExpr.getFunctionIdentifier())
                 && PushdownUtil.isAllVariableExpressions(funcExpr.getArguments());
+    }
+
+    /**
+     * An array index does not change which values a path reads, as an array node stands for every item, but the index
+     * may read values of its own (eg: arr[idx] or arr[array_length(arr) - 1]) that the path does not request.
+     *
+     * @param pathExpr a path that was pushed down, so every function from it down to its variable is a supported one
+     */
+    private void pushArrayIndexes(AbstractFunctionCallExpression pathExpr, IVariableTypeEnvironment typeEnv)
+            throws AlgebricksException {
+        ILogicalExpression expr = pathExpr;
+        while (expr.getExpressionTag() == LogicalExpressionTag.FUNCTION_CALL) {
+            AbstractFunctionCallExpression funcExpr = (AbstractFunctionCallExpression) expr;
+            List<Mutable<ILogicalExpression>> args = funcExpr.getArguments();
+            if (BuiltinFunctions.GET_ITEM.equals(funcExpr.getFunctionIdentifier())) {
+                transform(args.get(1).getValue(), null, typeEnv);
+            }
+            expr = args.get(0).getValue();
+        }
     }
 
     private boolean pushValueAccessExpressionArg(List<Mutable<ILogicalExpression>> exprList,

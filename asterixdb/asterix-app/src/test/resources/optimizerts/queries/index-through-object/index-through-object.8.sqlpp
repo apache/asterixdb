@@ -19,7 +19,7 @@
 
 /**
  * Index on top-level field, single OBJECT_CONCAT function application with multiple records.
- * Index "usersNameIdx" should be used.
+ * No index is used through an OBJECT_* call (ASTERIXDB-3994).
  */
 
 DROP DATAVERSE test IF EXISTS;

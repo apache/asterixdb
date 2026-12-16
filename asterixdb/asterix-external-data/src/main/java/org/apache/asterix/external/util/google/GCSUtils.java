@@ -59,6 +59,7 @@ import org.apache.asterix.common.api.IApplicationContext;
 import org.apache.asterix.common.exceptions.CompilationException;
 import org.apache.asterix.common.exceptions.ErrorCode;
 import org.apache.asterix.common.external.IExternalFilterEvaluator;
+import org.apache.asterix.common.usage.ExternalListingScope;
 import org.apache.asterix.external.input.record.reader.abstracts.AbstractExternalInputStreamFactory;
 import org.apache.asterix.external.util.ExternalDataConstants;
 import org.apache.asterix.external.util.ExternalDataPrefix;
@@ -146,7 +147,8 @@ public class GCSUtils {
         return builder.build().getService();
     }
 
-    private static void disableSslVerify(StorageOptions.Builder builder) {
+    // public for our copy of Iceberg's PrefixedStorage, which applies it to the Iceberg FileIO's Storage client
+    public static void disableSslVerify(StorageOptions.Builder builder) {
         try {
             NetHttpTransport.Builder httpTransportBuilder = new NetHttpTransport.Builder();
             httpTransportBuilder.doNotValidateCertificate();
@@ -479,11 +481,18 @@ public class GCSUtils {
     private static void collectAndFilterFiles(Page<Blob> items, BiPredicate<List<Matcher>, String> predicate,
             List<Matcher> matchers, List<Blob> filesOnly, ExternalDataPrefix externalDataPrefix,
             IExternalFilterEvaluator evaluator, IWarningCollector warningCollector) throws HyracksDataException {
-        for (Blob item : items.iterateAll()) {
-            if (ExternalDataUtils.evaluate(item.getName(), predicate, matchers, externalDataPrefix, evaluator,
-                    warningCollector)) {
-                filesOnly.add(item);
+        // page by page, as iterateAll() would, so that each request is counted
+        for (Page<Blob> page = items; page != null; page = page.getNextPage()) {
+            ExternalListingScope.listRequest();
+            long listed = 0;
+            for (Blob item : page.getValues()) {
+                listed++;
+                if (ExternalDataUtils.evaluate(item.getName(), predicate, matchers, externalDataPrefix, evaluator,
+                        warningCollector)) {
+                    filesOnly.add(item);
+                }
             }
+            ExternalListingScope.listed(listed);
         }
     }
 

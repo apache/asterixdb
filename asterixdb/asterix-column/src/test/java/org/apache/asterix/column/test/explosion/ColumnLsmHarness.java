@@ -69,6 +69,7 @@ import org.apache.hyracks.storage.am.lsm.btree.column.utils.ColumnUtil;
 import org.apache.hyracks.storage.am.lsm.btree.column.utils.LSMColumnBTreeUtil;
 import org.apache.hyracks.storage.am.lsm.btree.impls.LSMBTree;
 import org.apache.hyracks.storage.am.lsm.btree.util.LSMBTreeTestHarness;
+import org.apache.hyracks.storage.am.lsm.common.api.ILSMComponent.LSMComponentType;
 import org.apache.hyracks.storage.am.lsm.common.api.ILSMDiskComponent;
 import org.apache.hyracks.storage.am.lsm.common.api.ILSMIOOperation;
 import org.apache.hyracks.storage.am.lsm.common.api.ILSMIndexAccessor;
@@ -117,6 +118,27 @@ public final class ColumnLsmHarness implements AutoCloseable {
     private final ObjectMapper mapper = new ObjectMapper();
     private final IBufferCache diskBufferCache;
     private final ColumnBufferPool columnBufferPool;
+    /** Column buffers the flush holds now, and the most it has held at once. */
+    private int reservedBuffers;
+    private int largestReservation;
+
+    /**
+     * The most column buffers the flushes have held at once. A leaf's first tuple reserves its buffers, and each later
+     * tuple tries to reserve only what it needs beyond them, so both paths add to what is held.
+     */
+    public int largestReservation() {
+        return largestReservation;
+    }
+
+    private synchronized void onReserved(int buffers) {
+        reservedBuffers += Math.max(buffers, 0);
+        largestReservation = Math.max(largestReservation, reservedBuffers);
+    }
+
+    private synchronized void onReleased(int buffers) {
+        reservedBuffers -= Math.max(buffers, 0);
+    }
+
     private static final IBinaryComparatorFactory[] KEY_COMPARATORS = new IBinaryComparatorFactory[] {
             BinaryComparatorFactoryProvider.INSTANCE.getBinaryComparatorFactory(BuiltinType.AINT64, true) };
     private final LSMBTree lsmBtree;
@@ -133,6 +155,14 @@ public final class ColumnLsmHarness implements AutoCloseable {
 
     /** With a meta record of {@code metaType} beside each record, as a dataset with a meta record has. */
     public ColumnLsmHarness(int pageSize, ARecordType metaType) throws Exception {
+        this(pageSize, metaType, false);
+    }
+
+    /**
+     * As {@link #ColumnLsmHarness(int, ARecordType)}; an {@code atomic} index keeps each flushed component apart until
+     * {@link #commit()}, as an atomic statement's index does.
+     */
+    public ColumnLsmHarness(int pageSize, ARecordType metaType, boolean atomic) throws Exception {
         this.metaType = metaType;
         tupleBuilder = new ArrayTupleBuilder(metaType == null ? 2 : 3);
         harness.setUp();
@@ -143,7 +173,28 @@ public final class ColumnLsmHarness implements AutoCloseable {
                 new DelayPageCleanerPolicy(1000), new FileMapManager(), Integer.MAX_VALUE, 10, Thread::new,
                 new HashMap<>(), DefaultBufferCacheReadContextProvider.DEFAULT);
         // As a node's defaults: a 4 KB buffer per column, not a page, and 3% of a 32 GB heap, so a wide flush fits.
-        columnBufferPool = new ColumnBufferPool(4 * 1024, 8000, 1024L * 1024 * 1024, TimeUnit.MINUTES.toMillis(2));
+        columnBufferPool = new ColumnBufferPool(4 * 1024, 8000, 1024L * 1024 * 1024, TimeUnit.MINUTES.toMillis(2)) {
+            @Override
+            public void reserve(int requestedBuffers) throws InterruptedException {
+                super.reserve(requestedBuffers);
+                onReserved(requestedBuffers);
+            }
+
+            @Override
+            public boolean tryReserve(int requestedBuffers) {
+                boolean reserved = super.tryReserve(requestedBuffers);
+                if (reserved) {
+                    onReserved(requestedBuffers);
+                }
+                return reserved;
+            }
+
+            @Override
+            public void release(int buffers) {
+                onReleased(buffers);
+                super.release(buffers);
+            }
+        };
         List<IVirtualBufferCache> virtualBufferCaches = new ArrayList<>();
         for (int i = 0; i < MUTABLE_COMPONENTS; i++) {
             virtualBufferCaches
@@ -167,7 +218,7 @@ public final class ColumnLsmHarness implements AutoCloseable {
                 harness.getPageWriteCallbackFactory(), null, harness.getMetadataPageManagerFactory(), false,
                 ITracer.NONE, NoOpCompressorDecompressorFactory.INSTANCE,
                 TypeTraitProvider.INSTANCE.getTypeTrait(BuiltinType.ANULL), NullIntrospector.INSTANCE,
-                columnManagerFactory, false, NoOpDiskCacheMonitoringService.INSTANCE);
+                columnManagerFactory, atomic, NoOpDiskCacheMonitoringService.INSTANCE);
         lsmBtree.create();
         lsmBtree.activate();
         accessor = lsmBtree.createAccessor(NoOpIndexAccessParameters.INSTANCE);
@@ -224,6 +275,22 @@ public final class ColumnLsmHarness implements AutoCloseable {
         lsmBtree.deactivate();
         lsmBtree.activate();
         accessor = lsmBtree.createAccessor(NoOpIndexAccessParameters.INSTANCE);
+    }
+
+    /** Adds the components an atomic index flushed since the last commit to its disk components. */
+    public void commit() throws HyracksDataException {
+        lsmBtree.commit();
+    }
+
+    /** Deletes every component, as truncating the index does: the in-memory records are dropped, not flushed. */
+    public void truncate() throws HyracksDataException {
+        accessor.deleteComponents(component -> true);
+    }
+
+    /** Deletes the newest disk component, and the in-memory records with it, keeping the older components. */
+    public void deleteNewest() throws HyracksDataException {
+        ILSMDiskComponent newest = diskComponents().get(0);
+        accessor.deleteComponents(component -> component.getType() == LSMComponentType.MEMORY || component == newest);
     }
 
     /** Merges every disk component into one. */

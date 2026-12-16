@@ -97,6 +97,8 @@ public class FlushColumnMetadata extends AbstractColumnMetadata {
      * works on a copy of the schema and cannot follow such a change, so its writer copies the schema again on each.
      */
     private int routingChanges;
+    /** The last number {@link #nextTupleNumber} gave. */
+    private long tuplesNumbered;
     /** The collapse detector's thresholds for this index; see {@link CollapseDetectorSettings}. */
     private final CollapseDetectorSettings collapseDetectorSettings;
     /** Where this schema's collapses and promotions are counted; see {@link #setSchemaStats}. */
@@ -679,6 +681,23 @@ public class FlushColumnMetadata extends AbstractColumnMetadata {
     }
 
     /**
+     * Numbers the next tuple a transformer visits this schema's nodes for. The nodes count the names each tuple mints
+     * in them, and outlive the flush (and its transformers) that made them, so the numbers never restart: numbered
+     * per transformer, a flush's first tuple would continue the count of the previous flush's last.
+     */
+    public long nextTupleNumber() {
+        return ++tuplesNumbered;
+    }
+
+    /**
+     * The names one tuple may mint in an uncollapsed object before the node collapses and the rest route to its map;
+     * unbounded when this flush never collapses. The flush enforces it, and its sizing pass counts with it.
+     */
+    public long getWideDocumentNames() {
+        return collapseDetectorSettings.enabled ? collapseDetectorSettings.wideWindowNames() : Long.MAX_VALUE;
+    }
+
+    /**
      * Makes this schema count its collapses and promotions in {@code stats}, its index's counts, and records its
      * current shape there. Until then they are counted nowhere, as for a schema that is not an index's.
      */
@@ -732,17 +751,23 @@ public class FlushColumnMetadata extends AbstractColumnMetadata {
     }
 
     private static void logSchema(ObjectSchemaNode root, ObjectSchemaNode metaRoot,
-            IFieldNamesDictionary fieldNamesDictionary) throws HyracksDataException {
+            IFieldNamesDictionary fieldNamesDictionary) {
         if (!LOGGER.isDebugEnabled()) {
             return;
         }
-        // This should be a low frequency object creation
-        SchemaJSONBuilderVisitor schemaBuilder = new SchemaJSONBuilderVisitor(fieldNamesDictionary);
-        String recordSchema = LogRedactionUtil.userData(schemaBuilder.build(root));
-        LOGGER.debug("Schema for {} has changed: {}", RECORD_SCHEMA, recordSchema);
-        if (metaRoot != null) {
-            String metaRecordSchema = LogRedactionUtil.userData(schemaBuilder.build(metaRoot));
-            LOGGER.debug("Schema for {} has changed: {}", META_RECORD_SCHEMA, metaRecordSchema);
+        // Diagnostics only: this runs inside flushes and component opens, which must not fail because a schema
+        // could not be rendered
+        try {
+            // This should be a low frequency object creation
+            SchemaJSONBuilderVisitor schemaBuilder = new SchemaJSONBuilderVisitor(fieldNamesDictionary);
+            String recordSchema = LogRedactionUtil.userData(schemaBuilder.build(root));
+            LOGGER.debug("Schema for {} has changed: {}", RECORD_SCHEMA, recordSchema);
+            if (metaRoot != null) {
+                String metaRecordSchema = LogRedactionUtil.userData(schemaBuilder.build(metaRoot));
+                LOGGER.debug("Schema for {} has changed: {}", META_RECORD_SCHEMA, metaRecordSchema);
+            }
+        } catch (Exception e) {
+            LOGGER.warn("Unable to log the changed schema: {}", LogRedactionUtil.userData(String.valueOf(e)));
         }
     }
 

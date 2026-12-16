@@ -36,6 +36,7 @@ import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.io.FileReference;
 import org.apache.hyracks.api.io.WorkspaceFileKind;
 import org.apache.hyracks.api.job.profiling.IOperatorStats;
+import org.apache.hyracks.api.job.profiling.NoOpOperatorStats;
 import org.apache.hyracks.api.util.CleanupUtils;
 import org.apache.hyracks.dataflow.common.comm.io.FrameTupleAccessor;
 import org.apache.hyracks.dataflow.common.comm.io.FrameTupleAppender;
@@ -96,7 +97,7 @@ public class OptimizedHybridHashJoin {
     // corresponding function signature.
     private final TuplePointer tempPtr = new TuplePointer();
     private int[] probePSizeInTups;
-    private IOperatorStats stats = null;
+    private IOperatorStats stats = NoOpOperatorStats.INSTANCE;
 
     public OptimizedHybridHashJoin(IHyracksJobletContext jobletCtx, int memSizeInFrames, int numOfPartitions,
             String probeRelName, String buildRelName, RecordDescriptor probeRd, RecordDescriptor buildRd,
@@ -193,10 +194,7 @@ public class OptimizedHybridHashJoin {
 
     private void spillPartition(int pid) throws HyracksDataException {
         RunFileWriter writer = getSpillWriterOrCreateNewOneIfNotExist(buildRFWriters, buildRelName, pid);
-        int spilt = bufferManager.flushPartition(pid, writer);
-        if (stats != null) {
-            stats.getBytesWritten().update(spilt);
-        }
+        bufferManager.flushPartition(pid, writer);
         bufferManager.clearPartition(pid);
         spilledStatus.set(pid);
     }
@@ -214,6 +212,7 @@ public class OptimizedHybridHashJoin {
         if (writer == null) {
             FileReference file = jobletCtx.createManagedWorkspaceFile(refName, WorkspaceFileKind.JOIN);
             writer = new RunFileWriter(file, jobletCtx.getIoManager());
+            writer.setStats(stats);
             writer.open();
             runFileWriters[pid] = writer;
         }
@@ -274,12 +273,8 @@ public class OptimizedHybridHashJoin {
             for (int pid = spilledStatus.nextSetBit(0); pid >= 0 && pid < numOfPartitions; pid =
                     spilledStatus.nextSetBit(pid + 1)) {
                 if (bufferManager.getNumTuples(pid) > 0) {
-                    int spilt = bufferManager.flushPartition(pid,
-                            getSpillWriterOrCreateNewOneIfNotExist(runFileWriters, refName, pid));
-                    if (stats != null) {
-                        stats.getBytesWritten().update(spilt);
-
-                    }
+                    RunFileWriter writer = getSpillWriterOrCreateNewOneIfNotExist(runFileWriters, refName, pid);
+                    bufferManager.flushPartition(pid, writer);
                     bufferManager.clearPartition(pid);
                 }
             }
@@ -428,16 +423,13 @@ public class OptimizedHybridHashJoin {
 
     private boolean loadSpilledPartitionToMem(int pid, RunFileWriter wr) throws HyracksDataException {
         RunFileReader r = wr.createReader();
+        r.setStats(stats);
         try {
             r.open();
             if (reloadBuffer == null) {
                 reloadBuffer = new VSizeFrame(jobletCtx);
             }
             while (r.nextFrame(reloadBuffer)) {
-                if (stats != null) {
-                    //TODO: be certain it is the case this is actually eagerly read
-                    stats.getBytesRead().update(reloadBuffer.getBuffer().limit());
-                }
                 accessorBuild.reset(reloadBuffer.getBuffer());
                 for (int tid = 0; tid < accessorBuild.getTupleCount(); tid++) {
                     if (!bufferManager.insertTuple(pid, accessorBuild, tid, tempPtr)) {
@@ -541,10 +533,7 @@ public class OptimizedHybridHashJoin {
             if (victim >= 0 && bufferManager.getPhysicalSize(victim) >= recordSize) {
                 RunFileWriter runFileWriter =
                         getSpillWriterOrCreateNewOneIfNotExist(probeRFWriters, probeRelName, victim);
-                int spilt = bufferManager.flushPartition(victim, runFileWriter);
-                if (stats != null) {
-                    stats.getBytesWritten().update(spilt);
-                }
+                bufferManager.flushPartition(victim, runFileWriter);
                 bufferManager.clearPartition(victim);
                 if (!bufferManager.insertTuple(pid, accessorProbe, tupleId, tempPtr)) {
                     // This should not happen if the size calculations are correct, just not to let the query fail.
@@ -566,9 +555,6 @@ public class OptimizedHybridHashJoin {
         if (!bigFrameAppender.append(accessor, i)) {
 
             throw new HyracksDataException("The given tuple is too big");
-        }
-        if (stats != null) {
-            stats.getBytesWritten().update(bigFrameAppender.getBuffer().limit());
         }
         bigFrameAppender.write(runFileWriter, true);
     }
@@ -593,7 +579,7 @@ public class OptimizedHybridHashJoin {
     }
 
     public RunFileReader getBuildRFReader(int pid) throws HyracksDataException {
-        return buildRFWriters[pid] == null ? null : buildRFWriters[pid].createDeleteOnCloseReader();
+        return getRFReader(buildRFWriters, pid);
     }
 
     public int getBuildPartitionSizeInTup(int pid) {
@@ -601,7 +587,16 @@ public class OptimizedHybridHashJoin {
     }
 
     public RunFileReader getProbeRFReader(int pid) throws HyracksDataException {
-        return probeRFWriters[pid] == null ? null : probeRFWriters[pid].createDeleteOnCloseReader();
+        return getRFReader(probeRFWriters, pid);
+    }
+
+    private RunFileReader getRFReader(RunFileWriter[] runFileWriters, int pid) throws HyracksDataException {
+        if (runFileWriters[pid] == null) {
+            return null;
+        }
+        RunFileReader reader = runFileWriters[pid].createDeleteOnCloseReader();
+        reader.setStats(stats);
+        return reader;
     }
 
     public int getProbePartitionSizeInTup(int pid) {
@@ -652,6 +647,6 @@ public class OptimizedHybridHashJoin {
     }
 
     public void setOperatorStats(IOperatorStats stats) {
-        this.stats = stats;
+        this.stats = stats != null ? stats : NoOpOperatorStats.INSTANCE;
     }
 }
