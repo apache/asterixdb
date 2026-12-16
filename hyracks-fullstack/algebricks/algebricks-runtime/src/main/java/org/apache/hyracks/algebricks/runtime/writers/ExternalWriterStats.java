@@ -30,7 +30,8 @@ import org.apache.hyracks.api.job.profiling.OperatorStats;
  * Counts the records an external sink writes, on the task's stats collector, so that the count reaches the cluster
  * controller with the task's profile whether or not the job is profiled. A sink's own stats are separate from the
  * stats every operator reports, whose input tuple counts are a job's processed objects, so that writing a record does
- * not count as processing it a second time.
+ * not count as processing it a second time. The bytes a sink wrote are kept on its stats' tuple bytes counter for the
+ * same reason: the aggregated bytes written are the job's spill, and a task's aggregated stats leave tuple bytes out.
  */
 public final class ExternalWriterStats {
 
@@ -49,6 +50,22 @@ public final class ExternalWriterStats {
         IOperatorStats stats = new OperatorStats(OPERATOR_ID + "-" + UUID.randomUUID(), OPERATOR_ID);
         ctx.getStatsCollector().add(stats);
         return stats;
+    }
+
+    /** Counts bytes a sink wrote to its destination, on stats from {@link #register} */
+    public static void addWrittenBytes(IOperatorStats stats, long bytes) {
+        stats.getTupleBytes().update(bytes);
+    }
+
+    /** @return the bytes written by the sinks whose stats the given task collected */
+    public static long getWrittenBytes(IStatsCollector statsCollector) {
+        long written = 0;
+        for (IOperatorStats stats : statsCollector.getAllOperatorStats().values()) {
+            if (OPERATOR_ID.equals(stats.getOperatorId())) {
+                written += stats.getTupleBytes().get();
+            }
+        }
+        return written;
     }
 
     /** @return the records written by the sinks whose stats the given task collected */

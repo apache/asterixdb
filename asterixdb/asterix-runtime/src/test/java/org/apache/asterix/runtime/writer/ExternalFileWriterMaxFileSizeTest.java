@@ -169,6 +169,11 @@ public class ExternalFileWriterMaxFileSizeTest {
         }
 
         @Override
+        public long getTotalBytesWritten() {
+            return 0;
+        }
+
+        @Override
         public long getBytesWritten() {
             sizeQueries++;
             return (long) files.get(files.size() - 1) * bytesPerObject;

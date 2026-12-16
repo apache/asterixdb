@@ -29,6 +29,7 @@ import org.apache.asterix.common.exceptions.RuntimeDataException;
 import org.apache.asterix.external.util.HDFSUtils;
 import org.apache.asterix.runtime.writer.IExternalFileWriter;
 import org.apache.asterix.runtime.writer.IExternalPrinter;
+import org.apache.asterix.runtime.writer.WrittenBytes;
 import org.apache.hadoop.fs.FSDataOutputStream;
 import org.apache.hadoop.fs.FileAlreadyExistsException;
 import org.apache.hadoop.fs.FileStatus;
@@ -41,6 +42,7 @@ import org.apache.parquet.hadoop.util.HiddenFileFilter;
 
 public class HDFSExternalFileWriter implements IExternalFileWriter {
 
+    private final WrittenBytes writtenBytes = new WrittenBytes();
     private final IExternalPrinter printer;
     private final FileSystem fs;
     private final boolean partitionedPath;
@@ -94,7 +96,7 @@ public class HDFSExternalFileWriter implements IExternalFileWriter {
         try {
             outputStream = fs.create(path, false);
             paths.add(path);
-            printer.newStream(outputStream);
+            printer.newStream(writtenBytes.count(outputStream));
         } catch (FileAlreadyExistsException e) {
             return false;
         } catch (IOException ex) {
@@ -110,8 +112,13 @@ public class HDFSExternalFileWriter implements IExternalFileWriter {
 
     @Override
     public long getBytesWritten() {
-        long writtenBytes = outputStream == null ? 0 : outputStream.getPos();
-        return Math.max(writtenBytes, printer.getBytesWritten());
+        long position = outputStream == null ? 0 : outputStream.getPos();
+        return Math.max(position, printer.getBytesWritten());
+    }
+
+    @Override
+    public long getTotalBytesWritten() {
+        return writtenBytes.get();
     }
 
     @Override

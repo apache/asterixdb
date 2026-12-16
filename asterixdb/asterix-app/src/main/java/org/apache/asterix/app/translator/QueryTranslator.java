@@ -130,6 +130,7 @@ import org.apache.asterix.external.dataset.adapter.AdapterIdentifier;
 import org.apache.asterix.external.operators.FeedIntakeOperatorNodePushable;
 import org.apache.asterix.external.util.ExternalDataConstants;
 import org.apache.asterix.external.util.ExternalDataUtils;
+import org.apache.asterix.external.util.ExternalReadBytes;
 import org.apache.asterix.external.util.WriterValidationUtil;
 import org.apache.asterix.external.util.aws.s3.S3Utils;
 import org.apache.asterix.external.util.iceberg.IcebergConstants;
@@ -318,6 +319,7 @@ import org.apache.hyracks.api.job.JobId;
 import org.apache.hyracks.api.job.JobKind;
 import org.apache.hyracks.api.job.JobSpecification;
 import org.apache.hyracks.api.job.profiling.IOperatorStats;
+import org.apache.hyracks.api.job.profiling.IStatsCollector;
 import org.apache.hyracks.api.result.IResultSet;
 import org.apache.hyracks.api.result.ResultSetId;
 import org.apache.hyracks.api.util.ExceptionUtils;
@@ -834,9 +836,9 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
     }
 
     /**
-     * Records the documents a COPY statement read or wrote, from the profile of the job it ran: those its external
-     * scan read for a COPY FROM, and those its sink wrote for a COPY TO. Its job has finished by now, every path that
-     * runs one waiting for it, and it ran none when the request only compiled it.
+     * Records the documents and bytes a COPY statement read or wrote, from the profile of the job it ran: those its
+     * external scan read from the store for a COPY FROM, and those its sink wrote to it for a COPY TO. Its job has
+     * finished by now, every path that runs one waiting for it, and it ran none when the request only compiled it.
      */
     private void recordCopiedDocuments(Statement.Kind kind, ClientRequest clientRequest, int jobsBeforeStatement,
             StatementUsage usage) {
@@ -852,14 +854,21 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
             return;
         }
         long documents = 0;
+        long bytes = 0;
         for (JobletProfile joblet : run.getJobProfile().getJobletProfiles().values()) {
             for (TaskProfile task : joblet.getTaskProfiles().values()) {
-                documents += kind == Statement.Kind.COPY_FROM
-                        ? task.getStatsCollector().getAggregatedStats().getInputTupleCounter().get()
-                        : ExternalWriterStats.getWrittenRecords(task.getStatsCollector());
+                IStatsCollector taskStats = task.getStatsCollector();
+                if (kind == Statement.Kind.COPY_FROM) {
+                    documents += taskStats.getAggregatedStats().getInputTupleCounter().get();
+                    bytes += ExternalReadBytes.getReadBytes(taskStats);
+                } else {
+                    documents += ExternalWriterStats.getWrittenRecords(taskStats);
+                    bytes += ExternalWriterStats.getWrittenBytes(taskStats);
+                }
             }
         }
         usage.setDocuments(documents);
+        usage.setBytes(bytes);
     }
 
     /**

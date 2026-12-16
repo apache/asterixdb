@@ -30,6 +30,7 @@ import org.apache.asterix.common.exceptions.ErrorCode;
 import org.apache.asterix.common.exceptions.RuntimeDataException;
 import org.apache.asterix.runtime.writer.IExternalFileWriter;
 import org.apache.asterix.runtime.writer.IExternalPrinter;
+import org.apache.asterix.runtime.writer.WrittenBytes;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.exceptions.IWarningCollector;
 import org.apache.hyracks.api.exceptions.SourceLocation;
@@ -40,6 +41,7 @@ import org.apache.hyracks.data.std.api.IValueReference;
 import com.google.common.base.Utf8;
 
 abstract class AbstractCloudExternalFileWriter implements IExternalFileWriter {
+    private final WrittenBytes writtenBytes = new WrittenBytes();
     private final IExternalPrinter printer;
     private final ICloudClient cloudClient;
     private final String bucket;
@@ -87,7 +89,7 @@ abstract class AbstractCloudExternalFileWriter implements IExternalFileWriter {
 
         cloudWriter = cloudClient.createWriter(bucket, fullPath, bufferProvider);
         CloudOutputStream outputStream = new CloudOutputStream(cloudWriter);
-        printer.newStream(outputStream);
+        printer.newStream(writtenBytes.count(outputStream));
 
         return true;
     }
@@ -110,6 +112,11 @@ abstract class AbstractCloudExternalFileWriter implements IExternalFileWriter {
     public final long getBytesWritten() {
         long acceptedBytes = cloudWriter == null ? 0 : cloudWriter.position();
         return Math.max(acceptedBytes, printer.getBytesWritten());
+    }
+
+    @Override
+    public final long getTotalBytesWritten() {
+        return writtenBytes.get();
     }
 
     @Override

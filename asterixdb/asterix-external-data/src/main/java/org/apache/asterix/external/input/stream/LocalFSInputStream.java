@@ -27,6 +27,7 @@ import java.io.FileInputStream;
 import java.io.IOException;
 
 import org.apache.asterix.external.dataflow.AbstractFeedDataFlowController;
+import org.apache.asterix.external.util.ExternalReadBytes;
 import org.apache.asterix.external.util.FileSystemWatcher;
 import org.apache.asterix.external.util.IFeedLogManager;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
@@ -106,7 +107,7 @@ public class LocalFSInputStream extends AbstractMultipleInputStream {
             currentFile = watcher.take();
         }
         if (currentFile != null) {
-            in = new FileInputStream(currentFile);
+            in = ExternalReadBytes.count(new FileInputStream(currentFile));
             lastFileName = tmpLastFileName;
             if (notificationHandler != null) {
                 notificationHandler.notifyNewSource();

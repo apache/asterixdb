@@ -21,6 +21,7 @@ package org.apache.hyracks.algebricks.runtime.operators.writer;
 import java.nio.ByteBuffer;
 
 import org.apache.hyracks.algebricks.runtime.operators.base.AbstractOneInputSinkPushRuntime;
+import org.apache.hyracks.algebricks.runtime.writers.ExternalWriterStats;
 import org.apache.hyracks.algebricks.runtime.writers.IExternalWriter;
 import org.apache.hyracks.api.comm.IFrameWriter;
 import org.apache.hyracks.api.dataflow.value.RecordDescriptor;
@@ -84,7 +85,12 @@ final class SinkExternalWriterRuntime extends AbstractOneInputSinkPushRuntime {
 
     @Override
     public void close() throws HyracksDataException {
-        writer.close();
+        try {
+            writer.close();
+        } finally {
+            // what reached the destination, even when closing it failed
+            ExternalWriterStats.addWrittenBytes(stats, writer.getTotalBytesWritten());
+        }
         frameWriter.close();
     }
 

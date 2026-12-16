@@ -31,6 +31,7 @@ import org.apache.asterix.om.types.ATypeTag;
 import org.apache.asterix.om.types.IAType;
 import org.apache.hyracks.algebricks.runtime.operators.base.AbstractOneInputSinkPushRuntime;
 import org.apache.hyracks.algebricks.runtime.operators.writer.IWriterPartitioner;
+import org.apache.hyracks.algebricks.runtime.writers.ExternalWriterStats;
 import org.apache.hyracks.api.comm.IFrameWriter;
 import org.apache.hyracks.api.dataflow.value.RecordDescriptor;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
@@ -128,6 +129,8 @@ public class ParquetSinkExternalWriterRuntime extends AbstractOneInputSinkPushRu
             } catch (Throwable th) { // NOSONAR: the frame writer still has to be closed
                 failure = th;
             }
+            // what reached the destination, even when closing it failed
+            ExternalWriterStats.addWrittenBytes(stats, poolWriter.getTotalBytesWritten());
         }
         failure = CleanupUtils.close(frameWriter, failure);
         if (failure != null) {

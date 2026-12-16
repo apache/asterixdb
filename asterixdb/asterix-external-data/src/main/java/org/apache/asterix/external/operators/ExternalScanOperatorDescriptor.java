@@ -20,6 +20,7 @@ package org.apache.asterix.external.operators;
 
 import org.apache.asterix.common.external.IDataSourceAdapter;
 import org.apache.asterix.external.api.ITypedAdapterFactory;
+import org.apache.asterix.external.util.ExternalReadBytes;
 import org.apache.hyracks.api.context.IHyracksTaskContext;
 import org.apache.hyracks.api.dataflow.IOperatorNodePushable;
 import org.apache.hyracks.api.dataflow.value.IRecordDescriptorProvider;
@@ -72,6 +73,8 @@ public class ExternalScanOperatorDescriptor extends AbstractSingleActivityOperat
             @Override
             public void initialize() throws HyracksDataException {
                 IDataSourceAdapter adapter;
+                IOperatorStats readStats = ExternalReadBytes.register(ctx);
+                long readBefore = ExternalReadBytes.onThisThread();
                 try {
                     writer.open();
                     ITupleFilter tupleFilter =
@@ -83,6 +86,8 @@ public class ExternalScanOperatorDescriptor extends AbstractSingleActivityOperat
                     writer.fail();
                     throw HyracksDataException.create(e);
                 } finally {
+                    // what was read from the store, even by a scan that failed
+                    ExternalReadBytes.addReadBytes(readStats, ExternalReadBytes.onThisThread() - readBefore);
                     writer.close();
                 }
             }
