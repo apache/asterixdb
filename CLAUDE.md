@@ -30,48 +30,22 @@ Files here carry the **Apache license header** (see `README.md`). Preserve it wh
 creating files.
 
 This repository is also consumed by downstream extensions, which may check it out inside their own
-source tree. Where that is so, the extension's own conventions — coordinating one change across two
-Gerrit servers, the order in which such a set is landed, and mirroring merged commits to the fork
-the extension actually builds from — live in the parent directory's instructions, which are **not**
+source tree. Where that is so, the extension's own conventions — coordinating one change across
+repositories, the order in which such a set is landed, and mirroring merged commits to the fork the
+extension actually builds from — live in the parent directory's instructions, which are **not**
 auto-loaded from here. Read them before coordinating a change with an extension.
 
 ## Code Review
 
-Changes go through **Gerrit** (`asterix-gerrit.ics.uci.edu`), not GitHub pull requests. The `gerrit`
-remote points at `ssh://<user>@asterix-gerrit.ics.uci.edu:29418/asterixdb`. If it is missing:
-
-```bash
-git remote add gerrit ssh://<user>@asterix-gerrit.ics.uci.edu:29418/asterixdb
-```
-
-Push a change (or a new patchset) for review:
-
-```bash
-git push gerrit HEAD:refs/for/<branch>
-```
+Changes are submitted by raising a GitHub pull request (PR).
 
 Subject convention is `[NO ISSUE][COMP]` (or `[ASTERIXDB-nnnn][COMP]`); where the work is tracked in
 a downstream extension's issue tracker, that id goes in an `Ext-ref:` footer rather than the subject.
-A backport carries an extra `[BP]` tag — `[ASTERIXDB-3765][COMP][BP] ...` — reuses the original
-commit's `Change-Id`, and keeps a `(cherry picked from commit <sha>)` line. Gerrit warns on subjects
-over **72** characters here; an extension's own Gerrit may warn sooner, so the shorter limit wins for
-a change that spans both. Documentation-only and tooling changes go under whatever standing issue the
-extension uses for them.
-
-### Topics: at most one open change per project per topic
-
-A topic (`-o topic=<topic>`) groups the changes of one coordinated change spanning several
-repositories. **The tooling that applies a topic across projects fails when a project has more than
-one open change carrying the same topic.** So when the work in *this* repo is a stack of several
-commits, do not put the shared topic on every commit. Instead:
-
-- Put the topic only on the **leaf** (final) commit of the stack, and leave the preparatory commits
-  topic-less; or
-- If the stack contains discrete sets of cross-project changes that can be submitted independently,
-  give each set its **own intermediate topic**.
-
-Unrelated follow-up work (e.g. a docs tweak noticed along the way) should be pushed as its own
-change with **no topic**, or a different one — not added to the coordinated change's topic.
+A backport carries an extra `[BP]` tag — `[ASTERIXDB-3765][COMP][BP] ...` — and keeps a
+`(cherry picked from commit <sha>)` line. Keep subjects to **72** characters or fewer.
+Documentation-only and tooling changes go under whatever standing issue the extension uses for them.
+Any issue that has an Ext-ref: footer, should not start with [NO ISSUE]. Raise this as a problem and
+only dismiss it if explicitly instructed that it is an exception.
 
 ## Commit Messages
 
@@ -83,8 +57,7 @@ Generated-by: Claude Opus 5 <noreply@anthropic.com>
 
 (naming whichever model actually did the work). This repo records AI contributions with
 `Generated-by:`, **not** `Co-Authored-By:` — a downstream extension may use the other form in its
-own repository, but not here. This has repeatedly been missed and caught only after the change was
-pushed for review, which costs a message-only patchset.
+own repository, but not here. This has repeatedly been missed and caught only during review.
 
 **Write it at commit time, not as a follow-up amend.** The footer must be one contiguous run of
 trailers — `Ext-ref:` included, with no blank line anywhere inside it:
@@ -94,10 +67,9 @@ trailers — `Ext-ref:` included, with no blank line anywhere inside it:
                                                         <- exactly one blank line
 Ext-ref: <downstream-issue>
 Generated-by: Claude Opus 5 <noreply@anthropic.com>
-Change-Id: I...
 ```
 
-**Keep downstream detail out of the message body.** This repo's Gerrit and Jira are public, and
+**Keep downstream detail out of the message body.** This repository and its Jira are public, and
 upstream of any extension that consumes it, so a commit body describes only what changed *here*:
 which property moved, which files, what a merge carried. A downstream extension's product names,
 branch-as-product names, issue ids, packaging, licensing and back-compat machinery do not belong
@@ -110,24 +82,13 @@ A merge commit's body is that generated bullet list and the trailers, nothing mo
 about a downstream extension's side of a coordinated change belongs in that extension's own half
 of it.
 
-Two ways the footer gets destroyed, both of which make the `commit-msg` hook mint a **second**
-`Change-Id` and silently orphan the change:
+Keep the trailer block intact:
 
-- **A blank line anywhere in the trailer block** — between `Ext-ref:` and `Generated-by:`, or
-  between `Generated-by:` and `Change-Id:` — splits the footer, so the last paragraph is read as
-  body text.
-- **Ending the message with a non-trailer line** — most often
+- **Do not put a blank line inside the trailer block** (e.g. between `Ext-ref:` and `Generated-by:`),
+  which splits the footer so git no longer parses it as a single trailer block.
+- **Do not end the message with a non-trailer line** — most often
   `(cherry picked from commit <sha>)` on a backport. Put that line in its own paragraph *above* the
-  trailer block so the message still ends with a trailer.
-
-If the trailer must be added after the fact, rebuild the whole message rather than appending a line:
-capture the `Change-Id` first, strip every `Ext-ref:`/`Generated-by:`/`Change-Id:` line, then
-re-append them contiguously. Verify before pushing — this must print exactly `1`, matching the
-original:
-
-```bash
-git log -1 --format=%B | grep -c '^Change-Id:'
-```
+  trailer block so the message still ends with trailers.
 
 ### Keep the body short
 
