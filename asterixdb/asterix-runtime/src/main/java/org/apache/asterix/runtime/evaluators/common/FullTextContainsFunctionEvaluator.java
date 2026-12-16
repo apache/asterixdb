@@ -334,7 +334,7 @@ public class FullTextContainsFunctionEvaluator implements IScalarEvaluator {
             // Check whether the given token is a phrase.
             // Currently, for the full-text search, we don't support a phrase search yet.
             // So, each query predicate should have only one token.
-            // The same logic should be applied in AbstractTOccurrenceSearcher() class.
+            // The same logic should be applied in AbstractInvertedIndexSearcher() class.
             checkWhetherFullTextPredicateIsPhrase(typeTag2, token.getData(), tokenOffset, tokenLength, queryTokenCount);
 
             // Count the number of tokens in the given query. We only count the unique tokens.

@@ -19,6 +19,7 @@
 
 package org.apache.hyracks.storage.am.lsm.invertedindex.fulltext;
 
+import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.storage.am.lsm.invertedindex.tokenizers.IBinaryTokenizer;
 import org.apache.hyracks.storage.am.lsm.invertedindex.tokenizers.IToken;
 
@@ -89,7 +90,7 @@ public class FullTextConfigEvaluator implements IFullTextConfigEvaluator {
     }
 
     @Override
-    public void reset(byte[] data, int start, int length) {
+    public void reset(byte[] data, int start, int length) throws HyracksDataException {
         currentToken = null;
         nextToken = null;
         tokenizer.reset(data, start, length);

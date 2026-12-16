@@ -39,18 +39,18 @@ import org.apache.hyracks.storage.common.IIndexCursor;
 import org.apache.hyracks.storage.common.MultiComparator;
 
 public class InMemoryInvertedListCursor extends AbstractInvertedListCursor {
-    private RangePredicate btreePred;
-    private BTreeAccessor btreeAccessor;
-    private IIndexCursor btreeCursor;
-    private boolean cursorNeedsClose = false;
+    protected RangePredicate btreePred;
+    protected BTreeAccessor btreeAccessor;
+    protected IIndexCursor btreeCursor;
+    protected boolean cursorNeedsClose = false;
     private IIndexCursor countingCursor;
-    private MultiComparator tokenFieldsCmp;
-    private MultiComparator btreeCmp;
+    protected MultiComparator tokenFieldsCmp;
+    protected MultiComparator btreeCmp;
     private final PermutingTupleReference resultTuple;
-    private final ConcatenatingTupleReference btreeSearchTuple;
+    protected final ConcatenatingTupleReference btreeSearchTuple;
 
     private final ArrayTupleBuilder tokenTupleBuilder;
-    private final ArrayTupleReference tokenTuple = new ArrayTupleReference();
+    protected final ArrayTupleReference tokenTuple = new ArrayTupleReference();
 
     private int numElements = -1;
 
@@ -229,5 +229,4 @@ public class InMemoryInvertedListCursor extends AbstractInvertedListCursor {
     public void doDestroy() throws HyracksDataException {
         btreeCursor.destroy();
     }
-
 }
