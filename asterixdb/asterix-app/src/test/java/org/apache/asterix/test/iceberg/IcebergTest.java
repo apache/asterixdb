@@ -249,6 +249,12 @@ public class IcebergTest {
     private static final TableIdentifier RENAMED_VARIANT_TABLE_ID = TableIdentifier.of(NAMESPACE, "renamedVariant");
     private static final TableIdentifier PARTIALLY_SHREDDED_VARIANT_TABLE_ID =
             TableIdentifier.of(NAMESPACE, "partiallyShreddedVariant");
+    private static final TableIdentifier TEMPORAL_AS_NUMBER_TABLE_ID =
+            TableIdentifier.of(NAMESPACE, "temporalAsNumber");
+    private static final TableIdentifier TEMPORAL_AS_NUMBER_ROW_GROUPS_TABLE_ID =
+            TableIdentifier.of(NAMESPACE, "temporalAsNumberRowGroups");
+    /** Rows of temporalAsNumberRowGroups: row i holds time i * 21.6 s, so the day is spread over every row group. */
+    private static final int TEMPORAL_AS_NUMBER_ROW_GROUP_ROWS = 4000;
 
     protected TestCaseContext tcCtx;
 
@@ -341,6 +347,8 @@ public class IcebergTest {
             writeTemporalPrecisionTable(catalog);
             writeTemporalEqDeleteTable(catalog);
             writeTemporalZoneTable(catalog);
+            writeTemporalAsNumberTable(catalog);
+            writeTemporalAsNumberRowGroupsTable(catalog);
             writeNumericPrecisionTable(catalog);
             writeNoSchemaIdTable(catalog);
             writeNestedVariantInStructTable(catalog);
@@ -2104,6 +2112,117 @@ public class IcebergTest {
         }
         append.commit();
         LOGGER.info("[WRITE] temporalZone committed with {} single-row files", instants.length);
+    }
+
+    /**
+     * A {@code time}, a {@code date} and three timestamps, for comparing them with numbers under {@code time-to-int},
+     * {@code date-to-int} and {@code timestamp-to-long}, which return them as milliseconds, days and the stored epoch
+     * value: microseconds for {@code ts}, nanoseconds for {@code tsnn} and {@code tsnz}. The same number as a long,
+     * an int and a double, and a string, are for comparing temporal values with columns that are not temporal.
+     */
+    private static Schema temporalAsNumberSchema() {
+        return new Schema(Types.NestedField.optional(1, "id", Types.IntegerType.get()),
+                Types.NestedField.optional(2, "t", Types.TimeType.get()),
+                Types.NestedField.optional(3, "d", Types.DateType.get()),
+                Types.NestedField.optional(4, "ts", Types.TimestampType.withZone()),
+                Types.NestedField.optional(5, "tsnn", Types.TimestampNanoType.withoutZone()),
+                Types.NestedField.optional(6, "tsnz", Types.TimestampNanoType.withZone()),
+                Types.NestedField.optional(7, "l", Types.LongType.get()),
+                Types.NestedField.optional(8, "i", Types.IntegerType.get()),
+                Types.NestedField.optional(9, "db", Types.DoubleType.get()),
+                Types.NestedField.optional(10, "s", Types.StringType.get()));
+    }
+
+    private static Record temporalAsNumberRow(Schema schema, int id, Long timeMicros, Integer days, Long tsMicros,
+            Long tsNanos, Long number, String string) {
+        GenericRecord rec = GenericRecord.create(schema);
+        rec.setField("id", id);
+        rec.setField("t", timeMicros == null ? null : LocalTime.ofNanoOfDay(timeMicros * 1000));
+        rec.setField("d", days == null ? null : LocalDate.ofEpochDay(days));
+        rec.setField("ts", tsMicros == null ? null : utcMicros(tsMicros));
+        OffsetDateTime atNanos =
+                tsNanos == null ? null : Instant.EPOCH.plus(tsNanos, ChronoUnit.NANOS).atOffset(ZoneOffset.UTC);
+        rec.setField("tsnn", atNanos == null ? null : atNanos.toLocalDateTime());
+        rec.setField("tsnz", atNanos);
+        rec.setField("l", number);
+        rec.setField("i", number == null ? null : (int) (long) number);
+        rec.setField("db", number == null ? null : (double) number);
+        rec.setField("s", string);
+        return rec;
+    }
+
+    /**
+     * One row per data file, so each row is its own file's minimum and maximum and a predicate read in the wrong unit
+     * skips the file holding it. Iceberg reads a number on a {@code time} column as microseconds and on a
+     * {@code timestamp_ns} column as microseconds times 1000, so the values sit where the two readings disagree: row
+     * 2's time is 1000 ms, which Iceberg would look for at 1000 us (row 1), and row 2's {@code tsnn} is 5000000 ns,
+     * where Iceberg would look for 5000 ns (row 1's). Every value is a single-valued column chunk, so a {@code !=}
+     * can also skip a file through its dictionary. Rows 3, 6 and 9 hold values before 1970, rows 3 and 8 times that
+     * are not whole milliseconds.
+     */
+    private static void writeTemporalAsNumberTable(NessieCatalog catalog) throws Exception {
+        Table table = createTable(catalog, TEMPORAL_AS_NUMBER_TABLE_ID, temporalAsNumberSchema(),
+                PartitionSpec.unpartitioned());
+        LOGGER.info("[TABLE] name={} location={}", table.name(), table.location());
+        // id, time (us), date (days), ts (us), tsnn and tsnz (ns), l / i / db (one number), s
+        Object[][] rows = { { 1, 1_000L, 0, 0L, 5_000L, 11_000L, "00:00:00.001" }, // 00:00:00.001
+                { 2, 1_000_000L, 1, 5L, 5_000_000L, 11_500L, "a" }, // 00:00:01
+                { 3, 1_000_999L, -1, -1L, -1L, 11_999L, "" }, // 00:00:01.000999, read as 1000 ms
+                { 4, 1_800_000_000L, 18271, 1_000L, 0L, 12_000L, "1970-01-01" }, // 00:30
+                { 5, 3_600_000_000L, 20000, 1_773_565_200_123_456L, 999L, 10_999L, "z" }, // 01:00
+                { 6, 86_399_999_999L, -25000, -1_000_000_000_001L, 1_000L, -1L, null }, // 23:59:59.999999
+                { 7, 0L, null, 999L, 1_000_000_001L, 0L, "1970-01-01T00:00:00" }, // midnight
+                { 8, 999L, 2, null, 1_773_565_200_123_456_789L, 1L, "b" }, // 00:00:00.000999, read as 0 ms
+                { 9, null, 3, 1_000_000L, -1_000_000_000_001L, null, "c" },
+                { 10, 500_000L, 4, 2L, null, 5_000L, "d" } }; // 00:00:00.5
+        Schema schema = table.schema();
+        AppendFiles append = table.newAppend();
+        for (Object[] row : rows) {
+            int id = (Integer) row[0];
+            String path = table.location() + "/data/tan-" + id + ".parquet";
+            OutputFile out = table.io().newOutputFile(path);
+            try (FileAppender<Record> writer =
+                    Parquet.write(out).forTable(table).createWriterFunc(GenericParquetWriter::create).build()) {
+                writer.add(temporalAsNumberRow(schema, id, (Long) row[1], (Integer) row[2], (Long) row[3],
+                        (Long) row[4], (Long) row[5], (String) row[6]));
+            }
+            Metrics metrics = ParquetUtil.fileMetrics(table.io().newInputFile(path), MetricsConfig.forTable(table));
+            append.appendFile(DataFiles.builder(table.spec()).withPath(path).withFormat(FileFormat.PARQUET)
+                    .withFileSizeInBytes(out.toInputFile().getLength()).withMetrics(metrics).build());
+        }
+        append.commit();
+        LOGGER.info("[WRITE] temporalAsNumber committed with {} single-row files", rows.length);
+    }
+
+    /**
+     * The same columns in one file of many row groups, in ascending order, so the file's bounds hold both readings of
+     * a literal and only row-group skipping can drop the rows it names. Row {@code i} (id {@code i + 1}) holds time
+     * {@code i * 21.6 s} (12:00 is row 2000, while 43200000 read as microseconds is row 2), {@code tsnn} and
+     * {@code tsnz} {@code (i - 2000) * 1000000003 ns} (1000000003 read as microseconds times 1000 is row 3000), and
+     * {@code d} {@code i - 2000} days.
+     */
+    private static void writeTemporalAsNumberRowGroupsTable(NessieCatalog catalog) throws Exception {
+        Table table = createTable(catalog, TEMPORAL_AS_NUMBER_ROW_GROUPS_TABLE_ID, temporalAsNumberSchema(),
+                PartitionSpec.unpartitioned());
+        LOGGER.info("[TABLE] name={} location={}", table.name(), table.location());
+        String path = table.location() + "/data/tan-row-groups.parquet";
+        OutputFile out = table.io().newOutputFile(path);
+        Schema schema = table.schema();
+        try (FileAppender<Record> writer =
+                Parquet.write(out).forTable(table)
+                        .set(TableProperties.PARQUET_ROW_GROUP_SIZE_BYTES,
+                                Integer.toString(MANY_ROW_GROUPS_ROW_GROUP_BYTES))
+                        .createWriterFunc(GenericParquetWriter::create).build()) {
+            for (int i = 0; i < TEMPORAL_AS_NUMBER_ROW_GROUP_ROWS; i++) {
+                writer.add(temporalAsNumberRow(schema, i + 1, i * 21_600_000L, i - 2000, (i - 2000) * 1_000_003L,
+                        (i - 2000) * 1_000_000_003L, i * 10L, String.format("%04d", i)));
+            }
+        }
+        assertMultipleRowGroups(table, path);
+        Metrics metrics = ParquetUtil.fileMetrics(table.io().newInputFile(path), MetricsConfig.forTable(table));
+        table.newAppend().appendFile(DataFiles.builder(table.spec()).withPath(path).withFormat(FileFormat.PARQUET)
+                .withFileSizeInBytes(out.toInputFile().getLength()).withMetrics(metrics).build()).commit();
+        LOGGER.info("[WRITE] temporalAsNumberRowGroups committed: 1 file, {} rows", TEMPORAL_AS_NUMBER_ROW_GROUP_ROWS);
     }
 
     /**
