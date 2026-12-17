@@ -76,7 +76,8 @@ class S3ParallelDownloader extends AbstractParallelDownloader {
     private final IOManager ioManager;
     private final S3AsyncClient s3AsyncClient;
     private final S3TransferManager transferManager;
-    // the CRT client takes no execution interceptor, so its downloads are reported from the transfer manager instead
+    // true when the client counts nothing itself and each download must be reported by a transfer listener; set
+    // where the client is built, so every download is counted by exactly one of the two
     private final boolean reportDownloads;
     private final S3ClientConfig config;
     private final IRequestProfilerLimiter profiler;
@@ -89,10 +90,10 @@ class S3ParallelDownloader extends AbstractParallelDownloader {
         this.ioManager = ioManager;
         this.config = config;
         this.profiler = profiler;
-        this.s3AsyncClient = createAsyncClient(config);
+        DownloadClient client = createAsyncClient(config);
+        this.s3AsyncClient = client.s3AsyncClient;
+        this.reportDownloads = client.reportedByListener;
         this.transferManager = createS3TransferManager(s3AsyncClient);
-        this.reportDownloads =
-                config.getParallelDownloaderClientType() == S3ClientConfig.S3ParallelDownloaderClientType.CRT;
     }
 
     @Override
@@ -206,13 +207,36 @@ class S3ParallelDownloader extends AbstractParallelDownloader {
         return failedFiles;
     }
 
-    private static S3AsyncClient createAsyncClient(S3ClientConfig config) {
+    /**
+     * Whether downloads go through a {@link S3DownloadMetricsListener}. Exactly one of the client's interceptors
+     * and that listener counts a download's bytes and request.
+     */
+    boolean reportsDownloadsByListener() {
+        return reportDownloads;
+    }
+
+    /**
+     * Builds the client, and decides in the same place how its downloads are counted: the CRT client takes no
+     * execution interceptor, so it is reported by a transfer listener; the async client carries the metrics and
+     * traffic interceptors, so a listener would count every download a second time.
+     */
+    private static DownloadClient createAsyncClient(S3ClientConfig config) {
         S3ClientConfig.S3ParallelDownloaderClientType parallelDownloaderClientType =
                 config.getParallelDownloaderClientType();
         if (parallelDownloaderClientType == S3ClientConfig.S3ParallelDownloaderClientType.CRT) {
-            return createS3CrtAsyncClient(config);
+            return new DownloadClient(createS3CrtAsyncClient(config), true);
         }
-        return createS3AsyncClient(config);
+        return new DownloadClient(createS3AsyncClient(config), false);
+    }
+
+    private static final class DownloadClient {
+        private final S3AsyncClient s3AsyncClient;
+        private final boolean reportedByListener;
+
+        private DownloadClient(S3AsyncClient s3AsyncClient, boolean reportedByListener) {
+            this.s3AsyncClient = s3AsyncClient;
+            this.reportedByListener = reportedByListener;
+        }
     }
 
     private static S3AsyncClient createS3AsyncClient(S3ClientConfig config) {

@@ -77,6 +77,24 @@ public class S3ParallelDownloaderClientTypeTest {
         new S3ParallelDownloader("bucket", null, config, NoOpRequestProfilerLimiter.INSTANCE).close();
     }
 
+    /**
+     * Each download is counted once: by the client's interceptors for the async and sync types, by a transfer
+     * listener only for the CRT client, which takes no interceptor.
+     */
+    @Test
+    public void onlyTheCrtClientReportsDownloadsByListener() {
+        for (S3ParallelDownloaderClientType type : S3ParallelDownloaderClientType.values()) {
+            S3ParallelDownloader downloader = new S3ParallelDownloader("bucket", null,
+                    config(type, Collections.emptyList()), NoOpRequestProfilerLimiter.INSTANCE);
+            try {
+                assertEquals(type.name(), type == S3ParallelDownloaderClientType.CRT,
+                        downloader.reportsDownloadsByListener());
+            } finally {
+                downloader.close();
+            }
+        }
+    }
+
     private static S3ClientConfig config(S3ParallelDownloaderClientType clientType, Collection<String> certificates) {
         return new S3ClientConfig("us-west-2", ENDPOINT, "", true, certificates, 0, WRITE_BUFFER_SIZE, clientType,
                 false);
