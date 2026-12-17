@@ -108,6 +108,10 @@ jobs:
             echo "::warning::Surefire reported a fork timeout or startup error; results may be incomplete"
           fi
 
+      - name: Report halted JVMs
+        if: failure()
+        run: .github/scripts/report-halts.sh
+
       - uses: actions/upload-artifact@v7
         if: always()
         with:
