@@ -39,6 +39,7 @@ import org.apache.hyracks.algebricks.runtime.operators.base.AbstractOneInputOneO
 import org.apache.hyracks.algebricks.runtime.operators.base.AbstractOneInputOneOutputRuntimeFactory;
 import org.apache.hyracks.api.comm.IFrameWriter;
 import org.apache.hyracks.api.context.IHyracksTaskContext;
+import org.apache.hyracks.api.dataflow.IIntrospectingOperator;
 import org.apache.hyracks.api.dataflow.ProfiledFrameWriter;
 import org.apache.hyracks.api.dataflow.value.IMissingWriter;
 import org.apache.hyracks.api.dataflow.value.IMissingWriterFactory;
@@ -130,13 +131,15 @@ public class SubplanRuntimeFactory extends AbstractOneInputOneOutputRuntimeFacto
     }
 
     public class SubplanPushRuntime extends AbstractOneInputOneOutputOneFramePushRuntime
-            implements IProfiledPushRuntime {
+            implements IProfiledPushRuntime, IIntrospectingOperator {
 
         protected final IHyracksTaskContext ctx;
 
         protected final INestedTupleSourceRuntime[] startOfPipelines;
 
         private final List<IProfiledPushRuntime> timedMicroOps;
+
+        private final List<IIntrospectingOperator> introspectingOps;
 
         boolean first;
 
@@ -149,6 +152,7 @@ public class SubplanRuntimeFactory extends AbstractOneInputOneOutputRuntimeFacto
             } else {
                 timedMicroOps = Collections.emptyList();
             }
+            introspectingOps = stats.isEmpty() ? new ArrayList<>() : Collections.emptyList();
 
             IMissingWriter[] missingWriters = new IMissingWriter[missingWriterFactories.length];
             for (int i = 0; i < missingWriterFactories.length; i++) {
@@ -191,8 +195,26 @@ public class SubplanRuntimeFactory extends AbstractOneInputOneOutputRuntimeFacto
                 if (profile) {
                     timedMicroOps.addAll(pa.getProfiledPushRuntimes());
                 }
+                if (stats.isEmpty()) {
+                    for (IPushRuntime[] runtimes : pa.getAllPushRuntimes()) {
+                        for (IPushRuntime runtime : runtimes) {
+                            if (runtime instanceof IIntrospectingOperator) {
+                                introspectingOps.add((IIntrospectingOperator) runtime);
+                            }
+                        }
+                    }
+                }
                 startOfPipelines[i] = (INestedTupleSourceRuntime) head;
                 pipelineAssemblers[i] = pa;
+            }
+        }
+
+        @Override
+        public void setOperatorStats(IOperatorStats opStats) {
+            if (stats.isEmpty()) {
+                for (IIntrospectingOperator op : introspectingOps) {
+                    op.setOperatorStats(opStats);
+                }
             }
         }
 

@@ -101,8 +101,13 @@ class PreclusteredGroupOperatorNodePushable extends AbstractUnaryInputUnaryOutpu
     }
 
     @Override
+    public void setOperatorStats(IOperatorStats stats) {
+        this.stats = stats != null ? stats : NoOpOperatorStats.INSTANCE;
+    }
+
+    @Override
     public void addStats(IOperatorStats stats) throws HyracksDataException {
-        this.stats = stats;
+        this.stats = stats != null ? stats : NoOpOperatorStats.INSTANCE;
     }
 
     @Override

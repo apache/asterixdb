@@ -1,0 +1,2 @@
+/"operator"\s*:\s*"aggregate"[^}]*?"bytes-written"\s*:\s*"[^"]+"/
+/"operator"\s*:\s*"aggregate"[^}]*?"bytes-read"\s*:\s*"[^"]+"/

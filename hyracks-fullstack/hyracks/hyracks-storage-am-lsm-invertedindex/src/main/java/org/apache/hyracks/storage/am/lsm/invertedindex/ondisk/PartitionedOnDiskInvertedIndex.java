@@ -32,12 +32,9 @@ import org.apache.hyracks.storage.am.lsm.invertedindex.api.IInvertedIndexSearche
 import org.apache.hyracks.storage.am.lsm.invertedindex.api.IInvertedListBuilder;
 import org.apache.hyracks.storage.am.lsm.invertedindex.api.IInvertedListCursor;
 import org.apache.hyracks.storage.am.lsm.invertedindex.api.IPartitionedInvertedIndex;
-import org.apache.hyracks.storage.am.lsm.invertedindex.search.InvertedIndexSearchPredicate;
 import org.apache.hyracks.storage.am.lsm.invertedindex.search.InvertedListPartitions;
 import org.apache.hyracks.storage.am.lsm.invertedindex.search.PartitionedTOccurrenceSearcher;
 import org.apache.hyracks.storage.common.IIndexAccessParameters;
-import org.apache.hyracks.storage.common.IIndexCursor;
-import org.apache.hyracks.storage.common.ISearchPredicate;
 import org.apache.hyracks.storage.common.buffercache.IBufferCache;
 
 public class PartitionedOnDiskInvertedIndex extends OnDiskInvertedIndex implements IPartitionedInvertedIndex {
@@ -60,19 +57,10 @@ public class PartitionedOnDiskInvertedIndex extends OnDiskInvertedIndex implemen
         }
 
         @Override
-        public IIndexCursor createSearchCursor(boolean exclusive) throws HyracksDataException {
-            if (searcher == null) {
-                searcher = new PartitionedTOccurrenceSearcher(index, ctx);
-            }
-            return new OnDiskInvertedIndexSearchCursor(searcher);
-        }
-
-        @Override
-        public void search(IIndexCursor cursor, ISearchPredicate searchPred) throws HyracksDataException {
-            if (searcher == null) {
-                searcher = new PartitionedTOccurrenceSearcher(index, ctx);
-            }
-            searcher.search(cursor, (InvertedIndexSearchPredicate) searchPred, opCtx);
+        protected IInvertedIndexSearcher createSearcher() throws HyracksDataException {
+            IInvertedIndexSearcher s = new PartitionedTOccurrenceSearcher(index, ctx);
+            setSearcherStats(s);
+            return s;
         }
     }
 

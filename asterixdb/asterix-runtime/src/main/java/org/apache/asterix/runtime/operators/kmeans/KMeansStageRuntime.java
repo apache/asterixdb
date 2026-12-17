@@ -36,6 +36,8 @@ import org.apache.hyracks.api.context.IHyracksTaskContext;
 import org.apache.hyracks.api.dataflow.value.IBinaryComparator;
 import org.apache.hyracks.api.dataflow.value.RecordDescriptor;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
+import org.apache.hyracks.api.job.profiling.IOperatorStats;
+import org.apache.hyracks.api.job.profiling.NoOpOperatorStats;
 import org.apache.hyracks.data.std.primitive.DoublePointable;
 import org.apache.hyracks.data.std.primitive.IntegerPointable;
 import org.apache.hyracks.data.std.primitive.VoidPointable;
@@ -96,6 +98,11 @@ final class KMeansStageRuntime {
     private final int poolColumn;
     /** The frame budget the partial sort may use, from the operator's declared memory requirements. */
     private final int framesLimit;
+    private IOperatorStats stats = NoOpOperatorStats.INSTANCE;
+
+    void setStats(IOperatorStats stats) {
+        this.stats = stats != null ? stats : NoOpOperatorStats.INSTANCE;
+    }
 
     private final FrameTupleReference tupleRef = new FrameTupleReference();
     private final VoidPointable fieldPtr = new VoidPointable();
@@ -169,6 +176,7 @@ final class KMeansStageRuntime {
         final FrameTupleAccessor poolAccessor = new FrameTupleAccessor(vecRecDesc);
         partialSort = new ExternalSortRunGenerator(ctx, KMeansLoopIO.PARTIAL_FLAT_SORT_FIELDS, null,
                 KMeansLoopIO.PARTIAL_FLAT_COMPARATORS, KMeansLoopIO.PARTIAL_FLAT_RD, Algorithm.MERGE_SORT, framesLimit);
+        partialSort.setStats(stats);
         partialSort.open();
         partialFrame = new VSizeFrame(ctx);
         partialAppender = new FrameTupleAppender(partialFrame);
@@ -200,7 +208,7 @@ final class KMeansStageRuntime {
             @Override
             public void close() {
             }
-        }, new VSizeFrame(ctx), false);
+        }, new VSizeFrame(ctx), false, stats);
         if (partialAppender.getTupleCount() > 0) {
             partialSort.nextFrame(partialFrame.getBuffer());
         }
@@ -229,6 +237,7 @@ final class KMeansStageRuntime {
         AbstractExternalSortRunMerger merger =
                 new ExternalSortRunMerger(ctx, runs, KMeansLoopIO.PARTIAL_FLAT_SORT_FIELDS, cmps, null,
                         KMeansLoopIO.PARTIAL_FLAT_RD, framesLimit, Integer.MAX_VALUE);
+        merger.setStats(stats);
         final FrameTupleAccessor acc = new FrameTupleAccessor(KMeansLoopIO.PARTIAL_FLAT_RD);
         final FrameTupleReference t = new FrameTupleReference();
 

@@ -43,6 +43,10 @@ public abstract class AbstractSortRunGenerator implements IRunGenerator {
         this.stats = stats != null ? stats : NoOpOperatorStats.INSTANCE;
     }
 
+    protected IOperatorStats getStats() {
+        return stats;
+    }
+
     /**
      * Null could be returned. Caller should check if it not null.
      * @return the sorter associated with the run generator or null if there is no sorter.

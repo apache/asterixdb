@@ -26,6 +26,8 @@ import org.apache.hyracks.api.context.IEvaluatorContext;
 import org.apache.hyracks.api.context.IHyracksTaskContext;
 import org.apache.hyracks.api.dataflow.value.RecordDescriptor;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
+import org.apache.hyracks.api.job.profiling.IOperatorStats;
+import org.apache.hyracks.api.job.profiling.NoOpOperatorStats;
 import org.apache.hyracks.data.std.api.IPointable;
 import org.apache.hyracks.data.std.primitive.VoidPointable;
 import org.apache.hyracks.dataflow.common.comm.io.ArrayTupleBuilder;
@@ -47,7 +49,15 @@ public class SimpleAlgebricksAccumulatingAggregatorFactory extends AbstractAccum
     public IAggregatorDescriptor createAggregator(final IHyracksTaskContext ctx, RecordDescriptor inRecordDesc,
             RecordDescriptor outRecordDescriptor, int[] aggKeys, int[] partialKeys, long memoryBudget)
             throws HyracksDataException {
-        IEvaluatorContext evalCtx = new EvaluatorContext(ctx);
+        return createAggregator(ctx, inRecordDesc, outRecordDescriptor, aggKeys, partialKeys, memoryBudget,
+                NoOpOperatorStats.INSTANCE);
+    }
+
+    @Override
+    public IAggregatorDescriptor createAggregator(final IHyracksTaskContext ctx, RecordDescriptor inRecordDesc,
+            RecordDescriptor outRecordDescriptor, int[] aggKeys, int[] partialKeys, long memoryBudget,
+            IOperatorStats stats) throws HyracksDataException {
+        IEvaluatorContext evalCtx = new EvaluatorContext(ctx, stats);
 
         return new IAggregatorDescriptor() {
 

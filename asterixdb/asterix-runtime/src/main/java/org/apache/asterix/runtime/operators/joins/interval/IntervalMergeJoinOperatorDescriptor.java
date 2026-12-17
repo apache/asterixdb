@@ -34,6 +34,8 @@ import org.apache.hyracks.api.dataflow.value.RecordDescriptor;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.job.IOperatorDescriptorRegistry;
 import org.apache.hyracks.api.job.JobId;
+import org.apache.hyracks.api.job.profiling.IOperatorStats;
+import org.apache.hyracks.api.job.profiling.NoOpOperatorStats;
 import org.apache.hyracks.dataflow.common.comm.util.FrameUtils;
 import org.apache.hyracks.dataflow.std.base.AbstractActivityNode;
 import org.apache.hyracks.dataflow.std.base.AbstractOperatorDescriptor;
@@ -104,6 +106,12 @@ public class IntervalMergeJoinOperatorDescriptor extends AbstractOperatorDescrip
 
             return new AbstractUnaryInputSinkOperatorNodePushable() {
                 private JoinCacheTaskState state;
+                private IOperatorStats stats = NoOpOperatorStats.INSTANCE;
+
+                @Override
+                public void setOperatorStats(IOperatorStats stats) {
+                    this.stats = stats != null ? stats : NoOpOperatorStats.INSTANCE;
+                }
 
                 @Override
                 public void open() throws HyracksDataException {
@@ -114,6 +122,7 @@ public class IntervalMergeJoinOperatorDescriptor extends AbstractOperatorDescrip
 
                     state.joiner =
                             new IntervalMergeJoiner(ctx, memoryForJoin, imjc, buildKey, probeKey, buildRd, probeRd);
+                    state.joiner.setStats(stats);
                 }
 
                 @Override
@@ -149,12 +158,19 @@ public class IntervalMergeJoinOperatorDescriptor extends AbstractOperatorDescrip
                 IRecordDescriptorProvider recordDescProvider, final int partition, int nPartitions) {
             return new AbstractUnaryInputUnaryOutputOperatorNodePushable() {
                 private JoinCacheTaskState state;
+                private IOperatorStats stats = NoOpOperatorStats.INSTANCE;
+
+                @Override
+                public void setOperatorStats(IOperatorStats stats) {
+                    this.stats = stats != null ? stats : NoOpOperatorStats.INSTANCE;
+                }
 
                 @Override
                 public void open() throws HyracksDataException {
                     writer.open();
                     state = (JoinCacheTaskState) ctx.getStateObject(
                             new TaskId(new ActivityId(getOperatorId(), JOIN_BUILD_ACTIVITY_ID), partition));
+                    state.joiner.setStats(stats);
                 }
 
                 @Override

@@ -25,9 +25,10 @@ import org.apache.hyracks.algebricks.runtime.base.IAggregateEvaluator;
 import org.apache.hyracks.algebricks.runtime.base.IAggregateEvaluatorFactory;
 import org.apache.hyracks.algebricks.runtime.evaluators.EvaluatorContext;
 import org.apache.hyracks.algebricks.runtime.operators.base.AbstractOneInputOneOutputOneFramePushRuntime;
-import org.apache.hyracks.api.context.IEvaluatorContext;
 import org.apache.hyracks.api.context.IHyracksTaskContext;
+import org.apache.hyracks.api.dataflow.IIntrospectingOperator;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
+import org.apache.hyracks.api.job.profiling.IOperatorStats;
 import org.apache.hyracks.data.std.api.IPointable;
 import org.apache.hyracks.data.std.primitive.VoidPointable;
 import org.apache.hyracks.dataflow.common.comm.io.ArrayTupleBuilder;
@@ -36,11 +37,12 @@ import org.apache.hyracks.dataflow.common.data.accessors.FrameTupleReference;
 /**
  * Aggregate operator runtime
  */
-public class AggregatePushRuntime extends AbstractOneInputOneOutputOneFramePushRuntime {
+public class AggregatePushRuntime extends AbstractOneInputOneOutputOneFramePushRuntime
+        implements IIntrospectingOperator {
 
     private final IAggregateEvaluatorFactory[] aggFactories;
 
-    private final IEvaluatorContext ctx;
+    private final EvaluatorContext ctx;
 
     private IAggregateEvaluator[] aggEvals;
 
@@ -57,6 +59,11 @@ public class AggregatePushRuntime extends AbstractOneInputOneOutputOneFramePushR
         result = VoidPointable.FACTORY.createPointable();
         tupleBuilder = new ArrayTupleBuilder(aggEvals.length);
         first = true;
+    }
+
+    @Override
+    public void setOperatorStats(IOperatorStats stats) {
+        ctx.setOperatorStats(stats);
     }
 
     @Override
