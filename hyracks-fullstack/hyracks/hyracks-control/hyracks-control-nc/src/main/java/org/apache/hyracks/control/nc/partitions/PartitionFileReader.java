@@ -27,8 +27,14 @@ import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.io.FileReference;
 import org.apache.hyracks.api.io.IFileHandle;
 import org.apache.hyracks.api.io.IIOManager;
+import org.apache.hyracks.api.util.ExceptionUtils;
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 
 public class PartitionFileReader implements Runnable {
+
+    private static final Logger LOGGER = LogManager.getLogger();
 
     private final IHyracksCommonContext ctx;
     private final FileReference partitionFile;
@@ -47,45 +53,52 @@ public class PartitionFileReader implements Runnable {
 
     @Override
     public void run() {
+        // runs directly on an NC executor thread, where an uncaught exception halts the node; failures are expected
+        // here, e.g. cancelling the job deletes the file or aborts the channel while it is being sent
         try {
-            if (partitionFile == null) {
-                writer.open();
-                writer.close();
-                return;
-            }
-            IFileHandle fh = ioManager.open(partitionFile, IIOManager.FileReadWriteMode.READ_ONLY,
-                    IIOManager.FileSyncMode.METADATA_ASYNC_DATA_ASYNC);
+            writer.open();
             try {
-                writer.open();
-                try {
-                    long offset = 0;
-                    ByteBuffer buffer = ctx.allocateFrame();
-                    while (true) {
-                        buffer.clear();
-                        long size = ioManager.syncRead(fh, offset, buffer);
-                        if (size < 0) {
-                            break;
-                        } else if (size < buffer.capacity()) {
-                            throw new HyracksDataException("Premature end of file");
-                        }
-                        offset += size;
-                        buffer.flip();
-                        writer.nextFrame(buffer);
-                    }
-                } finally {
-                    writer.close();
+                if (partitionFile != null) {
+                    sendFile();
                 }
+            } catch (Exception e) {
+                writer.fail();
+                throw e;
             } finally {
-                try {
-                    ioManager.close(fh);
-                } finally {
-                    if (deleteFile) {
-                        FileUtils.deleteQuietly(partitionFile.getFile());
-                    }
+                writer.close();
+            }
+        } catch (Exception e) {
+            LOGGER.log(ExceptionUtils.causedByInterrupt(e) ? Level.DEBUG : Level.WARN,
+                    "Failure sending partition file {}", partitionFile, e);
+        }
+    }
+
+    private void sendFile() throws HyracksDataException {
+        IFileHandle fh = ioManager.open(partitionFile, IIOManager.FileReadWriteMode.READ_ONLY,
+                IIOManager.FileSyncMode.METADATA_ASYNC_DATA_ASYNC);
+        try {
+            long offset = 0;
+            ByteBuffer buffer = ctx.allocateFrame();
+            while (true) {
+                buffer.clear();
+                long size = ioManager.syncRead(fh, offset, buffer);
+                if (size < 0) {
+                    break;
+                } else if (size < buffer.capacity()) {
+                    throw new HyracksDataException("Premature end of file");
+                }
+                offset += size;
+                buffer.flip();
+                writer.nextFrame(buffer);
+            }
+        } finally {
+            try {
+                ioManager.close(fh);
+            } finally {
+                if (deleteFile) {
+                    FileUtils.deleteQuietly(partitionFile.getFile());
                 }
             }
-        } catch (HyracksDataException e) {
-            throw new RuntimeException(e);
         }
     }
 }
