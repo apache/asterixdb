@@ -18,6 +18,9 @@
  */
 package org.apache.hyracks.control.nc;
 
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.RejectedExecutionException;
+
 import org.apache.hyracks.control.common.ipc.CCNCFunctions;
 import org.apache.hyracks.control.common.ipc.CCNCFunctions.StateDumpRequestFunction;
 import org.apache.hyracks.control.nc.task.HeartbeatAckTask;
@@ -64,7 +67,7 @@ final class NodeControllerIPCI implements IIPCI {
                 ApplicationMessageWork amfw =
                         new ApplicationMessageWork(ncs, amf.getMessage(), amf.getDeploymentId(), amf.getNodeId());
                 if (amf.isRealTime()) {
-                    ncs.getExecutor().submit(amfw);
+                    submit(ncs.getExecutor(), amfw);
                 } else {
                     ncs.getWorkQueue().schedule(amfw);
                 }
@@ -135,28 +138,48 @@ final class NodeControllerIPCI implements IIPCI {
 
             case SHUTDOWN_REQUEST:
                 final CCNCFunctions.ShutdownRequestFunction sdrf = (CCNCFunctions.ShutdownRequestFunction) fn;
-                ncs.getExecutor().submit(new ShutdownTask(sdrf.isTerminateNCService()));
+                submit(ncs.getExecutor(), new ShutdownTask(sdrf.isTerminateNCService()));
                 return;
 
             case THREAD_DUMP_REQUEST:
                 final CCNCFunctions.ThreadDumpRequestFunction tdrf = (CCNCFunctions.ThreadDumpRequestFunction) fn;
-                ncs.getExecutor().submit(new ThreadDumpTask(ncs, tdrf.getRequestId(), tdrf.getCcId()));
+                submit(ncs.getExecutor(), new ThreadDumpTask(ncs, tdrf.getRequestId(), tdrf.getCcId()));
                 return;
 
             case PING_REQUEST:
                 final CCNCFunctions.PingFunction pcf = (CCNCFunctions.PingFunction) fn;
-                ncs.getExecutor().submit(new PingTask(ncs, pcf.getCcId()));
+                submit(ncs.getExecutor(), new PingTask(ncs, pcf.getCcId()));
                 return;
 
             case NODE_HEARTBEAT_ACK:
                 final CCNCFunctions.NodeHeartbeatAckFunction nbaf = (CCNCFunctions.NodeHeartbeatAckFunction) fn;
-                ncs.getExecutor().submit(new HeartbeatAckTask(ncs, nbaf.getCcId(), nbaf.getException()));
+                submit(ncs.getExecutor(), new HeartbeatAckTask(ncs, nbaf.getCcId(), nbaf.getException()));
                 return;
 
             default:
                 throw new IllegalArgumentException("Unknown function: " + fn.getFunctionId());
         }
 
+    }
+
+    /**
+     * Runs a task on the node's executor. Once the node is stopping its executor has been shut down, and a message
+     * that arrives after that is dropped: no task on a stopping node needs a late heartbeat ack, ping or request.
+     * A rejection by an executor that is still running is a real failure and is rethrown.
+     *
+     * @return whether the task was submitted
+     */
+    static boolean submit(ExecutorService executor, Runnable task) {
+        try {
+            executor.submit(task);
+            return true;
+        } catch (RejectedExecutionException e) {
+            if (!executor.isShutdown()) {
+                throw e;
+            }
+            LOGGER.debug("dropping {} received after the executor shut down", task);
+            return false;
+        }
     }
 
     @Override
