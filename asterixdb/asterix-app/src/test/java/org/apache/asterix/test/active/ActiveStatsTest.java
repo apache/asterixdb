@@ -179,6 +179,13 @@ public class ActiveStatsTest {
         }
         Assert.assertNotNull(expectedException);
         Assert.assertTrue(expectedException.matches(ErrorCode.ACTIVE_MANAGER_INVALID_RUNTIME));
+        // A failed refresh must not stop later refreshes from fetching new stats
+        String statsAfterFailure = "{\"Mock\":\"stats-after-failure\"}";
+        Mockito.when(mockRuntime.getStats()).thenReturn(statsAfterFailure);
+        nc1AppCtx.getActiveManager().registerRuntime(mockRuntime);
+        eventsListener.refreshStats(100000);
+        Assert.assertTrue("stats not refreshed after a failed refresh: " + eventsListener.getStats(),
+                eventsListener.getStats().contains(statsAfterFailure));
     }
 
 }

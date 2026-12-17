@@ -312,15 +312,15 @@ public abstract class ActiveEntityEventsListener implements IActiveEntityControl
                 isFetchingStats = true;
             }
         }
-        ICCMessageBroker messageBroker =
-                (ICCMessageBroker) metadataProvider.getApplicationContext().getServiceContext().getMessageBroker();
-        long reqId = messageBroker.newRequestId();
-        List<INcAddressedMessage> requests = new ArrayList<>();
-        List<String> ncs = Arrays.asList(locations.getLocations());
-        for (int i = 0; i < ncs.size(); i++) {
-            requests.add(new ActiveStatsRequestMessage(new ActiveRuntimeId(entityId, runtimeName, i), reqId));
-        }
         try {
+            ICCMessageBroker messageBroker =
+                    (ICCMessageBroker) metadataProvider.getApplicationContext().getServiceContext().getMessageBroker();
+            long reqId = messageBroker.newRequestId();
+            List<INcAddressedMessage> requests = new ArrayList<>();
+            List<String> ncs = Arrays.asList(locations.getLocations());
+            for (int i = 0; i < ncs.size(); i++) {
+                requests.add(new ActiveStatsRequestMessage(new ActiveRuntimeId(entityId, runtimeName, i), reqId));
+            }
             List<String> responses =
                     (List<String>) messageBroker.sendSyncRequestToNCs(reqId, ncs, requests, timeout, false);
             stats = formatStats(responses);
@@ -328,8 +328,9 @@ public abstract class ActiveEntityEventsListener implements IActiveEntityControl
             notifySubscribers(statsUpdatedEvent);
         } catch (Exception e) {
             throw HyracksDataException.create(e);
+        } finally {
+            isFetchingStats = false;
         }
-        isFetchingStats = false;
     }
 
     protected void ensureRunning() throws RuntimeDataException {
