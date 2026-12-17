@@ -167,7 +167,7 @@ public class NodeControllerService implements IControllerService {
 
     private final INetworkSecurityManager networkSecurityManager;
 
-    private StackTraceElement[] shutdownCallStack;
+    private volatile StackTraceElement[] shutdownCallStack;
 
     private MessagingNetworkManager messagingNetManager;
 
@@ -491,25 +491,29 @@ public class NodeControllerService implements IControllerService {
         }
         shutdownCallStack = new Throwable().getStackTrace();
         LOGGER.info("Stopping NodeControllerService");
-        application.preStop();
-        executor.shutdownNow();
-        if (!executor.awaitTermination(10, TimeUnit.SECONDS)) {
-            LOGGER.log(Level.ERROR, "Some jobs failed to exit, continuing with abnormal shutdown");
+        try {
+            application.preStop();
+            executor.shutdownNow();
+            if (!executor.awaitTermination(10, TimeUnit.SECONDS)) {
+                LOGGER.log(Level.ERROR, "Some jobs failed to exit, continuing with abnormal shutdown");
+            }
+            partitionManager.close();
+            resultPartitionManager.close();
+            netManager.stop();
+            resultNetworkManager.stop();
+            if (messagingNetManager != null) {
+                messagingNetManager.stop();
+            }
+            workQueue.stop();
+            application.stop();
+        } finally {
+            /*
+             * Stop heartbeats only after NC has stopped to avoid false node failure detection
+             * on CC if an NC takes a long time to stop; but stop them even if stopping failed,
+             * so that they cannot outlive this node.
+             */
+            heartbeatManagers.values().parallelStream().forEach(HeartbeatManager::shutdown);
         }
-        partitionManager.close();
-        resultPartitionManager.close();
-        netManager.stop();
-        resultNetworkManager.stop();
-        if (messagingNetManager != null) {
-            messagingNetManager.stop();
-        }
-        workQueue.stop();
-        application.stop();
-        /*
-         * Stop heartbeats only after NC has stopped to avoid false node failure detection
-         * on CC if an NC takes a long time to stop.
-         */
-        heartbeatManagers.values().parallelStream().forEach(HeartbeatManager::shutdown);
         synchronized (ccLock) {
             ccMap.values().parallelStream().forEach(cc -> {
                 try {
@@ -522,6 +526,13 @@ public class NodeControllerService implements IControllerService {
         ipc.stop();
         ioManager.close();
         LOGGER.info("Stopped NodeControllerService");
+    }
+
+    /**
+     * @return true once {@link #stop()} has been called
+     */
+    public boolean isStopping() {
+        return shutdownCallStack != null;
     }
 
     @Override

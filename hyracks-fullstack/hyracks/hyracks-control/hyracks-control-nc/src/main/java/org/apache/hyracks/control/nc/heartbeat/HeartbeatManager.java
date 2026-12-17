@@ -90,7 +90,7 @@ public class HeartbeatManager {
 
     private void ackLimitReached() {
         long silentMillis = TimeUnit.NANOSECONDS.toMillis(ackTracker.getNanosSinceLastAck());
-        if (ccId.equals(ncs.getPrimaryCcId())) {
+        if (shouldHalt(ncs, ccId)) {
             // the CC will have failed this node by now, and nothing short of an ack would tell us otherwise
             LOGGER.fatal("{} has not acked any of our last {} heartbeats (last ack {}ms ago); halting", ccId,
                     ackTracker.getUnackedHeartbeats(), silentMillis);
@@ -99,5 +99,14 @@ public class HeartbeatManager {
             LOGGER.warn("{} has not acked any of our last {} heartbeats (last ack {}ms ago)", ccId,
                     ackTracker.getUnackedHeartbeats(), silentMillis);
         }
+    }
+
+    /**
+     * A node that is stopping no longer processes acks (they are dispatched to its executor, which is shut down
+     * first), yet keeps sending heartbeats until it has stopped; its silence says nothing about the CC, so it is
+     * never halted for it.
+     */
+    static boolean shouldHalt(NodeControllerService ncs, CcId ccId) {
+        return !ncs.isStopping() && ccId.equals(ncs.getPrimaryCcId());
     }
 }
