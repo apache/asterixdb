@@ -34,6 +34,8 @@ import org.apache.hyracks.api.comm.IFrameTupleAccessor;
 import org.apache.hyracks.api.context.IHyracksTaskContext;
 import org.apache.hyracks.api.dataflow.value.RecordDescriptor;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
+import org.apache.hyracks.api.job.profiling.IOperatorStats;
+import org.apache.hyracks.api.job.profiling.NoOpOperatorStats;
 import org.apache.hyracks.dataflow.common.comm.io.ArrayTupleBuilder;
 import org.apache.hyracks.dataflow.common.utils.TupleUtils;
 import org.apache.hyracks.dataflow.std.group.AbstractAccumulatingAggregatorDescriptorFactory;
@@ -62,6 +64,14 @@ public final class WindowAggregatorDescriptorFactory extends AbstractAccumulatin
     public IWindowAggregatorDescriptor createAggregator(IHyracksTaskContext ctx, RecordDescriptor inRecordDesc,
             RecordDescriptor outRecordDescriptor, int[] keys, int[] partialKeys, long memoryBudget)
             throws HyracksDataException {
+        return createAggregator(ctx, inRecordDesc, outRecordDescriptor, keys, partialKeys, memoryBudget,
+                NoOpOperatorStats.INSTANCE);
+    }
+
+    @Override
+    public IWindowAggregatorDescriptor createAggregator(IHyracksTaskContext ctx, RecordDescriptor inRecordDesc,
+            RecordDescriptor outRecordDescriptor, int[] keys, int[] partialKeys, long memoryBudget,
+            IOperatorStats stats) throws HyracksDataException {
         NestedPlansAccumulatingAggregatorFactory.AggregatorOutput outputWriter =
                 new NestedPlansAccumulatingAggregatorFactory.AggregatorOutput(subplans, 0);
         NestedTupleSourceRuntime[] pipelines = new NestedTupleSourceRuntime[subplans.length];
@@ -75,7 +85,8 @@ public final class WindowAggregatorDescriptorFactory extends AbstractAccumulatin
                 pipelineRuntimeMap.clear();
             }
             pipelines[i] = (NestedTupleSourceRuntime) PipelineAssembler
-                    .assemblePipeline(subplan, outputWriter, ctx, pipelineRuntimeMap, Collections.emptyMap()).getLeft();
+                    .assemblePipeline(subplan, outputWriter, ctx, pipelineRuntimeMap, Collections.emptyMap(), stats)
+                    .getLeft();
             if (pipelineRuntimeMap != null) {
                 IPushRuntimeFactory[] subplanFactories = subplan.getRuntimeFactories();
                 IPushRuntimeFactory aggFactory = subplanFactories[subplanFactories.length - 1];

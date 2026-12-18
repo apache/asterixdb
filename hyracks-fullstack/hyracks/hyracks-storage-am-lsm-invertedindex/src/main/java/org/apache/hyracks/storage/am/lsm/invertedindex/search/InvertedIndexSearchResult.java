@@ -32,6 +32,8 @@ import org.apache.hyracks.api.exceptions.ErrorCode;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.io.FileReference;
 import org.apache.hyracks.api.io.WorkspaceFileKind;
+import org.apache.hyracks.api.job.profiling.IOperatorStats;
+import org.apache.hyracks.api.job.profiling.NoOpOperatorStats;
 import org.apache.hyracks.data.std.primitive.IntegerPointable;
 import org.apache.hyracks.dataflow.common.data.accessors.ITupleReference;
 import org.apache.hyracks.dataflow.common.io.RunFileReader;
@@ -77,6 +79,7 @@ public class InvertedIndexSearchResult {
 
     protected RunFileWriter searchResultWriter;
     protected RunFileReader searchResultReader;
+    protected IOperatorStats stats = NoOpOperatorStats.INSTANCE;
     protected boolean isInMemoryOpMode;
     protected boolean isInReadMode;
     protected boolean isWriteFinished;
@@ -110,6 +113,10 @@ public class InvertedIndexSearchResult {
         this.tempBytes = new byte[ctx.getInitialFrameSize()];
         // Allocates one frame for read/write operation.
         prepareIOBuffer();
+    }
+
+    public void setStats(IOperatorStats stats) {
+        this.stats = stats != null ? stats : NoOpOperatorStats.INSTANCE;
     }
 
     /**
@@ -267,6 +274,7 @@ public class InvertedIndexSearchResult {
                 finalizeWrite();
             }
             searchResultReader = searchResultWriter.createDeleteOnCloseReader();
+            searchResultReader.setStats(stats);
             searchResultReader.open();
             searchResultReader.setDeleteAfterClose(true);
         }
@@ -428,6 +436,7 @@ public class InvertedIndexSearchResult {
             FileReference file =
                     ctx.getJobletContext().createManagedWorkspaceFile(FILE_PREFIX, WorkspaceFileKind.INDEX_SEARCH);
             searchResultWriter = new RunFileWriter(file, ctx.getIoManager());
+            searchResultWriter.setStats(stats);
             searchResultWriter.open();
             isFileOpened = true;
         }

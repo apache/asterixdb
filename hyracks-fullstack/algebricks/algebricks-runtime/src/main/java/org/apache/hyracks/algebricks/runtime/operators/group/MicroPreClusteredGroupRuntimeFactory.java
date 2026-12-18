@@ -24,10 +24,13 @@ import org.apache.hyracks.algebricks.common.exceptions.NotImplementedException;
 import org.apache.hyracks.algebricks.runtime.operators.base.AbstractOneInputOneOutputPushRuntime;
 import org.apache.hyracks.algebricks.runtime.operators.base.AbstractOneInputOneOutputRuntimeFactory;
 import org.apache.hyracks.api.context.IHyracksTaskContext;
+import org.apache.hyracks.api.dataflow.IIntrospectingOperator;
 import org.apache.hyracks.api.dataflow.value.IBinaryComparator;
 import org.apache.hyracks.api.dataflow.value.IBinaryComparatorFactory;
 import org.apache.hyracks.api.dataflow.value.RecordDescriptor;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
+import org.apache.hyracks.api.job.profiling.IOperatorStats;
+import org.apache.hyracks.api.job.profiling.NoOpOperatorStats;
 import org.apache.hyracks.dataflow.std.group.IAggregatorDescriptorFactory;
 import org.apache.hyracks.dataflow.std.group.preclustered.PreclusteredGroupWriter;
 
@@ -65,37 +68,52 @@ public class MicroPreClusteredGroupRuntimeFactory extends AbstractOneInputOneOut
             comparators[i] = comparatorFactories[i].createBinaryComparator();
         }
 
-        return new AbstractOneInputOneOutputPushRuntime() {
+        return new MicroPreClusteredGroupPushRuntime(ctx, comparators);
 
-            private PreclusteredGroupWriter pgw;
+    }
 
-            @Override
-            public void open() throws HyracksDataException {
-                pgw = new PreclusteredGroupWriter(ctx, groupFields, comparators, aggregatorFactory, inRecordDesc,
-                        outRecordDesc, writer, false, false, framesLimit);
-                pgw.open();
-            }
+    private class MicroPreClusteredGroupPushRuntime extends AbstractOneInputOneOutputPushRuntime
+            implements IIntrospectingOperator {
+        private final IHyracksTaskContext ctx;
+        private final IBinaryComparator[] comparators;
+        private PreclusteredGroupWriter pgw;
+        private IOperatorStats stats = NoOpOperatorStats.INSTANCE;
 
-            @Override
-            public void nextFrame(ByteBuffer buffer) throws HyracksDataException {
-                pgw.nextFrame(buffer);
-            }
+        private MicroPreClusteredGroupPushRuntime(IHyracksTaskContext ctx, IBinaryComparator[] comparators) {
+            this.ctx = ctx;
+            this.comparators = comparators;
+        }
 
-            @Override
-            public void fail() throws HyracksDataException {
-                pgw.fail();
-            }
+        @Override
+        public void setOperatorStats(IOperatorStats stats) {
+            this.stats = stats != null ? stats : NoOpOperatorStats.INSTANCE;
+        }
 
-            @Override
-            public void close() throws HyracksDataException {
-                pgw.close();
-            }
+        @Override
+        public void open() throws HyracksDataException {
+            pgw = new PreclusteredGroupWriter(ctx, groupFields, comparators, aggregatorFactory, inRecordDesc,
+                    outRecordDesc, writer, false, false, framesLimit, stats, false);
+            pgw.open();
+        }
 
-            @Override
-            public void flush() throws HyracksDataException {
-                pgw.flush();
-            }
-        };
+        @Override
+        public void nextFrame(ByteBuffer buffer) throws HyracksDataException {
+            pgw.nextFrame(buffer);
+        }
 
+        @Override
+        public void fail() throws HyracksDataException {
+            pgw.fail();
+        }
+
+        @Override
+        public void close() throws HyracksDataException {
+            pgw.close();
+        }
+
+        @Override
+        public void flush() throws HyracksDataException {
+            pgw.flush();
+        }
     }
 }

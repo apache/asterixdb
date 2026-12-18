@@ -20,6 +20,7 @@
 package org.apache.hyracks.storage.am.lsm.invertedindex.api;
 
 import org.apache.hyracks.api.exceptions.HyracksDataException;
+import org.apache.hyracks.api.job.profiling.IOperatorStats;
 import org.apache.hyracks.dataflow.common.data.accessors.ITupleReference;
 import org.apache.hyracks.storage.am.common.api.IIndexOperationContext;
 import org.apache.hyracks.storage.am.lsm.invertedindex.search.InvertedIndexSearchPredicate;
@@ -51,4 +52,7 @@ public interface IInvertedIndexSearcher {
     public void destroy() throws HyracksDataException;
 
     public ITupleReference getTuple();
+
+    default void setStats(IOperatorStats stats) {
+    }
 }

@@ -73,6 +73,14 @@ public class PreclusteredGroupWriter implements IFrameWriter {
 
     public PreclusteredGroupWriter(IHyracksTaskContext ctx, int[] groupFields, IBinaryComparator[] comparators,
             IAggregatorDescriptorFactory aggregatorFactory, RecordDescriptor inRecordDesc,
+            RecordDescriptor outRecordDesc, IFrameWriter writer, boolean outputPartial, IOperatorStats stats)
+            throws HyracksDataException {
+        this(ctx, groupFields, comparators, aggregatorFactory, inRecordDesc, outRecordDesc, writer, outputPartial,
+                false, -1, stats, false);
+    }
+
+    public PreclusteredGroupWriter(IHyracksTaskContext ctx, int[] groupFields, IBinaryComparator[] comparators,
+            IAggregatorDescriptorFactory aggregatorFactory, RecordDescriptor inRecordDesc,
             RecordDescriptor outRecordDesc, IFrameWriter writer, boolean outputPartial, boolean groupAll,
             int framesLimit) throws HyracksDataException {
         this(ctx, groupFields, comparators, aggregatorFactory, inRecordDesc, outRecordDesc, writer, outputPartial,
@@ -84,6 +92,14 @@ public class PreclusteredGroupWriter implements IFrameWriter {
             IAggregatorDescriptorFactory aggregatorFactory, RecordDescriptor inRecordDesc,
             RecordDescriptor outRecordDesc, IFrameWriter writer, boolean outputPartial, boolean groupAll,
             int framesLimit, IOperatorStats stats) throws HyracksDataException {
+        this(ctx, groupFields, comparators, aggregatorFactory, inRecordDesc, outRecordDesc, writer, outputPartial,
+                groupAll, framesLimit, stats, true);
+    }
+
+    public PreclusteredGroupWriter(IHyracksTaskContext ctx, int[] groupFields, IBinaryComparator[] comparators,
+            IAggregatorDescriptorFactory aggregatorFactory, RecordDescriptor inRecordDesc,
+            RecordDescriptor outRecordDesc, IFrameWriter writer, boolean outputPartial, boolean groupAll,
+            int framesLimit, IOperatorStats stats, boolean profileSubplans) throws HyracksDataException {
         this.groupFields = groupFields;
         this.comparators = comparators;
 
@@ -95,15 +111,16 @@ public class PreclusteredGroupWriter implements IFrameWriter {
 
         // Deducts input/output frames.
         this.memoryLimit = framesLimit <= 0 ? -1 : ((long) (framesLimit - 2)) * ctx.getInitialFrameSize();
-        if (profiling(ctx)) {
+        IOperatorStats opStats = stats != null ? stats : NoOpOperatorStats.INSTANCE;
+        if (profileSubplans && profiling(ctx)) {
             IProfiledAggregatorDescriptor profAgg = aggregatorFactory.createProfiledAggregator(ctx, inRecordDesc,
-                    outRecordDesc, groupFields, groupFields, writer, this.memoryLimit, stats);
+                    outRecordDesc, groupFields, groupFields, writer, this.memoryLimit, opStats);
             this.profiling = true;
             this.aggregator = profAgg;
         } else {
             this.profiling = false;
             this.aggregator = aggregatorFactory.createAggregator(ctx, inRecordDesc, outRecordDesc, groupFields,
-                    groupFields, writer, this.memoryLimit);
+                    groupFields, writer, this.memoryLimit, opStats);
         }
 
         this.aggregateState = aggregator.createAggregateStates();

@@ -161,9 +161,15 @@ public class AlgebricksMetaOperatorDescriptor extends AbstractSingleActivityOper
 
     private class SourcePushRuntime extends AbstractUnaryOutputSourceOperatorNodePushable {
         private final IHyracksTaskContext ctx;
+        private IOperatorStats stats = NoOpOperatorStats.INSTANCE;
 
         SourcePushRuntime(IHyracksTaskContext ctx) {
             this.ctx = ctx;
+        }
+
+        @Override
+        public void setOperatorStats(IOperatorStats stats) {
+            this.stats = stats != null ? stats : NoOpOperatorStats.INSTANCE;
         }
 
         @Override
@@ -173,7 +179,7 @@ public class AlgebricksMetaOperatorDescriptor extends AbstractSingleActivityOper
                     outputArity > 0 ? AlgebricksMetaOperatorDescriptor.this.outRecDescs[0] : null;
             PipelineAssembler pa =
                     new PipelineAssembler(pipeline, inputArity, outputArity, null, pipelineOutputRecordDescriptor);
-            startOfPipeline = pa.assemblePipeline(writer, ctx, new HashMap<>());
+            startOfPipeline = pa.assemblePipeline(writer, ctx, new HashMap<>(), stats);
             Exception exception = null;
             try {
                 startOfPipeline.open();
@@ -206,8 +212,14 @@ public class AlgebricksMetaOperatorDescriptor extends AbstractSingleActivityOper
             private IFrameWriter startOfPipeline;
             private boolean opened = false;
             private IOperatorStats parentStats = NoOpOperatorStats.INSTANCE;
+            private IOperatorStats operatorStats = NoOpOperatorStats.INSTANCE;
             private Map<IPushRuntimeFactory, IOperatorStats> microOpStats = new HashMap<>();
             private List<IProfiledPushRuntime> profiledPushRuntimes = Collections.emptyList();
+
+            @Override
+            public void setOperatorStats(IOperatorStats stats) {
+                this.operatorStats = stats != null ? stats : NoOpOperatorStats.INSTANCE;
+            }
 
             public void open() throws HyracksDataException {
                 if (startOfPipeline == null) {
@@ -217,7 +229,7 @@ public class AlgebricksMetaOperatorDescriptor extends AbstractSingleActivityOper
                             .getInputRecordDescriptor(AlgebricksMetaOperatorDescriptor.this.getActivityId(), 0);
                     PipelineAssembler assembler = new PipelineAssembler(pipeline, inputArity, outputArity,
                             pipelineInputRecordDescriptor, pipelineOutputRecordDescriptor);
-                    startOfPipeline = assembler.assemblePipeline(writer, ctx, microOpStats);
+                    startOfPipeline = assembler.assemblePipeline(writer, ctx, microOpStats, operatorStats);
                     if (ctx.getJobFlags().contains(JobFlag.PROFILE_RUNTIME)) {
                         profiledPushRuntimes = assembler.getProfiledPushRuntimes();
                     }

@@ -27,6 +27,7 @@ import org.apache.hyracks.api.comm.IFrameTupleAccessor;
 import org.apache.hyracks.api.context.IHyracksTaskContext;
 import org.apache.hyracks.api.exceptions.ErrorCode;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
+import org.apache.hyracks.api.job.profiling.IOperatorStats;
 import org.apache.hyracks.data.std.primitive.IntegerPointable;
 import org.apache.hyracks.dataflow.common.data.accessors.ITupleReference;
 import org.apache.hyracks.dataflow.std.buffermanager.ISimpleFrameBufferManager;
@@ -96,6 +97,11 @@ public class InvertedListMerger {
                 invIndex.getNullTypeTraits(), invIndex.getNullIntrospector());
         this.newSearchResult = new InvertedIndexSearchResult(invIndex.getInvListTypeTraits(), ctx, bufferManager,
                 invIndex.getNullTypeTraits(), invIndex.getNullIntrospector());
+    }
+
+    public void setStats(IOperatorStats stats) {
+        prevSearchResult.setStats(stats);
+        newSearchResult.setStats(stats);
     }
 
     /**

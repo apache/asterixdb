@@ -34,6 +34,8 @@ import org.apache.hyracks.api.exceptions.ErrorCode;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.io.FileReference;
 import org.apache.hyracks.api.io.WorkspaceFileKind;
+import org.apache.hyracks.api.job.profiling.IOperatorStats;
+import org.apache.hyracks.api.job.profiling.NoOpOperatorStats;
 import org.apache.hyracks.dataflow.common.comm.io.FrameTupleAccessor;
 import org.apache.hyracks.dataflow.common.comm.io.FrameTupleAppender;
 import org.apache.hyracks.dataflow.common.data.accessors.ITupleReference;
@@ -93,6 +95,7 @@ public class SpillableTopKBuffer {
     private int spilledTupleCount;
     /** Worst (largest) dqx among any spilled entry. -Inf when nothing has been spilled yet. */
     private double maxSpilledDqx = Double.NEGATIVE_INFINITY;
+    private IOperatorStats stats = NoOpOperatorStats.INSTANCE;
 
     // Run file serialization (dqx-prefixed tuples)
     private RecordDescriptor spillRecordDescriptor;
@@ -111,6 +114,10 @@ public class SpillableTopKBuffer {
         this.spilledTupleCount = 0;
         this.initialized = false;
         this.singleTupleAppender = new FrameTupleAppender();
+    }
+
+    public void setStats(IOperatorStats stats) {
+        this.stats = stats != null ? stats : NoOpOperatorStats.INSTANCE;
     }
 
     @SuppressWarnings("rawtypes")
@@ -273,6 +280,7 @@ public class SpillableTopKBuffer {
         FileReference spillFile =
                 ctx.getJobletContext().createManagedWorkspaceFile(SPILL_FILE_PREFIX, WorkspaceFileKind.INDEX_SEARCH);
         RunFileWriter writer = new RunFileWriter(spillFile, ctx.getIoManager());
+        writer.setStats(stats);
         writer.open();
 
         try {
@@ -306,7 +314,9 @@ public class SpillableTopKBuffer {
             writer.close();
         }
 
-        spilledRuns.add(writer.createDeleteOnCloseReader());
+        GeneratedRunFileReader reader = writer.createDeleteOnCloseReader();
+        reader.setStats(stats);
+        spilledRuns.add(reader);
 
         // Track the worst dqx that has ever been spilled. Spilled tuples are immutable
         // (we cannot evict them from the run file), so they form the floor for the

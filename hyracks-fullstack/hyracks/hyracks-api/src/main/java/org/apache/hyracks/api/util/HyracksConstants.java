@@ -28,6 +28,8 @@ public class HyracksConstants {
 
     public static final String INDEX_CURSOR_STATS = "INDEX_CURSOR_STATS";
 
+    public static final String OPERATOR_STATS = "OPERATOR_STATS";
+
     public static final String TUPLE_PROJECTOR = "TUPLE_PROJECTOR";
 
     public static final String ATOMIC_OP_CONTEXT = "ATOMIC_OP_CONTEXT";
