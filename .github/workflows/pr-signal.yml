@@ -1,0 +1,39 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+# Completes within seconds of every pull request push, open, reopen and close. The ASF
+# pubsub service publishes a pull request being opened, closed or merged, but not a new head
+# being pushed to it; it does publish each workflow run's completion, so this run's
+# completion tells services that follow the project on pubsub that a pull request moved.
+# It needs no permissions, checks nothing out and runs nothing from the pull request.
+name: pr-signal
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+
+permissions: {}
+
+jobs:
+  signal:
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - env:
+          NUMBER: ${{ github.event.pull_request.number }}
+          ACTION: ${{ github.event.action }}
+        run: echo "pull request $NUMBER $ACTION"
