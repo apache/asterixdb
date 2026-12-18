@@ -69,6 +69,7 @@
     "compiler\.framesize" : 32768,
     "compiler\.groupmemory" : 163840,
     "compiler\.hdfs\.split\.parallelism" : 4,
+    "compiler\.iceberg\.rowfilter" : false,
     "compiler\.index.covering" : true,
     "compiler.index.vector.max.num.clusters" : 65536,
     "compiler\.internal\.sanitycheck" : true,

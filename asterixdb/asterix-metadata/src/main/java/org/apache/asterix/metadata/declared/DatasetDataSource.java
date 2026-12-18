@@ -262,5 +262,15 @@ public class DatasetDataSource extends DataSource {
         if (hdfsSplitParallelism != null) {
             configuration.put(CompilerProperties.COMPILER_HDFS_SPLIT_PARALLELISM_KEY, hdfsSplitParallelism);
         }
+        // the query's SET value if any, else the cluster's; put or removed, so that a collection property of the
+        // same name cannot override it
+        Object icebergRowFilter = metadataProvider.getConfig().get(CompilerProperties.COMPILER_ICEBERG_ROWFILTER_KEY);
+        boolean rowFilterEnabled = icebergRowFilter != null ? Boolean.parseBoolean(String.valueOf(icebergRowFilter))
+                : metadataProvider.getApplicationContext().getCompilerProperties().isIcebergRowFilterEnabled();
+        if (rowFilterEnabled) {
+            configuration.put(CompilerProperties.COMPILER_ICEBERG_ROWFILTER_KEY, Boolean.TRUE.toString());
+        } else {
+            configuration.remove(CompilerProperties.COMPILER_ICEBERG_ROWFILTER_KEY);
+        }
     }
 }
