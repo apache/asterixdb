@@ -12,3 +12,6 @@ github:
         - root
       restrict_deletion: true
       restrict_force_push: true
+
+notifications:
+  pullrequests: notifications@asterixdb.apache.org
