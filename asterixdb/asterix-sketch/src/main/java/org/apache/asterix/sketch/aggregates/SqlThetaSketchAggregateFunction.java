@@ -78,8 +78,8 @@ public class SqlThetaSketchAggregateFunction extends AbstractSketchAggregateFunc
     @Override
     protected int writeSketch() {
         // While values are added, the sketch keeps up to about 2 * K hashes before it trims itself, and compact()
-        // writes every hash it holds. rebuild() trims the stored hashes (it does not read the input again) to K
-        // rounded up to a power of two, so the sketch written here holds at most that many hashes (8 bytes each, plus
+        // writes every hash it holds. rebuild() trims the stored hashes (it does not read the input again) to K,
+        // which is a power of two, so the sketch written here holds at most that many hashes (8 bytes each, plus
         // a 24-byte header): up to about half the size it would be otherwise. That shrinks what is sent to the merge
         // step and what compact() sorts, for one extra trim per group. The library has no public way to cut the
         // hashes without it.

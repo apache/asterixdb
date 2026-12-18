@@ -343,7 +343,8 @@ public class OptimizationConfUtil {
     public static int getThetaSketchK(CompilerProperties compilerProperties, Map<String, Object> querySpecificConfig,
             SourceLocation sourceLoc) throws AsterixException {
         return getSketchK(compilerProperties, querySpecificConfig, sourceLoc,
-                CompilerProperties.Option.COMPILER_SKETCH_THETA_K, compilerProperties.getSketchThetaK(),
+                CompilerProperties.Option.COMPILER_SKETCH_THETA_K, compilerProperties.getSketchThetaK(), 16,
+                "and less than or equal to 67108864, and a power of two",
                 OptimizationConfUtil::getThetaSketchMemorySize);
     }
 
@@ -351,23 +352,29 @@ public class OptimizationConfUtil {
     public static int getKllSketchK(CompilerProperties compilerProperties, Map<String, Object> querySpecificConfig,
             SourceLocation sourceLoc) throws AsterixException {
         return getSketchK(compilerProperties, querySpecificConfig, sourceLoc,
-                CompilerProperties.Option.COMPILER_SKETCH_KLL_K, compilerProperties.getSketchKllK(),
-                OptimizationConfUtil::getKllSketchMemorySize);
+                CompilerProperties.Option.COMPILER_SKETCH_KLL_K, compilerProperties.getSketchKllK(), 8,
+                "and less than or equal to 65535", OptimizationConfUtil::getKllSketchMemorySize);
     }
 
     private static int getSketchK(CompilerProperties compilerProperties, Map<String, Object> querySpecificConfig,
-            SourceLocation sourceLoc, CompilerProperties.Option kOption, int serviceK, LongUnaryOperator memorySize)
-            throws AsterixException {
+            SourceLocation sourceLoc, CompilerProperties.Option kOption, int serviceK, int minK, String upperBound,
+            LongUnaryOperator memorySize) throws AsterixException {
         String kInQuery = (String) querySpecificConfig.get(kOption.ini());
         String memoryInQuery = (String) querySpecificConfig.get(CompilerProperties.COMPILER_SKETCH_MEMORY_KEY);
         int k;
-        long memory;
         try {
             k = kInQuery == null ? serviceK : (Integer) kOption.type().parse(kInQuery);
+        } catch (IllegalArgumentException e) {
+            throw AsterixException.create(ErrorCode.COMPILATION_BAD_QUERY_PARAMETER_VALUE, e, sourceLoc, kOption.ini(),
+                    minK, upperBound);
+        }
+        long memory;
+        try {
             memory = memoryInQuery == null ? compilerProperties.getSketchMemorySize()
                     : OptionTypes.POSITIVE_LONG_BYTE_UNIT.parse(memoryInQuery);
         } catch (IllegalArgumentException e) {
-            throw AsterixException.create(ErrorCode.COMPILATION_ERROR, e, sourceLoc, e.getMessage());
+            throw AsterixException.create(ErrorCode.COMPILATION_BAD_QUERY_PARAMETER_VALUE, e, sourceLoc,
+                    CompilerProperties.COMPILER_SKETCH_MEMORY_KEY, 1, "bytes");
         }
         long needed = memorySize.applyAsLong(k);
         if (needed > memory) {
@@ -382,10 +389,8 @@ public class OptimizationConfUtil {
      * compact copy of the sketch written when the aggregate finishes.
      */
     public static long getThetaSketchMemorySize(long k) {
-        // the sketch library rounds K up to a power of two; its hash table holds up to 2 * K longs, and the compact
-        // copy up to K longs after a 24-byte header
-        long roundedK = Long.highestOneBit(2 * k - 1);
-        return 16L * roundedK + 8L * roundedK + 24;
+        // the hash table holds up to 2 * K longs, and the compact copy up to K longs after a 24-byte header
+        return 16L * k + 8L * k + 24;
     }
 
     /**

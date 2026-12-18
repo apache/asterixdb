@@ -30,6 +30,7 @@ import static org.apache.hyracks.control.common.config.OptionTypes.POSITIVE_INTE
 import static org.apache.hyracks.control.common.config.OptionTypes.POSITIVE_INTEGER_BYTE_UNIT;
 import static org.apache.hyracks.control.common.config.OptionTypes.POSITIVE_LONG_BYTE_UNIT;
 import static org.apache.hyracks.control.common.config.OptionTypes.STRING;
+import static org.apache.hyracks.control.common.config.OptionTypes.getPowerOfTwoIntegerType;
 import static org.apache.hyracks.control.common.config.OptionTypes.getRangedIntegerType;
 import static org.apache.hyracks.util.StorageUtil.StorageUnit.KILOBYTE;
 import static org.apache.hyracks.util.StorageUtil.StorageUnit.MEGABYTE;
@@ -210,9 +211,9 @@ public class CompilerProperties extends AbstractProperties {
                 AlgebricksConfig.DEFAULT_VECTOR_INDEX_MAX_NUM_CLUSTERS,
                 "The maximum `num_clusters` a vector index may be created with."),
         COMPILER_SKETCH_THETA_K(
-                getRangedIntegerType(16, 1 << 26),
+                getPowerOfTwoIntegerType(16, 1 << 26),
                 AlgebricksConfig.SKETCH_THETA_K_DEFAULT,
-                "The number of hashes a theta sketch keeps (K)"),
+                "The number of hashes a theta sketch keeps (K), a power of two"),
         COMPILER_SKETCH_KLL_K(
                 getRangedIntegerType(8, 65535),
                 AlgebricksConfig.SKETCH_KLL_K_DEFAULT,

@@ -66,6 +66,16 @@ public class OptionTypesTest {
     }
 
     @Test
+    public void powerOfTwoIntegerChecksValues() {
+        IOptionType<Integer> type = OptionTypes.getPowerOfTwoIntegerType(16, 1 << 26);
+        assertEquals(Integer.valueOf(2048), type.parse("2048"));
+        assertEquals(Integer.valueOf(1 << 26), type.parse(IntNode.valueOf(1 << 26)));
+        assertThrows(IllegalArgumentException.class, () -> type.parse("3000"));
+        assertThrows(IllegalArgumentException.class, () -> type.parse(IntNode.valueOf(2049)));
+        assertThrows(IllegalArgumentException.class, () -> type.parse("8"));
+    }
+
+    @Test
     public void integerJsonIsNotCoerced() {
         IOptionType<Integer> type = OptionTypes.INTEGER;
         assertThrows(IllegalArgumentException.class, () -> type.parse(new TextNode("abc")));
