@@ -21,6 +21,8 @@ name: ci
 
 on:
   pull_request:
+    # Include closed so merging or closing a PR triggers this concurrency group and cancels any in-progress run.
+    types: [opened, synchronize, reopened, closed]
   workflow_dispatch:
 
 permissions:
@@ -33,8 +35,10 @@ concurrency:
 jobs:
   # The cheap checks gate the rest, which also keeps this workflow within the ASF limit of 15 concurrent jobs.
   asf-allowlist-check:
+    if: github.event.action != 'closed'
     uses: ./.github/workflows/asf-allowlist-check.yml
   source-format:
+    if: github.event.action != 'closed'
     uses: ./.github/workflows/source-format.yml
 
   asterix-app:
@@ -79,7 +83,7 @@ jobs:
 
   # Suites skipped because they do not apply to the target branch count as passed; anything else must succeed.
   ci-passed:
-    if: always()
+    if: always() && github.event.action != 'closed'
     needs:
       - asf-allowlist-check
       - source-format
