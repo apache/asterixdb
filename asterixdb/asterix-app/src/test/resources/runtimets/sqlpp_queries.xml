@@ -1709,6 +1709,12 @@
         <expected-error>ASX1101: Unexpected ORDER BY clause in window expression</expected-error>
         <expected-error>ASX1081: Cannot find function with signature</expected-error>
         <expected-error>ASX1274: compiler.sketch.kll.k (65535) needs up to 1577056 bytes, more than compiler.sketch.memory (1048576)</expected-error>
+        <expected-error>ASX0043: Value out of range, function asterix:approx-percentile#2 expects its 2nd input parameter value to be between 0 and 1, received 1.5</expected-error>
+        <expected-error>ASX0043: Value out of range, function asterix:approx-percentile#2 expects its 2nd input parameter value to be between 0 and 1, received -0.5</expected-error>
+        <expected-error>ASX0043: Value out of range, function asterix:array-approx-percentile#2 expects its 2nd input parameter value to be between 0 and 1, received 2.0</expected-error>
+        <expected-error>ASX0043: Value out of range, function asterix:approx-percentile#2 expects its 2nd input parameter value to be between 0 and 1, received 1.5</expected-error>
+        <expected-error>ASX0043: Value out of range, function asterix:approx-percentile#2 expects its 2nd input parameter value to be between 0 and 1, received -1.0</expected-error>
+        <expected-error>ASX0043: Value out of range, function asterix:approx-percentile#2 expects its 2nd input parameter value to be between 0 and 1, received 1.5</expected-error>
         <expected-warn>Type mismatch: function approx-percentile expects its 2nd input parameter to be of type</expected-warn>
         <expected-warn>ASX0043: Value out of range, function asterix:approx-percentile#2 expects its 2nd input parameter value to be between 0 and 1, received</expected-warn>
         <expected-warn>Type mismatch: function array-approx-percentile expects its 2nd input parameter to be of type</expected-warn>
