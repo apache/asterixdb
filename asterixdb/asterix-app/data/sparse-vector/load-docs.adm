@@ -1,0 +1,4 @@
+{"id": -3, "s_vector": {"indices": [1, 5], "values": [3.0, 1.0]}}
+{"id": 1, "s_vector": {"indices": [1], "values": [1.0]}}
+{"id": 2, "s_vector": {"indices": [1, 9], "values": [2.0, 4.0]}}
+{"id": 3, "s_vector": {"indices": [9], "values": [0.5]}}

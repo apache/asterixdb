@@ -19,6 +19,7 @@
 
 package org.apache.hyracks.storage.am.lsm.invertedindex.fulltext;
 
+import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.storage.am.lsm.invertedindex.tokenizers.IBinaryTokenizer;
 import org.apache.hyracks.storage.am.lsm.invertedindex.tokenizers.IToken;
 
@@ -29,7 +30,7 @@ public interface IFullTextConfigEvaluator {
 
     void setTokenizer(IBinaryTokenizer tokenizer);
 
-    void reset(byte[] data, int start, int length);
+    void reset(byte[] data, int start, int length) throws HyracksDataException;
 
     // ToDo: wrap the tokenizer and filters into a dedicated Java class
     // so that at runtime the operators (evaluators) don't touch the usedByIndices filed

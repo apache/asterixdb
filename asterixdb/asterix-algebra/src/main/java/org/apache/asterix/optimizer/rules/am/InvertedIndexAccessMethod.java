@@ -30,14 +30,18 @@ import java.util.Map;
 
 import org.apache.asterix.common.annotations.AbstractExpressionAnnotationWithIndexNames;
 import org.apache.asterix.common.annotations.SecondaryIndexSearchPreferenceAnnotation;
+import org.apache.asterix.common.config.CompilerProperties;
 import org.apache.asterix.common.config.DatasetConfig.IndexType;
 import org.apache.asterix.common.exceptions.CompilationException;
 import org.apache.asterix.common.exceptions.ErrorCode;
 import org.apache.asterix.dataflow.data.common.ExpressionTypeComputer;
+import org.apache.asterix.dataflow.data.common.SparseVectorTokenizerFactory;
 import org.apache.asterix.formats.nontagged.BinaryTokenizerFactoryProvider;
 import org.apache.asterix.lang.common.util.FunctionUtil;
+import org.apache.asterix.metadata.declared.MetadataProvider;
 import org.apache.asterix.metadata.entities.Dataset;
 import org.apache.asterix.metadata.entities.Index;
+import org.apache.asterix.om.base.ADouble;
 import org.apache.asterix.om.base.AFloat;
 import org.apache.asterix.om.base.AInt32;
 import org.apache.asterix.om.base.AMissing;
@@ -47,12 +51,15 @@ import org.apache.asterix.om.base.IACollection;
 import org.apache.asterix.om.base.IAObject;
 import org.apache.asterix.om.constants.AsterixConstantValue;
 import org.apache.asterix.om.functions.BuiltinFunctions;
+import org.apache.asterix.om.typecomputer.impl.TypeComputeUtils;
 import org.apache.asterix.om.types.ARecordType;
 import org.apache.asterix.om.types.ATypeTag;
 import org.apache.asterix.om.types.AUnionType;
 import org.apache.asterix.om.types.IAType;
 import org.apache.asterix.om.types.hierachy.ATypeHierarchy;
+import org.apache.asterix.om.utils.RecordUtil;
 import org.apache.asterix.optimizer.rules.util.FullTextUtil;
+import org.apache.asterix.optimizer.rules.util.SparseVectorUtil;
 import org.apache.commons.lang3.mutable.Mutable;
 import org.apache.commons.lang3.mutable.MutableObject;
 import org.apache.commons.lang3.tuple.Pair;
@@ -85,8 +92,13 @@ import org.apache.hyracks.algebricks.core.algebra.operators.logical.UnnestOperat
 import org.apache.hyracks.algebricks.core.algebra.operators.logical.visitors.LogicalOperatorDeepCopyWithNewVariablesVisitor;
 import org.apache.hyracks.algebricks.core.algebra.operators.logical.visitors.VariableUtilities;
 import org.apache.hyracks.algebricks.core.algebra.util.OperatorManipulationUtil;
+import org.apache.hyracks.algebricks.core.rewriter.base.PhysicalOptimizationConfig;
+import org.apache.hyracks.api.comm.FrameConstants;
+import org.apache.hyracks.api.comm.FrameHelper;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
+import org.apache.hyracks.api.exceptions.IWarningCollector;
 import org.apache.hyracks.api.exceptions.SourceLocation;
+import org.apache.hyracks.api.exceptions.Warning;
 import org.apache.hyracks.storage.am.lsm.invertedindex.api.IInvertedIndexSearchModifierFactory;
 import org.apache.hyracks.storage.am.lsm.invertedindex.search.ConjunctiveEditDistanceSearchModifierFactory;
 import org.apache.hyracks.storage.am.lsm.invertedindex.search.ConjunctiveListEditDistanceSearchModifierFactory;
@@ -95,6 +107,7 @@ import org.apache.hyracks.storage.am.lsm.invertedindex.search.DisjunctiveSearchM
 import org.apache.hyracks.storage.am.lsm.invertedindex.search.EditDistanceSearchModifierFactory;
 import org.apache.hyracks.storage.am.lsm.invertedindex.search.JaccardSearchModifierFactory;
 import org.apache.hyracks.storage.am.lsm.invertedindex.search.ListEditDistanceSearchModifierFactory;
+import org.apache.hyracks.storage.am.lsm.invertedindex.search.WANDSearchModifierFactory;
 import org.apache.hyracks.storage.am.lsm.invertedindex.tokenizers.IBinaryTokenizerFactory;
 
 /**
@@ -109,7 +122,8 @@ public class InvertedIndexAccessMethod implements IAccessMethod {
         EDIT_DISTANCE,
         CONJUNCTIVE_EDIT_DISTANCE,
         INVALID,
-        DISJUNCTIVE
+        DISJUNCTIVE,
+        WAND
     }
 
     // The second boolean value tells whether the given function generates false positive results.
@@ -132,9 +146,14 @@ public class InvertedIndexAccessMethod implements IAccessMethod {
     private static final List<Pair<FunctionIdentifier, Boolean>> SECOND_LEVEL_FUNC_IDENTIFIERS =
             Collections.unmodifiableList(Arrays.asList(Pair.of(BuiltinFunctions.SIMILARITY_JACCARD_CHECK, true),
                     Pair.of(BuiltinFunctions.EDIT_DISTANCE_CHECK, true),
-                    Pair.of(BuiltinFunctions.EDIT_DISTANCE_CONTAINS, true)));
+                    Pair.of(BuiltinFunctions.EDIT_DISTANCE_CONTAINS, true),
+                    Pair.of(BuiltinFunctions.SPARSE_VECTOR_DOT_PRODUCT_CHECK, true)));
 
     public static InvertedIndexAccessMethod INSTANCE = new InvertedIndexAccessMethod();
+
+    // One frame for the query tokens and one for the results.
+    private static final int WAND_FIXED_FRAMES = 2;
+    private static final int WAND_QUERY_TOKEN_SIZE = FrameHelper.calcRequiredSpace(1, Long.BYTES);
 
     @Override
     public List<Pair<FunctionIdentifier, Boolean>> getOptimizableFunctions() {
@@ -257,8 +276,7 @@ public class InvertedIndexAccessMethod implements IAccessMethod {
     private boolean analyzeJoinSimilarityCheckFuncExprArgs(AbstractFunctionCallExpression funcExpr,
             List<AbstractLogicalOperator> assignsAndUnnests, int matchedAssignOrUnnestIndex,
             AccessMethodAnalysisContext analysisCtx) throws AlgebricksException {
-        // There should be exactly three arguments.
-        // The last function argument is assumed to be the similarity threshold.
+        // The third function argument is assumed to be the similarity threshold.
         ILogicalExpression arg3 = funcExpr.getArguments().get(2).getValue();
         if (arg3.getExpressionTag() != LogicalExpressionTag.CONSTANT) {
             return false;
@@ -297,8 +315,7 @@ public class InvertedIndexAccessMethod implements IAccessMethod {
     private boolean analyzeSelectSimilarityCheckFuncExprArgs(AbstractFunctionCallExpression funcExpr,
             List<AbstractLogicalOperator> assignsAndUnnests, int matchedAssignOrUnnestIndex,
             AccessMethodAnalysisContext analysisCtx) throws AlgebricksException {
-        // There should be exactly three arguments.
-        // The last function argument is assumed to be the similarity threshold.
+        // The third function argument is assumed to be the similarity threshold.
         ILogicalExpression arg3 = funcExpr.getArguments().get(2).getValue();
         if (arg3.getExpressionTag() != LogicalExpressionTag.CONSTANT) {
             return false;
@@ -309,7 +326,20 @@ public class InvertedIndexAccessMethod implements IAccessMethod {
         ILogicalExpression constArg;
         ILogicalExpression nonConstArg;
         int nonConstArgIdx;
-        if (arg1.getExpressionTag() == LogicalExpressionTag.CONSTANT
+        if (funcExpr.getFunctionIdentifier() == BuiltinFunctions.SPARSE_VECTOR_DOT_PRODUCT_CHECK) {
+            // The query vector may be a record constructor instead of a constant.
+            if (arg2.getExpressionTag() == LogicalExpressionTag.VARIABLE) {
+                constArg = arg1;
+                nonConstArg = arg2;
+                nonConstArgIdx = 1;
+            } else if (arg1.getExpressionTag() == LogicalExpressionTag.VARIABLE) {
+                constArg = arg2;
+                nonConstArg = arg1;
+                nonConstArgIdx = 0;
+            } else {
+                return false;
+            }
+        } else if (arg1.getExpressionTag() == LogicalExpressionTag.CONSTANT
                 && arg2.getExpressionTag() != LogicalExpressionTag.CONSTANT) {
             // The arguments of edit-distance-contains() function are asymmetrical, we can only use index if it is on
             // the first argument
@@ -332,11 +362,13 @@ public class InvertedIndexAccessMethod implements IAccessMethod {
         if (fieldVarExpr == null) {
             return false;
         }
-
+        // The type of a record constructor is not known here.
+        IAType constArgType = constArg.getExpressionTag() == LogicalExpressionTag.CONSTANT
+                ? (IAType) ExpressionTypeComputer.INSTANCE.getType(constArg, null, null)
+                : RecordUtil.FULLY_OPEN_RECORD_TYPE;
         OptimizableFuncExpr newOptFuncExpr = new OptimizableFuncExpr(funcExpr, new LogicalVariable[] { fieldVarExpr },
                 new int[] { nonConstArgIdx }, new ILogicalExpression[] { constArg, arg3 },
-                new IAType[] { (IAType) ExpressionTypeComputer.INSTANCE.getType(constArg, null, null),
-                        (IAType) ExpressionTypeComputer.INSTANCE.getType(arg3, null, null) });
+                new IAType[] { constArgType, (IAType) ExpressionTypeComputer.INSTANCE.getType(arg3, null, null) });
         for (IOptimizableFuncExpr optFuncExpr : analysisCtx.getMatchedFuncExprs()) {
             //avoid additional optFuncExpressions in case of a join
             if (optFuncExpr.getFuncExpr().equals(funcExpr)) {
@@ -435,9 +467,10 @@ public class InvertedIndexAccessMethod implements IAccessMethod {
             // Assign operator that sets the secondary-index search-key fields.
             inputOp = new AssignOperator(keyVarList, keyExprList);
             inputOp.setSourceLocation(dataSourceScan.getSourceLocation());
-            // Input to this assign is the EmptyTupleSource (which the dataSourceScan also must have had as input).
-            inputOp.getInputs().add(new MutableObject<>(
-                    OperatorManipulationUtil.deepCopy(dataSourceScan.getInputs().get(0).getValue())));
+            // Input to this assign is the EmptyTupleSource, unless retainInput is set.
+            ILogicalOperator scanInput = dataSourceScan.getInputs().get(0).getValue();
+            inputOp.getInputs()
+                    .add(new MutableObject<>(retainInput ? scanInput : OperatorManipulationUtil.deepCopy(scanInput)));
             context.computeAndSetTypeEnvironmentForOperator(inputOp);
             inputOp.setExecutionMode(dataSourceScan.getExecutionMode());
         } else {
@@ -484,11 +517,12 @@ public class InvertedIndexAccessMethod implements IAccessMethod {
             Mutable<ILogicalOperator> selectRef, OptimizableOperatorSubTree subTree, Index chosenIndex,
             AccessMethodAnalysisContext analysisCtx, IOptimizationContext context) throws AlgebricksException {
         SelectOperator selectOp = (SelectOperator) selectRef.getValue();
+        boolean retainInput = subTree.hasDataSourceInput();
+        boolean requiresBroadcast = retainInput || subTree.getDataSourceRef().getValue().getInputs().get(0).getValue()
+                .getExecutionMode() == ExecutionMode.UNPARTITIONED;
         ILogicalOperator indexPlanRootOp = createIndexSearchPlan(afterSelectRefs, selectRef, selectOp.getCondition(),
-                subTree.getAssignsAndUnnestsRefs(), subTree, null,
-                chosenIndex, analysisCtx, false, false, subTree.getDataSourceRef().getValue().getInputs().get(0)
-                        .getValue().getExecutionMode() == ExecutionMode.UNPARTITIONED,
-                context, null, null, new ArrayList<>());
+                subTree.getAssignsAndUnnestsRefs(), subTree, null, chosenIndex, analysisCtx, retainInput, false,
+                requiresBroadcast, context, null, null, new ArrayList<>());
 
         // Replace the datasource scan with the new plan rooted at primaryIndexUnnestMap.
         subTree.getDataSourceRef().setValue(indexPlanRootOp);
@@ -916,7 +950,10 @@ public class InvertedIndexAccessMethod implements IAccessMethod {
                 // If this is a nullable field, then we need to get the actual type tag.
                 typeTag = ((AUnionType) type).getActualType().getTypeTag();
             }
-            if (typeTag != ATypeTag.ARRAY && typeTag != ATypeTag.STRING && typeTag != ATypeTag.MULTISET) {
+            boolean isSparseVectorQuery = optFuncExpr.getFuncExpr()
+                    .getFunctionIdentifier() == BuiltinFunctions.SPARSE_VECTOR_DOT_PRODUCT_CHECK;
+            if (typeTag != ATypeTag.ARRAY && typeTag != ATypeTag.STRING && typeTag != ATypeTag.MULTISET
+                    && !(isSparseVectorQuery && typeTag == ATypeTag.OBJECT)) {
                 throw new CompilationException(ErrorCode.NO_SUPPORTED_TYPE,
                         optFuncExpr.getFuncExpr().getSourceLocation());
             }
@@ -963,6 +1000,22 @@ public class InvertedIndexAccessMethod implements IAccessMethod {
             jobGenParams.setSearchModifierType(FullTextUtil.getFullTextSearchModeFromExpr(funcExpr));
 
             jobGenParams.setSimilarityThreshold(new AsterixConstantValue(ANull.NULL));
+            return;
+        }
+        if (optFuncExpr.getFuncExpr().getFunctionIdentifier() == BuiltinFunctions.SPARSE_VECTOR_DOT_PRODUCT_CHECK) {
+            jobGenParams.setSearchModifierType(SearchModifierType.WAND);
+            List<Mutable<ILogicalExpression>> funcArgs = optFuncExpr.getFuncExpr().getArguments();
+            jobGenParams.setSimilarityThreshold(((ConstantExpression) funcArgs.get(2).getValue()).getValue());
+            if (funcArgs.size() >= 4) {
+                ILogicalExpression topKExpr = funcArgs.get(3).getValue();
+                if (topKExpr.getExpressionTag() == LogicalExpressionTag.CONSTANT) {
+                    IAObject topKObj = ((AsterixConstantValue) ((ConstantExpression) topKExpr).getValue()).getObject();
+                    if (topKObj instanceof AInt32) {
+                        jobGenParams.setTopK(((AInt32) topKObj).getIntegerValue());
+                    }
+                }
+            }
+            return;
         }
     }
 
@@ -973,7 +1026,7 @@ public class InvertedIndexAccessMethod implements IAccessMethod {
         // Add a variable and its expr to the lists which will be passed into an assign op.
         LogicalVariable keyVar = context.newVar();
         keyVarList.add(keyVar);
-        keyExprList.add(new MutableObject<ILogicalExpression>(optFuncExpr.getConstantExpr(0)));
+        keyExprList.add(new MutableObject<ILogicalExpression>(optFuncExpr.getConstantExpr(0).cloneExpression()));
         return;
     }
 
@@ -1002,7 +1055,65 @@ public class InvertedIndexAccessMethod implements IAccessMethod {
             return isFullTextContainsFuncOptimizable(index, optFuncExpr);
         }
 
+        if (optFuncExpr.getFuncExpr().getFunctionIdentifier() == BuiltinFunctions.SPARSE_VECTOR_DOT_PRODUCT_CHECK) {
+            return isSparseVectorFuncOptimizable(index, optFuncExpr);
+        }
+
         return false;
+    }
+
+    @Override
+    public boolean exprIsOptimizable(Index index, IOptimizableFuncExpr optFuncExpr, boolean checkApplicableOnly,
+            IOptimizationContext context) throws AlgebricksException {
+        if (!exprIsOptimizable(index, optFuncExpr, checkApplicableOnly)) {
+            return false;
+        }
+        AbstractFunctionCallExpression funcExpr = optFuncExpr.getFuncExpr();
+        if (funcExpr.getFunctionIdentifier() != BuiltinFunctions.SPARSE_VECTOR_DOT_PRODUCT_CHECK) {
+            return true;
+        }
+        int dimensions = SparseVectorUtil.countDimensions(optFuncExpr.getConstantExpr(0));
+        int maxDimensions = getMaxWandDimensions(context);
+        if (dimensions <= maxDimensions) {
+            return true;
+        }
+        IWarningCollector warningCollector = context.getWarningCollector();
+        if (warningCollector.shouldWarn()) {
+            warningCollector.warn(
+                    Warning.of(funcExpr.getSourceLocation(), ErrorCode.SPARSE_VECTOR_INDEX_DIMENSIONS_EXCEED_MEMORY,
+                            index.getIndexName(), dimensions, CompilerProperties.COMPILER_TEXTSEARCHMEMORY_KEY,
+                            CompilerProperties.COMPILER_FRAMESIZE_KEY, maxDimensions));
+        }
+        return false;
+    }
+
+    /**
+     * @return the maximum number of query dimensions. Each needs a page of text-search memory, and all query tokens
+     *         need to fit in one frame.
+     */
+    private static int getMaxWandDimensions(IOptimizationContext context) {
+        PhysicalOptimizationConfig physConfig = context.getPhysicalOptimizationConfig();
+        int frameSize = physConfig.getFrameSize();
+        int pageSize =
+                ((MetadataProvider) context.getMetadataProvider()).getStorageProperties().getBufferCachePageSize();
+        int framesPerPage = (pageSize + frameSize - 1) / frameSize;
+        return Math.min((physConfig.getMaxFramesForTextSearch() - WAND_FIXED_FRAMES) / framesPerPage,
+                (frameSize - FrameConstants.META_DATA_LEN) / WAND_QUERY_TOKEN_SIZE);
+    }
+
+    private boolean isSparseVectorFuncOptimizable(Index index, IOptimizableFuncExpr optFuncExpr)
+            throws AlgebricksException {
+        if (index.getIndexType() != IndexType.SPARSE_VECTOR) {
+            return false;
+        }
+        // The index does not hold zero scores, so the threshold must be positive.
+        IAObject threshold =
+                ((AsterixConstantValue) ((ConstantExpression) optFuncExpr.getConstantExpr(1)).getValue()).getObject();
+        if (!(threshold instanceof ADouble d && d.getDoubleValue() > 0)) {
+            return false;
+        }
+        // WAND requires non-negative query weights.
+        return SparseVectorUtil.hasNonNegativeConstantWeights(optFuncExpr.getConstantExpr(0));
     }
 
     private boolean isEditDistanceFuncOptimizable(Index index, IOptimizableFuncExpr optFuncExpr)
@@ -1283,7 +1394,7 @@ public class InvertedIndexAccessMethod implements IAccessMethod {
     }
 
     public static IBinaryTokenizerFactory getBinaryTokenizerFactory(SearchModifierType searchModifierType,
-            ATypeTag searchKeyType, Index index) throws AlgebricksException {
+            ATypeTag searchKeyType, IAType queryVectorType, Index index) throws AlgebricksException {
         switch (index.getIndexType()) {
             case SINGLE_PARTITION_WORD_INVIX:
             case LENGTH_PARTITIONED_WORD_INVIX: {
@@ -1297,6 +1408,12 @@ public class InvertedIndexAccessMethod implements IAccessMethod {
                 return BinaryTokenizerFactoryProvider.INSTANCE.getNGramTokenizerFactory(searchKeyType,
                         ((Index.TextIndexDetails) index.getIndexDetails()).getGramLength(), prePost, false);
             }
+            case SPARSE_VECTOR: {
+                ARecordType queryVectorRecordType =
+                        queryVectorType != null ? TypeComputeUtils.extractRecordType(queryVectorType) : null;
+                return new SparseVectorTokenizerFactory(
+                        queryVectorRecordType != null ? queryVectorRecordType : RecordUtil.FULLY_OPEN_RECORD_TYPE);
+            }
             default: {
                 throw new CompilationException(ErrorCode.NO_TOKENIZER_FOR_TYPE, index.getIndexType());
             }
@@ -1304,7 +1421,7 @@ public class InvertedIndexAccessMethod implements IAccessMethod {
     }
 
     public static IInvertedIndexSearchModifierFactory getSearchModifierFactory(SearchModifierType searchModifierType,
-            IAObject simThresh, Index index) throws AlgebricksException {
+            IAObject simThresh, Index index, int topK) throws AlgebricksException {
         switch (searchModifierType) {
             case CONJUNCTIVE:
                 return new ConjunctiveSearchModifierFactory();
@@ -1348,6 +1465,12 @@ public class InvertedIndexAccessMethod implements IAccessMethod {
                                 index.getIndexType());
                     }
                 }
+            case WAND: {
+                if (!(simThresh instanceof ADouble threshold)) {
+                    throw new CompilationException(ErrorCode.COMPILATION_ILLEGAL_STATE, String.valueOf(simThresh));
+                }
+                return new WANDSearchModifierFactory(threshold.getDoubleValue(), topK);
+            }
             default:
                 throw new CompilationException(ErrorCode.UNKNOWN_SEARCH_MODIFIER, searchModifierType);
         }
@@ -1373,6 +1496,7 @@ public class InvertedIndexAccessMethod implements IAccessMethod {
             case SINGLE_PARTITION_NGRAM_INVIX:
             case LENGTH_PARTITIONED_NGRAM_INVIX:
             case LENGTH_PARTITIONED_WORD_INVIX:
+            case SPARSE_VECTOR:
                 return true;
             default:
                 return false;

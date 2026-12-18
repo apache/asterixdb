@@ -472,7 +472,8 @@ public class SetAlgebricksPhysicalOperatorsRule implements IAlgebraicRewriteRule
                 getKeys(opInsDel.getAdditionalFilteringExpressions(), additionalFilteringKeys);
             }
             if (opInsDel.isBulkload()) {
-                return new IndexBulkloadPOperator(primaryKeys, secondaryKeys, additionalFilteringKeys,
+                return new IndexBulkloadPOperator(primaryKeys, secondaryKeys,
+                        opInsDel.getNumberOfOrderingSecondaryKeys(), additionalFilteringKeys,
                         opInsDel.getFilterExpression(), opInsDel.getDataSourceIndex());
             } else {
                 LogicalVariable operationVar = null;

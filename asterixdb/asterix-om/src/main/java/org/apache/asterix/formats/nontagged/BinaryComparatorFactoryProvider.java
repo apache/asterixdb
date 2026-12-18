@@ -102,6 +102,9 @@ public class BinaryComparatorFactoryProvider implements IBinaryComparatorFactory
         if (isShortWithoutTag(left, right)) {
             return SHORT_POINTABLE_INSTANCE;
         }
+        if (isBigintWithoutTag(left, right)) {
+            return LONG_POINTABLE_INSTANCE;
+        }
         return createGenericBinaryComparatorFactory(left, right, ascending);
     }
 
@@ -109,6 +112,9 @@ public class BinaryComparatorFactoryProvider implements IBinaryComparatorFactory
     public IBinaryComparatorFactory getBinaryComparatorFactory(Object leftType, Object rightType, boolean ascending) {
         if (isShortWithoutTag((IAType) leftType, (IAType) rightType)) {
             return SHORT_POINTABLE_INSTANCE;
+        }
+        if (isBigintWithoutTag((IAType) leftType, (IAType) rightType)) {
+            return LONG_POINTABLE_INSTANCE;
         }
         // During a comparison, since proper type promotion among several numeric types are required,
         // we will use AGenericAscBinaryComparatorFactory, instead of using a specific comparator
@@ -205,6 +211,19 @@ public class BinaryComparatorFactoryProvider implements IBinaryComparatorFactory
         if (leftTag != rightTag) {
             // this should not happen (i.e. comparing untagged (short without tag) vs some tagged)
             throw new IllegalStateException();
+        }
+        return true;
+    }
+
+    private static boolean isBigintWithoutTag(IAType left, IAType right) {
+        ATypeTag leftTag = left.getTypeTag();
+        ATypeTag rightTag = right.getTypeTag();
+        if (leftTag != ATypeTag.BIGINTWITHOUTTYPEINFO && rightTag != ATypeTag.BIGINTWITHOUTTYPEINFO) {
+            return false;
+        }
+        if (leftTag != rightTag) {
+            throw new IllegalStateException(
+                    "cannot compare untagged bigint against a tagged value: " + leftTag + " vs " + rightTag);
         }
         return true;
     }

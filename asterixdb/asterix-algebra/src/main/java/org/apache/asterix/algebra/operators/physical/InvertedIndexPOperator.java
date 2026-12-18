@@ -21,6 +21,7 @@ package org.apache.asterix.algebra.operators.physical;
 import static org.apache.asterix.common.utils.IdentifierUtil.dataset;
 
 import org.apache.asterix.common.cluster.PartitioningProperties;
+import org.apache.asterix.common.config.DatasetConfig.IndexType;
 import org.apache.asterix.common.config.OptimizationConfUtil;
 import org.apache.asterix.metadata.MetadataManager;
 import org.apache.asterix.metadata.declared.DataSourceId;
@@ -32,6 +33,7 @@ import org.apache.asterix.om.base.IAObject;
 import org.apache.asterix.om.constants.AsterixConstantValue;
 import org.apache.asterix.om.functions.BuiltinFunctions;
 import org.apache.asterix.om.types.ATypeTag;
+import org.apache.asterix.om.types.IAType;
 import org.apache.asterix.optimizer.rules.am.InvertedIndexAccessMethod;
 import org.apache.asterix.optimizer.rules.am.InvertedIndexAccessMethod.SearchModifierType;
 import org.apache.asterix.optimizer.rules.am.InvertedIndexJobGenParams;
@@ -56,8 +58,10 @@ import org.apache.hyracks.algebricks.core.algebra.properties.LocalMemoryRequirem
 import org.apache.hyracks.algebricks.core.jobgen.impl.JobGenContext;
 import org.apache.hyracks.algebricks.core.jobgen.impl.JobGenHelper;
 import org.apache.hyracks.algebricks.core.rewriter.base.PhysicalOptimizationConfig;
+import org.apache.hyracks.algebricks.data.INormalizedKeyComputerFactoryProvider;
 import org.apache.hyracks.api.dataflow.IOperatorDescriptor;
 import org.apache.hyracks.api.dataflow.value.IMissingWriterFactory;
+import org.apache.hyracks.api.dataflow.value.INormalizedKeyComputerFactory;
 import org.apache.hyracks.api.dataflow.value.RecordDescriptor;
 import org.apache.hyracks.api.job.JobSpecification;
 import org.apache.hyracks.storage.am.common.dataflow.IIndexDataflowHelperFactory;
@@ -141,15 +145,18 @@ public class InvertedIndexPOperator extends IndexSearchPOperator {
         }
         // In-memory budget (frame limit) for inverted-index search operations
         int frameLimit = localMemoryRequirements.getMemoryBudgetInFrames();
+        IAType queryVectorType = jobGenParams.getIndexType() != IndexType.SPARSE_VECTOR ? null
+                : (IAType) context.getTypeEnvironment(unnestMapOp.getInputs().getFirst().get())
+                        .getVarType(jobGenParams.getKeyVarList().getFirst());
 
         // Build runtime.
-        Pair<IOperatorDescriptor, AlgebricksPartitionConstraint> invIndexSearch =
-                buildInvertedIndexRuntime(metadataProvider, context, builder.getJobSpec(), unnestMapOp, opSchema,
-                        jobGenParams.getRetainInput(), retainMissing, nonMatchWriterFactory,
-                        jobGenParams.getDatasetName(), dataset, jobGenParams.getIndexName(),
-                        jobGenParams.getSearchKeyType(), keyIndexes, jobGenParams.getSearchModifierType(),
-                        jobGenParams.getSimilarityThreshold(), propagateIndexFilter, nonFilterWriterFactory,
-                        minFilterFieldIndexes, maxFilterFieldIndexes, jobGenParams.getIsFullTextSearch(), frameLimit);
+        Pair<IOperatorDescriptor, AlgebricksPartitionConstraint> invIndexSearch = buildInvertedIndexRuntime(
+                metadataProvider, context, builder.getJobSpec(), unnestMapOp, opSchema, jobGenParams.getRetainInput(),
+                retainMissing, nonMatchWriterFactory, jobGenParams.getDatasetName(), dataset,
+                jobGenParams.getIndexName(), jobGenParams.getSearchKeyType(), queryVectorType, keyIndexes,
+                jobGenParams.getSearchModifierType(), jobGenParams.getSimilarityThreshold(), propagateIndexFilter,
+                nonFilterWriterFactory, minFilterFieldIndexes, maxFilterFieldIndexes,
+                jobGenParams.getIsFullTextSearch(), frameLimit, jobGenParams.getTopK());
         IOperatorDescriptor opDesc = invIndexSearch.getLeft();
         opDesc.setSourceLocation(unnestMapOp.getSourceLocation());
 
@@ -164,10 +171,10 @@ public class InvertedIndexPOperator extends IndexSearchPOperator {
             MetadataProvider metadataProvider, JobGenContext context, JobSpecification jobSpec,
             AbstractUnnestMapOperator unnestMap, IOperatorSchema opSchema, boolean retainInput, boolean retainMissing,
             IMissingWriterFactory nonMatchWriterFactory, String datasetName, Dataset dataset, String indexName,
-            ATypeTag searchKeyType, int[] keyFields, SearchModifierType searchModifierType,
+            ATypeTag searchKeyType, IAType queryVectorType, int[] keyFields, SearchModifierType searchModifierType,
             IAlgebricksConstantValue similarityThreshold, boolean propagateIndexFilter,
             IMissingWriterFactory nonFilterWriterFactory, int[] minFilterFieldIndexes, int[] maxFilterFieldIndexes,
-            boolean isFullTextSearchQuery, int frameLimit) throws AlgebricksException {
+            boolean isFullTextSearchQuery, int frameLimit, int topK) throws AlgebricksException {
         IAObject simThresh = ((AsterixConstantValue) similarityThreshold).getObject();
         int numPrimaryKeys = dataset.getPrimaryKeys().size();
         Index secondaryIndex = MetadataManager.INSTANCE.getIndex(metadataProvider.getMetadataTxnContext(),
@@ -183,16 +190,25 @@ public class InvertedIndexPOperator extends IndexSearchPOperator {
         int queryField = keyFields[0];
         // Get tokenizer and search modifier factories.
         IInvertedIndexSearchModifierFactory searchModifierFactory =
-                InvertedIndexAccessMethod.getSearchModifierFactory(searchModifierType, simThresh, secondaryIndex);
-        IBinaryTokenizerFactory queryTokenizerFactory =
-                InvertedIndexAccessMethod.getBinaryTokenizerFactory(searchModifierType, searchKeyType, secondaryIndex);
+                InvertedIndexAccessMethod.getSearchModifierFactory(searchModifierType, simThresh, secondaryIndex, topK);
+        IBinaryTokenizerFactory queryTokenizerFactory = InvertedIndexAccessMethod
+                .getBinaryTokenizerFactory(searchModifierType, searchKeyType, queryVectorType, secondaryIndex);
+        String fullTextConfigName = secondaryIndex.getIndexDetails() instanceof Index.TextIndexDetails
+                ? ((Index.TextIndexDetails) secondaryIndex.getIndexDetails()).getFullTextConfigName() : null;
         IFullTextConfigEvaluatorFactory fullTextConfigEvaluatorFactory =
                 FullTextUtil.fetchFilterAndCreateConfigEvaluator(metadataProvider, secondaryIndex.getDatabaseName(),
-                        secondaryIndex.getDataverseName(),
-                        ((Index.TextIndexDetails) secondaryIndex.getIndexDetails()).getFullTextConfigName());
+                        secondaryIndex.getDataverseName(), fullTextConfigName);
         IIndexDataflowHelperFactory dataflowHelperFactory =
                 new IndexDataflowHelperFactory(metadataProvider.getStorageComponentProvider().getStorageManager(),
                         partitioningProperties.getSplitsProvider());
+        INormalizedKeyComputerFactory keyNormalizerFactory = null;
+        INormalizedKeyComputerFactoryProvider nkcfProvider = context.getNormalizedKeyComputerFactoryProvider();
+        if (searchModifierType == SearchModifierType.WAND && nkcfProvider != null) {
+            Object primaryKeyType = typeEnv.getVarType(unnestMap.getVariables().get(0));
+            if (primaryKeyType != null) {
+                keyNormalizerFactory = nkcfProvider.getNormalizedKeyComputerFactory(primaryKeyType, true);
+            }
+        }
         LSMInvertedIndexSearchOperatorDescriptor invIndexSearchOp =
                 new LSMInvertedIndexSearchOperatorDescriptor(jobSpec, outputRecDesc, queryField, dataflowHelperFactory,
                         queryTokenizerFactory, fullTextConfigEvaluatorFactory, searchModifierFactory, retainInput,
@@ -200,7 +216,7 @@ public class InvertedIndexPOperator extends IndexSearchPOperator {
                         dataset.getSearchCallbackFactory(metadataProvider.getStorageComponentProvider(), secondaryIndex,
                                 IndexOperation.SEARCH, null),
                         minFilterFieldIndexes, maxFilterFieldIndexes, isFullTextSearchQuery, numPrimaryKeys,
-                        propagateIndexFilter, nonFilterWriterFactory, frameLimit,
+                        propagateIndexFilter, nonFilterWriterFactory, frameLimit, keyNormalizerFactory,
                         partitioningProperties.getComputeStorageMap());
         return Pair.of(invIndexSearchOp, partitioningProperties.getConstraints());
     }

@@ -87,6 +87,8 @@ public class IndexInsertDeleteUpsertOperator extends AbstractOperatorWithNestedP
     private Mutable<ILogicalExpression> prevAdditionalFilteringExpression;
     private Mutable<ILogicalExpression> operationExpr;
     private final int numberOfAdditionalNonFilteringFields;
+    // Number of secondary keys to sort on in the bulk-load case; -1 means all of them.
+    private int numberOfOrderingSecondaryKeys = -1;
 
     public IndexInsertDeleteUpsertOperator(IDataSourceIndex<?, ?> dataSourceIndex,
             List<Mutable<ILogicalExpression>> primaryKeyExprs, List<Mutable<ILogicalExpression>> secondaryKeyExprs,
@@ -290,6 +292,14 @@ public class IndexInsertDeleteUpsertOperator extends AbstractOperatorWithNestedP
 
     public int getNumberOfAdditionalNonFilteringFields() {
         return numberOfAdditionalNonFilteringFields;
+    }
+
+    public int getNumberOfOrderingSecondaryKeys() {
+        return numberOfOrderingSecondaryKeys;
+    }
+
+    public void setNumberOfOrderingSecondaryKeys(int numberOfOrderingSecondaryKeys) {
+        this.numberOfOrderingSecondaryKeys = numberOfOrderingSecondaryKeys;
     }
 
     public Mutable<ILogicalExpression> getOperationExpr() {

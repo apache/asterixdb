@@ -22,6 +22,7 @@ import static org.apache.hyracks.storage.am.lsm.common.impls.AbstractLSMIndexFil
 import static org.apache.hyracks.storage.am.lsm.invertedindex.impls.LSMInvertedIndexFileManager.INVLISTS_SUFFIX;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 import org.apache.hyracks.api.dataflow.value.IBinaryComparatorFactory;
@@ -126,13 +127,15 @@ public class LSMInvertedIndex extends AbstractLSMIndex implements IInvertedIndex
         this.invertedIndexFieldsForNonBulkLoadOps = invertedIndexFieldsForNonBulkLoadOps;
         this.nullIntrospector = nullIntrospector;
         this.nullTypeTraits = nullTypeTraits;
+        // Deleted keys do not have a weight.
+        ITypeTraits[] deletedKeysTypeTraits = Arrays.copyOf(invListTypeTraits, invListCmpFactories.length);
         int i = 0;
         for (IVirtualBufferCache virtualBufferCache : virtualBufferCaches) {
             InMemoryInvertedIndex memInvIndex =
                     createInMemoryInvertedIndex(virtualBufferCache, new VirtualFreePageManager(virtualBufferCache), i);
             BTree deleteKeysBTree =
                     BTreeUtils.createBTree(virtualBufferCache, new VirtualFreePageManager(virtualBufferCache),
-                            invListTypeTraits, invListCmpFactories, BTreeLeafFrameType.REGULAR_NSM,
+                            deletedKeysTypeTraits, invListCmpFactories, BTreeLeafFrameType.REGULAR_NSM,
                             ioManager.resolveAbsolutePath(fileManager.getBaseDir() + "_virtual_del_" + i), false,
                             nullTypeTraits, nullIntrospector);
             LSMInvertedIndexMemoryComponent mutableComponent = new LSMInvertedIndexMemoryComponent(this, memInvIndex,
@@ -245,9 +248,9 @@ public class LSMInvertedIndex extends AbstractLSMIndex implements IInvertedIndex
      */
     private PermutingTupleReference createKeysOnlyTupleReference() {
         // Project away token fields.
-        int[] keyFieldPermutation = new int[invListTypeTraits.length];
+        int[] keyFieldPermutation = new int[invListCmpFactories.length];
         int numTokenFields = tokenTypeTraits.length;
-        for (int i = 0; i < invListTypeTraits.length; i++) {
+        for (int i = 0; i < keyFieldPermutation.length; i++) {
             keyFieldPermutation[i] = numTokenFields + i;
         }
         return new PermutingTupleReference(keyFieldPermutation);
