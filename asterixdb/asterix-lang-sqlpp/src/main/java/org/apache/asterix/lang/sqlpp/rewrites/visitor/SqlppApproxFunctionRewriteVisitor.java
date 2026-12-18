@@ -22,14 +22,21 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.apache.asterix.common.exceptions.CompilationException;
+import org.apache.asterix.common.exceptions.ErrorCode;
 import org.apache.asterix.common.functions.FunctionSignature;
 import org.apache.asterix.lang.common.base.Expression;
 import org.apache.asterix.lang.common.base.ILangExpression;
+import org.apache.asterix.lang.common.base.Literal;
 import org.apache.asterix.lang.common.expression.AbstractCallExpression;
 import org.apache.asterix.lang.common.expression.CallExpr;
+import org.apache.asterix.lang.common.expression.LiteralExpr;
+import org.apache.asterix.lang.common.expression.UnaryExpr;
+import org.apache.asterix.lang.common.struct.UnaryExprType;
+import org.apache.asterix.lang.common.util.ExpressionUtils;
 import org.apache.asterix.lang.sqlpp.expression.WindowExpression;
 import org.apache.asterix.lang.sqlpp.util.FunctionMapUtil;
 import org.apache.asterix.lang.sqlpp.visitor.base.AbstractSqlppSimpleExpressionVisitor;
+import org.apache.asterix.om.exceptions.ExceptionUtil;
 import org.apache.asterix.om.functions.BuiltinFunctions;
 import org.apache.hyracks.algebricks.core.algebra.functions.FunctionIdentifier;
 
@@ -65,7 +72,7 @@ public final class SqlppApproxFunctionRewriteVisitor extends AbstractSqlppSimple
         return rewrite(winExpr);
     }
 
-    private static Expression rewrite(AbstractCallExpression call) {
+    private static Expression rewrite(AbstractCallExpression call) throws CompilationException {
         FunctionSignature fs = call.getFunctionSignature();
         if (fs == null) {
             return call;
@@ -85,6 +92,7 @@ public final class SqlppApproxFunctionRewriteVisitor extends AbstractSqlppSimple
         boolean arrayPercentile = BuiltinFunctions.ARRAY_APPROX_PERCENTILE.equals(fid);
         if (arrayPercentile || BuiltinFunctions.APPROX_PERCENTILE.equals(fid)) {
             Expression percentile = call.getExprList().get(1);
+            checkLiteralPercentile(call, fid, percentile);
             List<Expression> sketchArgs = new ArrayList<>(1);
             sketchArgs.add(call.getExprList().get(0));
             call.setExprList(sketchArgs);
@@ -94,6 +102,43 @@ public final class SqlppApproxFunctionRewriteVisitor extends AbstractSqlppSimple
                     percentile);
         }
         return call;
+    }
+
+    /**
+     * Fails when {@code q} is a number written in the query, such as {@code 1.5} or {@code -0.1}, outside 0 to 1.
+     * The same check runs again when the query is compiled, where it also covers constant expressions and statement
+     * parameters; it is repeated here because CREATE VIEW and CREATE FUNCTION only rewrite their body and never
+     * compile it, so a stored view or function would otherwise be accepted and fail every query that uses it. The
+     * range is that of {@code KllSketchUtil.isValidPercentile}, in asterix-sketch, which this module cannot see.
+     */
+    private static void checkLiteralPercentile(AbstractCallExpression call, FunctionIdentifier fid, Expression q)
+            throws CompilationException {
+        // a sign is parsed as a unary expression over the literal, so -0.5 arrives as NEGATIVE(0.5)
+        UnaryExprType sign = null;
+        if (q.getKind() == Expression.Kind.UNARY_EXPRESSION) {
+            sign = ((UnaryExpr) q).getExprType();
+            q = ((UnaryExpr) q).getExpr();
+        }
+        if (q.getKind() != Expression.Kind.LITERAL_EXPRESSION
+                || (sign != null && sign != UnaryExprType.NEGATIVE && sign != UnaryExprType.POSITIVE)) {
+            return;
+        }
+        Literal literal = ((LiteralExpr) q).getValue();
+        switch (literal.getLiteralType()) {
+            case DOUBLE:
+            case FLOAT:
+            case LONG:
+            case INTEGER:
+                break;
+            default:
+                return;
+        }
+        double value = ExpressionUtils
+                .getDoubleValue(sign == UnaryExprType.NEGATIVE ? ExpressionUtils.reverseSign(literal) : literal);
+        if (!(value >= 0 && value <= 1)) {
+            throw new CompilationException(ErrorCode.VALUE_OUT_OF_RANGE, call.getSourceLocation(), fid,
+                    ExceptionUtil.indexToPosition(1), 0, 1, value);
+        }
     }
 
     /**
