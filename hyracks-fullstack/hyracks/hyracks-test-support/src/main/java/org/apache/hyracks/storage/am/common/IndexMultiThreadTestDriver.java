@@ -21,6 +21,7 @@ package org.apache.hyracks.storage.am.common;
 
 import org.apache.hyracks.api.dataflow.value.ISerializerDeserializer;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
+import org.apache.hyracks.api.util.ExceptionUtils;
 import org.apache.hyracks.storage.am.common.TestOperationSelector.TestOperation;
 import org.apache.hyracks.storage.am.common.datagen.DataGenThread;
 import org.apache.hyracks.storage.common.IIndex;
@@ -72,8 +73,13 @@ public class IndexMultiThreadTestDriver {
                 workers[j].start();
             }
             // Join worker threads.
+            Throwable failure = null;
             for (int j = 0; j < numThreads; j++) {
                 workers[j].join();
+                failure = ExceptionUtils.suppress(failure, workers[j].getFailure());
+            }
+            if (failure != null) {
+                throw HyracksDataException.create(failure);
             }
             long end = System.currentTimeMillis();
             times[i] = end - start;
