@@ -391,13 +391,13 @@
     <test-case FilePath="aggregate" check-warnings="true">
       <compilation-unit name="avg_mixed">
         <output-dir compare="Text">avg_mixed</output-dir>
-        <expected-warn>Unsupported type: agg-avg cannot process input type string (in line 26, at column 16)</expected-warn>
+        <expected-warn>Unsupported type: avg cannot process input type string (in line 26, at column 16)</expected-warn>
       </compilation-unit>
     </test-case>
     <test-case FilePath="aggregate" check-warnings="true">
       <compilation-unit name="serial_avg_mixed">
         <output-dir compare="Text">serial_avg_mixed</output-dir>
-        <expected-warn>Unsupported type: agg-avg cannot process input type string (in line 29, at column 39)</expected-warn>
+        <expected-warn>Unsupported type: avg cannot process input type string (in line 29, at column 39)</expected-warn>
       </compilation-unit>
     </test-case>
     <test-case FilePath="aggregate">
@@ -437,13 +437,13 @@
     <test-case FilePath="aggregate" check-warnings="true">
       <compilation-unit name="sum/sum_mixed">
         <output-dir compare="Text">sum/sum_mixed</output-dir>
-        <expected-warn>Unsupported type: agg-sum cannot process input type string (in line 27, at column 16)</expected-warn>
+        <expected-warn>Unsupported type: sum cannot process input type string (in line 27, at column 16)</expected-warn>
       </compilation-unit>
     </test-case>
     <test-case FilePath="aggregate" check-warnings="true">
       <compilation-unit name="sum/serial_sum_mixed">
         <output-dir compare="Text">sum/serial_sum_mixed</output-dir>
-        <expected-warn>Unsupported type: agg-sum cannot process input type string (in line 29, at column 39)</expected-warn>
+        <expected-warn>Unsupported type: sum cannot process input type string (in line 29, at column 39)</expected-warn>
       </compilation-unit>
     </test-case>
     <test-case FilePath="aggregate">
@@ -1252,7 +1252,7 @@
     <test-case FilePath="aggregate">
       <compilation-unit name="sum/serial_sum_int64_overflow">
         <output-dir compare="Text">sum/serial_sum_int64_overflow</output-dir>
-        <expected-error>Overflow in agg-sum</expected-error>
+        <expected-error>Overflow in sum</expected-error>
       </compilation-unit>
     </test-case>
     <test-case FilePath="aggregate">
@@ -1558,7 +1558,7 @@
     <test-case FilePath="aggregate">
       <compilation-unit name="sum/sum_int64_overflow">
         <output-dir compare="Text">sum/sum_int64_overflow</output-dir>
-        <expected-error>Overflow in agg-sum</expected-error>
+        <expected-error>Overflow in sum</expected-error>
       </compilation-unit>
     </test-case>
     <test-case FilePath="aggregate">
@@ -1694,6 +1694,7 @@
         <expected-error>ASX1101: Unexpected ORDER BY clause in window expression</expected-error>
         <expected-error>ASX1079: Compilation error: approx_count_distinct_theta is a SQL-92 aggregate function. The SQL++ core aggregate function array_approx_count_distinct_theta could potentially express the intent.</expected-error>
         <expected-error>ASX1079: Compilation error: approx_count_distinct_theta is a SQL-92 aggregate function. The SQL++ core aggregate function array_approx_count_distinct_theta could potentially express the intent.</expected-error>
+        <expected-warn>Type mismatch: function array-approx-count-distinct-theta expects its 1st input parameter to be of type multiset, but the actual input type is bigint</expected-warn>
       </compilation-unit>
     </test-case>
     <test-case FilePath="aggregate-sql" check-warnings="true">
@@ -1712,11 +1713,14 @@
         <expected-warn>Type mismatch: function approx-percentile expects its 2nd input parameter to be of type</expected-warn>
         <expected-warn>ASX0043: Value out of range, function asterix:approx-percentile#2 expects its 2nd input parameter value to be between 0 and 1, received</expected-warn>
         <expected-warn>Type mismatch: function array-approx-percentile expects its 2nd input parameter to be of type</expected-warn>
+        <expected-warn>Unsupported type: approx-percentile cannot process input type string</expected-warn>
+        <expected-warn>Type mismatch: function array-approx-percentile expects its 1st input parameter to be of type multiset, but the actual input type is bigint</expected-warn>
       </compilation-unit>
     </test-case>
-    <test-case FilePath="aggregate-sql">
+    <test-case FilePath="aggregate-sql" check-warnings="true">
       <compilation-unit name="median">
         <output-dir compare="Text">median</output-dir>
+        <expected-warn>Type mismatch: function array-median expects its 1st input parameter to be of type multiset, but the actual input type is string</expected-warn>
       </compilation-unit>
     </test-case>
     <test-case FilePath="aggregate-sql">
@@ -1752,13 +1756,13 @@
     <test-case FilePath="aggregate-sql" check-warnings="true">
       <compilation-unit name="avg_mixed">
         <output-dir compare="Text">avg_mixed</output-dir>
-        <expected-warn>Unsupported type: agg-avg cannot process input type string (in line 26, at column 16)</expected-warn>
+        <expected-warn>Unsupported type: avg cannot process input type string (in line 26, at column 16)</expected-warn>
       </compilation-unit>
     </test-case>
     <test-case FilePath="aggregate-sql" check-warnings="true">
       <compilation-unit name="serial_avg_mixed">
         <output-dir compare="Text">serial_avg_mixed</output-dir>
-        <expected-warn>Unsupported type: agg-avg cannot process input type string (in line 29, at column 38)</expected-warn>
+        <expected-warn>Unsupported type: avg cannot process input type string (in line 29, at column 38)</expected-warn>
       </compilation-unit>
     </test-case>
     <test-case FilePath="aggregate-sql">
@@ -1793,13 +1797,13 @@
     <test-case FilePath="aggregate-sql" check-warnings="true">
       <compilation-unit name="sum/sum_mixed">
         <output-dir compare="Text">sum/sum_mixed</output-dir>
-        <expected-warn>Unsupported type: agg-sum cannot process input type string (in line 27, at column 16)</expected-warn>
+        <expected-warn>Unsupported type: sum cannot process input type string (in line 27, at column 16)</expected-warn>
       </compilation-unit>
     </test-case>
     <test-case FilePath="aggregate-sql" check-warnings="true">
       <compilation-unit name="sum/serial_sum_mixed">
         <output-dir compare="Text">sum/serial_sum_mixed</output-dir>
-        <expected-warn>Unsupported type: agg-sum cannot process input type string (in line 29, at column 38)</expected-warn>
+        <expected-warn>Unsupported type: sum cannot process input type string (in line 29, at column 38)</expected-warn>
       </compilation-unit>
     </test-case>
     <test-case FilePath="aggregate-sql">
@@ -2611,7 +2615,7 @@
     <test-case FilePath="aggregate-sql">
       <compilation-unit name="sum/serial_sum_int64_overflow">
         <output-dir compare="Text">sum/serial_sum_int64_overflow</output-dir>
-        <expected-error>Overflow in agg-sum</expected-error>
+        <expected-error>Overflow in sum</expected-error>
       </compilation-unit>
     </test-case>
     <test-case FilePath="aggregate-sql">
@@ -2912,7 +2916,7 @@
     <test-case FilePath="aggregate-sql">
       <compilation-unit name="sum/sum_int64_overflow">
         <output-dir compare="Text">sum/sum_int64_overflow</output-dir>
-        <expected-error>Overflow in agg-sum</expected-error>
+        <expected-error>Overflow in sum</expected-error>
       </compilation-unit>
     </test-case>
     <test-case FilePath="aggregate-sql">
@@ -3041,9 +3045,9 @@
     <test-case FilePath="aggregate-sql-sugar" check-warnings="true">
       <compilation-unit name="avg_mixed">
         <output-dir compare="Text">avg_mixed</output-dir>
-        <expected-warn>ASX0004: Unsupported type: agg-avg cannot process input type string (in line 26, at column 12)</expected-warn>
-        <expected-warn>ASX0004: Unsupported type: agg-avg cannot process input type string (in line 28, at column 19)</expected-warn>
-        <expected-warn>ASX0004: Unsupported type: agg-avg cannot process input type string (in line 30, at column 19)</expected-warn>
+        <expected-warn>ASX0004: Unsupported type: avg cannot process input type string (in line 26, at column 12)</expected-warn>
+        <expected-warn>ASX0004: Unsupported type: avg cannot process input type string (in line 28, at column 19)</expected-warn>
+        <expected-warn>ASX0004: Unsupported type: avg cannot process input type string (in line 30, at column 19)</expected-warn>
       </compilation-unit>
     </test-case>
     <test-case FilePath="aggregate-sql-sugar">
@@ -6346,7 +6350,7 @@
     <test-case FilePath="group-by" check-warnings="true">
       <compilation-unit name="policy-05">
         <output-dir compare="Text">policy-05</output-dir>
-        <expected-warn>Unsupported type: agg-sum cannot process input type object (in line 29, at column 23)</expected-warn>
+        <expected-warn>Unsupported type: sum cannot process input type object (in line 29, at column 23)</expected-warn>
       </compilation-unit>
     </test-case>
     <test-case FilePath="group-by">
@@ -16463,8 +16467,8 @@
     <test-case FilePath="warnings" check-warnings="true">
       <compilation-unit name="min-max-incompatible-types">
         <output-dir compare="Text">min-max-incompatible-types</output-dir>
-        <expected-warn>ASX0003: Type incompatibility: function min/max gets incompatible input values: bigint and string</expected-warn>
-        <expected-warn>ASX0004: Unsupported type: min/max cannot process input type object</expected-warn>
+        <expected-warn>ASX0003: Type incompatibility: function min gets incompatible input values: bigint and string</expected-warn>
+        <expected-warn>ASX0004: Unsupported type: min cannot process input type object</expected-warn>
       </compilation-unit>
     </test-case>
     <test-case FilePath="warnings" check-warnings="true">

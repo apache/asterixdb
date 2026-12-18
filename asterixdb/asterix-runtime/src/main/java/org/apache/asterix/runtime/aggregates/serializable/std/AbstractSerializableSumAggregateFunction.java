@@ -271,8 +271,8 @@ public abstract class AbstractSerializableSumAggregateFunction extends AbstractS
         }
     }
 
-    // Function identifier
+    // the function messages name: the internal agg-sum is not one a query can call
     private FunctionIdentifier getIdentifier() {
-        return BuiltinFunctions.SUM;
+        return BuiltinFunctions.SCALAR_SUM;
     }
 }
