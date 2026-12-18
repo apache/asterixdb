@@ -37,48 +37,50 @@ jobs:
   asf-allowlist-check:
     if: github.event.action != 'closed'
     uses: ./.github/workflows/asf-allowlist-check.yml
+  asf-yaml-check:
+    uses: ./.github/workflows/asf-yaml-check.yml
   source-format:
     if: github.event.action != 'closed'
     uses: ./.github/workflows/source-format.yml
 
   asterix-app:
-    needs: [asf-allowlist-check, source-format]
+    needs: [asf-allowlist-check, asf-yaml-check, source-format]
     uses: ./.github/workflows/asterix-app.yml
   asterix-app-sql-execution:
-    needs: [asf-allowlist-check, source-format]
+    needs: [asf-allowlist-check, asf-yaml-check, source-format]
     uses: ./.github/workflows/asterix-app-sql-execution.yml
   cancellation-test:
-    needs: [asf-allowlist-check, source-format]
+    needs: [asf-allowlist-check, asf-yaml-check, source-format]
     uses: ./.github/workflows/cancellation-test.yml
   cloud-nons3-test:
-    needs: [asf-allowlist-check, source-format]
+    needs: [asf-allowlist-check, asf-yaml-check, source-format]
     uses: ./.github/workflows/cloud-nons3-test.yml
   cloud-test:
-    needs: [asf-allowlist-check, source-format]
+    needs: [asf-allowlist-check, asf-yaml-check, source-format]
     uses: ./.github/workflows/cloud-test.yml
   dockerized-tests:
-    needs: [asf-allowlist-check, source-format]
+    needs: [asf-allowlist-check, asf-yaml-check, source-format]
     uses: ./.github/workflows/dockerized-tests.yml
   hyracks:
-    needs: [asf-allowlist-check, source-format]
+    needs: [asf-allowlist-check, asf-yaml-check, source-format]
     uses: ./.github/workflows/hyracks.yml
   module-tests:
-    needs: [asf-allowlist-check, source-format]
+    needs: [asf-allowlist-check, asf-yaml-check, source-format]
     uses: ./.github/workflows/module-tests.yml
   source-assemblies:
-    needs: [asf-allowlist-check, source-format]
+    needs: [asf-allowlist-check, asf-yaml-check, source-format]
     uses: ./.github/workflows/source-assemblies.yml
   ssl-compression:
-    needs: [asf-allowlist-check, source-format]
+    needs: [asf-allowlist-check, asf-yaml-check, source-format]
     uses: ./.github/workflows/ssl-compression.yml
   verify-asterix-app:
-    needs: [asf-allowlist-check, source-format]
+    needs: [asf-allowlist-check, asf-yaml-check, source-format]
     uses: ./.github/workflows/verify-asterix-app.yml
   verify-storage:
-    needs: [asf-allowlist-check, source-format]
+    needs: [asf-allowlist-check, asf-yaml-check, source-format]
     uses: ./.github/workflows/verify-storage.yml
   verify-txnlog:
-    needs: [asf-allowlist-check, source-format]
+    needs: [asf-allowlist-check, asf-yaml-check, source-format]
     uses: ./.github/workflows/verify-txnlog.yml
 
   # Suites skipped because they do not apply to the target branch count as passed; anything else must succeed.
@@ -86,6 +88,7 @@ jobs:
     if: always() && github.event.action != 'closed'
     needs:
       - asf-allowlist-check
+      - asf-yaml-check
       - source-format
       - asterix-app
       - asterix-app-sql-execution
