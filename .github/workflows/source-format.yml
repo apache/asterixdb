@@ -29,6 +29,7 @@ jobs:
   source-format:
     uses: ./.github/workflows/maven-job.yml
     with:
+      restore-artifacts: false
       test: >-
         mvn -Pskip-dashboard,-include-dashboard package -Dsource-format.goal=validate -Dimport-sort.goal=check
         -Drat.skip -DskipTests

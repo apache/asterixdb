@@ -12,6 +12,38 @@ github:
         - root
       restrict_deletion: true
       restrict_force_push: true
+    - name: "Require Compile"
+      target: branch
+      enforcement: active
+      conditions:
+        ref_name:
+          include:
+            - "~DEFAULT_BRANCH"
+            - "refs/heads/release/*"
+            - "refs/heads/rel/*"
+          exclude: []
+      bypass_actors:
+        - actor_id: 118420  # apache/root
+          actor_type: Team
+          bypass_mode: always
+        - actor_id: 4305971  # parshimers
+          actor_type: User
+          bypass_mode: always
+        - actor_id: 16765284  # mblow
+          actor_type: User
+          bypass_mode: always
+        - actor_id: 3524446  # AliSolaiman
+          actor_type: User
+          bypass_mode: always
+        - actor_id: 9308714  # mhubail
+          actor_type: User
+          bypass_mode: always
+      rules:
+        - type: required_status_checks
+          parameters:
+            strict_required_status_checks_policy: false
+            required_status_checks:
+              - context: "compile / compile"
 
 notifications:
   pullrequests: notifications@asterixdb.apache.org

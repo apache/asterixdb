@@ -29,8 +29,8 @@ jobs:
   ssl-compression:
     uses: ./.github/workflows/maven-job.yml
     with:
-      build: mvn -pl asterixdb/asterix-app -am clean install -DskipTests -Dskip.npm=true -Dpython.path=/usr/bin/python3
-      test: mvn -f asterixdb/asterix-app/pom.xml test -Pasterix-gerrit-ssl-compression
+      build: mvn -pl asterixdb/asterix-app -am clean install -DskipTests -Dskip.npm=true
+      test: mvn -f asterixdb/asterix-app/pom.xml test -Pasterix-gerrit-ssl-compression -Dpython.path=/usr/bin/python3
       timeout-minutes: 120
       artifact-name: logs-ssl-compression
       artifacts: |

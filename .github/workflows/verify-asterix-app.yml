@@ -29,7 +29,7 @@ jobs:
   verify-asterix-app:
     uses: ./.github/workflows/maven-job.yml
     with:
-      build: mvn -pl asterixdb/asterix-app -am clean install -DskipTests -Dskip.npm=true -Dpython.path=/usr/bin/python3
-      test: mvn -f asterixdb/asterix-app/pom.xml verify -Pasterix-gerrit-verify-asterix-app
+      build: mvn -pl asterixdb/asterix-app -am clean install -DskipTests -Dskip.npm=true
+      test: mvn -f asterixdb/asterix-app/pom.xml verify -Pasterix-gerrit-verify-asterix-app -Dpython.path=/usr/bin/python3
       timeout-minutes: 150
       artifact-name: logs-verify-asterix-app

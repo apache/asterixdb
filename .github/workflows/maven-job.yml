@@ -50,6 +50,10 @@ on:
         description: Name of the uploaded artifact; must be unique within the calling workflow run
         type: string
         required: true
+      restore-artifacts:
+        description: Restore compiled project Maven artifacts cache for the current commit
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -72,10 +76,11 @@ jobs:
           persist-credentials: false
 
       - name: Setup Java & Maven
+        id: setup-maven
         uses: ./.github/actions/setup-maven
         with:
           java-version: 21
-          cache: maven
+          restore-artifacts: ${{ inputs.restore-artifacts }}
 
       - name: Start watchdog
         env:
@@ -86,7 +91,7 @@ jobs:
             > "$RUNNER_TEMP/watchdog.log" 2>&1 < /dev/null &
 
       - name: Build
-        if: inputs.build != ''
+        if: inputs.build != '' && steps.setup-maven.outputs.artifacts-cache-hit != 'true'
         env:
           SCRIPT: ${{ inputs.build }}
         run: bash -eo pipefail -c "$SCRIPT" 2>&1 | tee -a "$BUILD_LOG"
