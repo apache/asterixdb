@@ -1,0 +1,111 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+name: compile
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  MAVEN_ARGS: -B -ntp
+  BUILD_LOG: ${{ github.workspace }}/../build.log
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    concurrency:
+      group: compile-${{ github.ref }}-${{ github.sha }}
+      cancel-in-progress: false
+    steps:
+      - name: Check cached compiled artifacts
+        id: check-artifacts
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.m2/repository/org/apache/asterix
+            ~/.m2/repository/org/apache/hyracks
+            !~/.m2/repository/org/apache/asterix/asterix-server/**/*.deb
+            !~/.m2/repository/org/apache/asterix/asterix-server/**/*.zip
+          key: maven-artifacts-${{ runner.os }}-${{ github.sha }}
+          lookup-only: true
+
+      - uses: actions/checkout@v7
+        if: steps.check-artifacts.outputs.cache-hit != 'true'
+        with:
+          persist-credentials: false
+
+      - name: Setup Java & Maven
+        id: setup-maven
+        if: steps.check-artifacts.outputs.cache-hit != 'true'
+        uses: ./.github/actions/setup-maven
+        with:
+          java-version: 21
+
+      - name: Start watchdog
+        if: steps.check-artifacts.outputs.cache-hit != 'true'
+        run: |
+          setsid nohup .github/scripts/watchdog.sh 55 0 "$BUILD_LOG" \
+            > "$RUNNER_TEMP/watchdog.log" 2>&1 < /dev/null &
+
+      - name: Compile
+        if: steps.check-artifacts.outputs.cache-hit != 'true'
+        run: bash -eo pipefail -c "mvn clean install -DskipTests" 2>&1 | tee -a "$BUILD_LOG"
+
+      - name: Save Maven dependency cache
+        if: steps.check-artifacts.outputs.cache-hit != 'true' && steps.setup-maven.outputs.deps-cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.m2/repository
+            !~/.m2/repository/org/apache/asterix
+            !~/.m2/repository/org/apache/hyracks
+          key: ${{ steps.setup-maven.outputs.deps-cache-primary-key }}
+
+      - name: Save compiled Maven artifacts
+        if: steps.check-artifacts.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.m2/repository/org/apache/asterix
+            ~/.m2/repository/org/apache/hyracks
+            !~/.m2/repository/org/apache/asterix/asterix-server/**/*.deb
+            !~/.m2/repository/org/apache/asterix/asterix-server/**/*.zip
+          key: maven-artifacts-${{ runner.os }}-${{ github.sha }}
+
+      - name: Report timeouts
+        if: always() && steps.check-artifacts.outputs.cache-hit != 'true'
+        run: cat "$RUNNER_TEMP/watchdog.log"
+
+      - uses: actions/upload-artifact@v7
+        if: failure() && steps.check-artifacts.outputs.cache-hit != 'true'
+        with:
+          name: logs-compile
+          path: |
+            target/threaddumps/**
+            **/*.log
+            **/*.out
+          if-no-files-found: ignore
+          retention-days: 3

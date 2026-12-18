@@ -46,7 +46,6 @@ jobs:
         uses: ./checkout/.github/actions/setup-maven
         with:
           java-version: 21
-          cache: maven
           cache-dependency-path: checkout/**/pom.xml
 
       - name: Package source releases

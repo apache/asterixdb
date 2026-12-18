@@ -29,7 +29,7 @@ jobs:
   dockerized-tests:
     uses: ./.github/workflows/maven-job.yml
     with:
-      build: mvn -pl asterixdb/asterix-app -am clean install -DskipTests -Dskip.npm=true -Dpython.path=/usr/bin/python3
+      build: mvn -pl asterixdb/asterix-app -am clean install -DskipTests -Dskip.npm=true
       test: >-
         mvn -f asterixdb/asterix-app/pom.xml clean verify -Dtest=APIFrameworkTest -DfailIfNoTests=false
         -Dproject.build.sourceEncoding=UTF-8 -Dfile.encoding=UTF-8 -Dpython.path=/usr/bin/python3 -Dit.test='SqlppRQG*IT'

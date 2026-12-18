@@ -45,18 +45,28 @@ jobs:
           persist-credentials: false
 
       - name: Setup Java & Maven
+        id: setup-maven
         uses: ./patch/.github/actions/setup-maven
         with:
           java-version: 21
-          cache: maven
           cache-dependency-path: patch/**/pom.xml
+          restore-artifacts: "true"
 
       - name: Check out the parent commit
         run: |
           cp -r patch patch-parent
           git -C patch-parent checkout HEAD~1
 
+      - name: Unpack cached build of the change
+        if: steps.setup-maven.outputs.artifacts-cache-hit == 'true'
+        run: |
+          dest=patch/asterixdb/asterix-server/target/asterix-server-cached-binary-assembly
+          mkdir -p "$dest"
+          tar -xjf ~/.m2/repository/org/apache/asterix/asterix-server/*-SNAPSHOT/asterix-server-*-binary-assembly.tar.bz2 -C "$dest"
+          rm -rf ~/.m2/repository/org/apache/asterix ~/.m2/repository/org/apache/hyracks
+
       - name: Build the change
+        if: steps.setup-maven.outputs.artifacts-cache-hit != 'true'
         run: mvn -Pskip-dashboard,-include-dashboard clean package -DskipTests -f patch/pom.xml
 
       - name: Build the parent commit

@@ -72,10 +72,11 @@ jobs:
           persist-credentials: false
 
       - name: Setup Java & Maven
+        id: setup-maven
         uses: ./.github/actions/setup-maven
         with:
           java-version: 21
-          cache: maven
+          restore-artifacts: "true"
 
       - name: Start watchdog
         env:
@@ -86,7 +87,7 @@ jobs:
             > "$RUNNER_TEMP/watchdog.log" 2>&1 < /dev/null &
 
       - name: Build
-        if: inputs.build != ''
+        if: inputs.build != '' && steps.setup-maven.outputs.artifacts-cache-hit != 'true'
         env:
           SCRIPT: ${{ inputs.build }}
         run: bash -eo pipefail -c "$SCRIPT" 2>&1 | tee -a "$BUILD_LOG"

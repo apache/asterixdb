@@ -34,7 +34,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  compile:
+    uses: ./.github/workflows/compile.yml
+
   integration-tests:
+    needs: [compile]
     uses: ./.github/workflows/maven-job.yml
     with:
       # python.path stays off the build: it activates asterix-app's environment setup, whose git clone of ch2 then
