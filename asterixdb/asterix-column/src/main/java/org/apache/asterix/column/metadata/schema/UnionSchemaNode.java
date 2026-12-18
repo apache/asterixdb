@@ -24,6 +24,7 @@ import java.io.DataInput;
 import java.io.DataOutput;
 import java.io.IOException;
 import java.util.EnumMap;
+import java.util.List;
 import java.util.Map;
 
 import org.apache.asterix.column.metadata.PathInfoSerializer;
@@ -49,6 +50,18 @@ public final class UnionSchemaNode extends AbstractSchemaNestedNode {
         numberOfColumns += child2.getNumberOfColumns();
         putChild(child1);
         putChild(child2);
+    }
+
+    /**
+     * A union for a clipped read: {@code original} clips the original type, and {@code others}, at least one, clip
+     * other types.
+     */
+    public static UnionSchemaNode clipped(AbstractSchemaNode original, List<AbstractSchemaNode> others) {
+        UnionSchemaNode union = new UnionSchemaNode(original, others.get(0));
+        for (int i = 1; i < others.size(); i++) {
+            union.putChild(others.get(i), null);
+        }
+        return union;
     }
 
     UnionSchemaNode(DataInput input, Map<AbstractSchemaNestedNode, RunLengthIntArray> definitionLevels)

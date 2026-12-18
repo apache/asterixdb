@@ -340,7 +340,16 @@ public final class ColumnLsmHarness implements AutoCloseable {
     /** Every record, as JSON in key order, read through a projection of {@code requested}. */
     public List<String> scan(ARecordType requested) throws IOException {
         return scan(requested, null, NoOpColumnFilterEvaluatorFactory.INSTANCE,
-                NoOpColumnFilterEvaluatorFactory.INSTANCE);
+                NoOpColumnFilterEvaluatorFactory.INSTANCE, false);
+    }
+
+    /**
+     * As {@link #scan(ARecordType)}, but a missing value in a record reads as
+     * {@link ColumnFlushHarness#MISSING_MARK}, so a missing array item can be told from a null one.
+     */
+    public List<String> scanMarkingMissing(ARecordType requested) throws IOException {
+        return scan(requested, null, NoOpColumnFilterEvaluatorFactory.INSTANCE,
+                NoOpColumnFilterEvaluatorFactory.INSTANCE, true);
     }
 
     /**
@@ -349,17 +358,17 @@ public final class ColumnLsmHarness implements AutoCloseable {
      */
     public List<String> scan(ARecordType requested, IColumnRangeFilterEvaluatorFactory rangeFilter,
             IColumnIterableFilterEvaluatorFactory valueFilter) throws IOException {
-        return scan(requested, null, rangeFilter, valueFilter);
+        return scan(requested, null, rangeFilter, valueFilter, false);
     }
 
     /** The records keyed {@code from} and up, as JSON in key order, as a key-range search reads them. */
     public List<String> scanFrom(long from) throws IOException {
         return scan(ProjectionFiltrationTypeUtil.ALL_FIELDS_TYPE, from, NoOpColumnFilterEvaluatorFactory.INSTANCE,
-                NoOpColumnFilterEvaluatorFactory.INSTANCE);
+                NoOpColumnFilterEvaluatorFactory.INSTANCE, false);
     }
 
     private List<String> scan(ARecordType requested, Long from, IColumnRangeFilterEvaluatorFactory rangeFilter,
-            IColumnIterableFilterEvaluatorFactory valueFilter) throws IOException {
+            IColumnIterableFilterEvaluatorFactory valueFilter, boolean markMissing) throws IOException {
         IndexAccessParameters iap =
                 new IndexAccessParameters(NoOpOperationCallback.INSTANCE, NoOpOperationCallback.INSTANCE);
         // Filters are built only for a task, so an unfiltered scan keeps to none
@@ -400,7 +409,8 @@ public final class ColumnLsmHarness implements AutoCloseable {
                 // The key is stored as the primary-key column, not in the record: put it back, first.
                 ObjectNode json = mapper.createObjectNode();
                 json.put("id", LongPointable.getLong(projected.getByteArray(), 1));
-                json.setAll((ObjectNode) mapper.readTree(ColumnFlushHarness.json(record)));
+                json.setAll((ObjectNode) mapper.readTree(
+                        markMissing ? ColumnFlushHarness.jsonMarkingMissing(record) : ColumnFlushHarness.json(record)));
                 if (metaType != null) {
                     ArrayBackedValueStorage meta = new ArrayBackedValueStorage();
                     meta.append(projected.getByteArray(), ends[1], ends[2] - ends[1]);
