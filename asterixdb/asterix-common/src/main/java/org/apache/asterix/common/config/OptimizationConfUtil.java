@@ -343,7 +343,7 @@ public class OptimizationConfUtil {
     public static int getThetaSketchK(CompilerProperties compilerProperties, Map<String, Object> querySpecificConfig,
             SourceLocation sourceLoc) throws AsterixException {
         return getSketchK(compilerProperties, querySpecificConfig, sourceLoc,
-                CompilerProperties.Option.COMPILER_SKETCH_THETA_K, compilerProperties.getSketchThetaK(),
+                CompilerProperties.Option.COMPILER_SKETCH_THETA_K, compilerProperties.getSketchThetaK(), 16, 1 << 26,
                 OptimizationConfUtil::getThetaSketchMemorySize);
     }
 
@@ -351,23 +351,29 @@ public class OptimizationConfUtil {
     public static int getKllSketchK(CompilerProperties compilerProperties, Map<String, Object> querySpecificConfig,
             SourceLocation sourceLoc) throws AsterixException {
         return getSketchK(compilerProperties, querySpecificConfig, sourceLoc,
-                CompilerProperties.Option.COMPILER_SKETCH_KLL_K, compilerProperties.getSketchKllK(),
+                CompilerProperties.Option.COMPILER_SKETCH_KLL_K, compilerProperties.getSketchKllK(), 8, 65535,
                 OptimizationConfUtil::getKllSketchMemorySize);
     }
 
     private static int getSketchK(CompilerProperties compilerProperties, Map<String, Object> querySpecificConfig,
-            SourceLocation sourceLoc, CompilerProperties.Option kOption, int serviceK, LongUnaryOperator memorySize)
-            throws AsterixException {
+            SourceLocation sourceLoc, CompilerProperties.Option kOption, int serviceK, int minK, int maxK,
+            LongUnaryOperator memorySize) throws AsterixException {
         String kInQuery = (String) querySpecificConfig.get(kOption.ini());
         String memoryInQuery = (String) querySpecificConfig.get(CompilerProperties.COMPILER_SKETCH_MEMORY_KEY);
         int k;
-        long memory;
         try {
             k = kInQuery == null ? serviceK : (Integer) kOption.type().parse(kInQuery);
+        } catch (IllegalArgumentException e) {
+            throw AsterixException.create(ErrorCode.COMPILATION_BAD_QUERY_PARAMETER_VALUE, e, sourceLoc, kOption.ini(),
+                    minK, "and less than or equal to " + maxK);
+        }
+        long memory;
+        try {
             memory = memoryInQuery == null ? compilerProperties.getSketchMemorySize()
                     : OptionTypes.POSITIVE_LONG_BYTE_UNIT.parse(memoryInQuery);
         } catch (IllegalArgumentException e) {
-            throw AsterixException.create(ErrorCode.COMPILATION_ERROR, e, sourceLoc, e.getMessage());
+            throw AsterixException.create(ErrorCode.COMPILATION_BAD_QUERY_PARAMETER_VALUE, e, sourceLoc,
+                    CompilerProperties.COMPILER_SKETCH_MEMORY_KEY, 1, "bytes");
         }
         long needed = memorySize.applyAsLong(k);
         if (needed > memory) {
