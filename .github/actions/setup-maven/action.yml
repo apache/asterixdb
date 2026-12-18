@@ -24,15 +24,28 @@ inputs:
   java-version:
     description: "Java version to use"
     default: "21"
-  cache:
-    description: "Dependency cache to enable in actions/setup-java (e.g. maven); empty disables it"
-    default: ""
+  restore-deps:
+    description: "Restore third-party Maven dependency and plugin cache (excluding project artifacts)"
+    default: "true"
+  restore-artifacts:
+    description: "Restore compiled project Maven artifacts cache for the current commit"
+    default: "false"
   cache-dependency-path:
     description: "Glob of files keying the dependency cache; needed when the repo is checked out to a subdirectory"
-    default: ""
+    default: "**/pom.xml"
   maven-version:
     description: "Apache Maven version to install; empty uses the runner's preinstalled Maven"
     default: "3.9.16"
+outputs:
+  deps-cache-hit:
+    description: "Whether the third-party Maven dependency cache was an exact hit"
+    value: ${{ steps.restore-deps.outputs.cache-hit }}
+  deps-cache-primary-key:
+    description: "Primary cache key computed for the third-party Maven dependency cache"
+    value: ${{ steps.restore-deps.outputs.cache-primary-key }}
+  artifacts-cache-hit:
+    description: "Whether the compiled project Maven artifacts cache was hit for this commit"
+    value: ${{ steps.restore-artifacts.outputs.cache-hit }}
 runs:
   using: "composite"
   steps:
@@ -41,8 +54,29 @@ runs:
       with:
         distribution: temurin
         java-version: ${{ inputs.java-version }}
-        cache: ${{ inputs.cache }}
-        cache-dependency-path: ${{ inputs.cache-dependency-path }}
+    - name: Restore Maven dependency cache
+      id: restore-deps
+      if: inputs.restore-deps == 'true'
+      uses: actions/cache/restore@v6
+      with:
+        path: |
+          ~/.m2/repository
+          !~/.m2/repository/org/apache/asterix
+          !~/.m2/repository/org/apache/hyracks
+        key: maven-deps-${{ runner.os }}-${{ hashFiles(inputs.cache-dependency-path) }}
+        restore-keys: |
+          maven-deps-${{ runner.os }}-
+    - name: Restore compiled Maven artifacts
+      id: restore-artifacts
+      if: inputs.restore-artifacts == 'true'
+      uses: actions/cache/restore@v6
+      with:
+        path: |
+          ~/.m2/repository/org/apache/asterix
+          ~/.m2/repository/org/apache/hyracks
+          !~/.m2/repository/org/apache/asterix/asterix-server/**/*.deb
+          !~/.m2/repository/org/apache/asterix/asterix-server/**/*.zip
+        key: maven-artifacts-${{ runner.os }}-${{ github.sha }}
     # Fetched directly rather than via a third-party setup action, which the ASF action allowlist
     # would have to approve. Maven Central keeps every release and, unlike archive.apache.org, is
     # not throttled.

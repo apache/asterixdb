@@ -12,6 +12,22 @@ github:
         - root
       restrict_deletion: true
       restrict_force_push: true
+    - name: "Require Compile"
+      type: branch
+      branches:
+        includes:
+          - "~DEFAULT_BRANCH"
+          - "release/*"
+          - "rel/*"
+        excludes: []
+      bypass_teams:
+        - root
+        - asterixdb-pmc
+      restrict_deletion: false
+      restrict_force_push: false
+      required_status_checks:
+        - name: "compile / compile"
+          app_slug: "github-actions"
 
 notifications:
   pullrequests: notifications@asterixdb.apache.org

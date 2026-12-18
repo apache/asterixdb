@@ -35,7 +35,6 @@ jobs:
         uses: ./.github/actions/setup-maven
         with:
           java-version: 21
-          cache: maven
       - name: Compile
         run: mvn clean install -DskipTests -Drat.skip
       - name: Stage image inputs
