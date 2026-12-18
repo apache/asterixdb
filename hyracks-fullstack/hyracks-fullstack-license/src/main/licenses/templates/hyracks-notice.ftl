@@ -35,7 +35,9 @@ Hyracks and Algebricks utilize many libraries, which come with the following app
      </#if>
 ${p.name} (${p.groupId}:${p.artifactId}:${p.version})
        <#list p.locations as loc>
-- ${loc}${p.jarName}
+         <#list p.jarNames as jarName>
+- ${loc}${jarName}
+         </#list>
        </#list>
    </#list>
 

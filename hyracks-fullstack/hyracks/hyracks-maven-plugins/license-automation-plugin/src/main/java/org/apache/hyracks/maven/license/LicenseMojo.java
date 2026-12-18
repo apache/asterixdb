@@ -71,6 +71,7 @@ import org.apache.maven.project.inheritance.ModelInheritanceAssembler;
 public abstract class LicenseMojo extends AbstractMojo {
 
     private static final String SHADOWED_KEY = LicenseMojo.class.getName() + "_shadowed";
+    private static final String CLASSIFIERS_KEY = LicenseMojo.class.getName() + "_classifiers";
     @Parameter
     protected List<Override> overrides = new ArrayList<>();
 
@@ -282,7 +283,8 @@ public abstract class LicenseMojo extends AbstractMojo {
             String depLocation) {
         LicenseSpec spec = extractLicenseSpec(depProject, depLicenses, depLocation);
         addProject(new Project(depProject, depLocation, depProject.getArtifact().getFile(),
-                Boolean.parseBoolean(String.valueOf(depProject.getContextValue(SHADOWED_KEY)))), spec, true);
+                Boolean.parseBoolean(String.valueOf(depProject.getContextValue(SHADOWED_KEY))),
+                getClassifiers(depProject)), spec, true);
     }
 
     private LicenseSpec extractLicenseSpec(MavenProject depProject, List<Pair<String, String>> depLicenses,
@@ -472,6 +474,7 @@ public abstract class LicenseMojo extends AbstractMojo {
                 }
             }
             dep.setArtifact(depArtifact);
+            getClassifiers(dep).add(StringUtils.defaultString(depArtifact.getClassifier()));
             dependencyGavMap.put(toGav(dep), dep);
             List<Pair<String, String>> licenseUrls = new ArrayList<>();
             for (Object license : dep.getLicenses()) {
@@ -483,6 +486,16 @@ public abstract class LicenseMojo extends AbstractMojo {
             dep.setContextValue(SHADOWED_KEY, shadowed);
             dependencyLicenseMap.put(dep, licenseUrls);
         }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Set<String> getClassifiers(MavenProject dep) {
+        Set<String> classifiers = (Set<String>) dep.getContextValue(CLASSIFIERS_KEY);
+        if (classifiers == null) {
+            classifiers = new TreeSet<>();
+            dep.setContextValue(CLASSIFIERS_KEY, classifiers);
+        }
+        return classifiers;
     }
 
     protected MavenProject resolveDependency(Artifact depObj) throws ProjectBuildingException {

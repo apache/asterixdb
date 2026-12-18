@@ -303,12 +303,12 @@
 ---
    Portions of the AsterixDB Dashboard fonts
        located at:
-         asterix-dashboard/src/main/resources/assets/fonts/material-icons/MaterialIcons-Regular.eot,
-         asterix-dashboard/src/main/resources/assets/fonts/material-icons/MaterialIcons-Regular.svg,
-         asterix-dashboard/src/main/resources/assets/fonts/material-icons/MaterialIcons-Regular.ttf,
-         asterix-dashboard/src/main/resources/assets/fonts/material-icons/MaterialIcons-Regular.woff,
+         asterix-dashboard/src/node/src/assets/fonts/material-icons/MaterialIcons-Regular.eot,
+         asterix-dashboard/src/node/src/assets/fonts/material-icons/MaterialIcons-Regular.svg,
+         asterix-dashboard/src/node/src/assets/fonts/material-icons/MaterialIcons-Regular.ttf,
+         asterix-dashboard/src/node/src/assets/fonts/material-icons/MaterialIcons-Regular.woff,
        and
-         asterix-dashboard/src/main/resources/assets/fonts/material-icons/MaterialIcons-Regular.woff2
+         asterix-dashboard/src/node/src/assets/fonts/material-icons/MaterialIcons-Regular.woff2
 
    from material-design-icons (https://github.com/google/material-design-icons)
 
@@ -519,22 +519,22 @@
 
    Portions of the AsterixDB OM
        located at:
-         asterix-app/src/main/resources/org/apache/asterix/dataflow/data/nontagged/serde/jacksonjts/JtsModule.java,
-         asterix-app/src/main/resources/org/apache/asterix/dataflow/data/nontagged/serde/jacksonjts/parsers/MultiLineStringParser.java,
-         asterix-app/src/main/resources/org/apache/asterix/dataflow/data/nontagged/serde/jacksonjts/parsers/PointParser.java,
-         asterix-app/src/main/resources/org/apache/asterix/dataflow/data/nontagged/serde/jacksonjts/parsers/MultiPointParser.java,
-         asterix-app/src/main/resources/org/apache/asterix/dataflow/data/nontagged/serde/jacksonjts/parsers/GeometryParser.java,
-         asterix-app/src/main/resources/org/apache/asterix/dataflow/data/nontagged/serde/jacksonjts/parsers/MultiPolygonParser.java,
-         asterix-app/src/main/resources/org/apache/asterix/dataflow/data/nontagged/serde/jacksonjts/parsers/LineStringParser.java,
-         asterix-app/src/main/resources/org/apache/asterix/dataflow/data/nontagged/serde/jacksonjts/parsers/BaseParser.java,
-         asterix-app/src/main/resources/org/apache/asterix/dataflow/data/nontagged/serde/jacksonjts/parsers/GeometryCollectionParser.java,
-         asterix-app/src/main/resources/org/apache/asterix/dataflow/data/nontagged/serde/jacksonjts/parsers/GenericGeometryParser.java,
-         asterix-app/src/main/resources/org/apache/asterix/dataflow/data/nontagged/serde/jacksonjts/parsers/PolygonParser.java,
-         asterix-app/src/main/resources/org/apache/asterix/dataflow/data/nontagged/serde/jacksonjts/GeoFunctionUtils.java,
-         asterix-app/src/main/resources/org/apache/asterix/dataflow/data/nontagged/serde/jacksonjts/GeoJsonConstants.java,
-         asterix-app/src/main/resources/org/apache/asterix/dataflow/data/nontagged/serde/jacksonjts/serde/GeometryDeserializer.java,
+         asterix-om/src/main/java/org/apache/asterix/dataflow/data/nontagged/serde/jacksonjts/JtsModule.java,
+         asterix-om/src/main/java/org/apache/asterix/dataflow/data/nontagged/serde/jacksonjts/parsers/MultiLineStringParser.java,
+         asterix-om/src/main/java/org/apache/asterix/dataflow/data/nontagged/serde/jacksonjts/parsers/PointParser.java,
+         asterix-om/src/main/java/org/apache/asterix/dataflow/data/nontagged/serde/jacksonjts/parsers/MultiPointParser.java,
+         asterix-om/src/main/java/org/apache/asterix/dataflow/data/nontagged/serde/jacksonjts/parsers/GeometryParser.java,
+         asterix-om/src/main/java/org/apache/asterix/dataflow/data/nontagged/serde/jacksonjts/parsers/MultiPolygonParser.java,
+         asterix-om/src/main/java/org/apache/asterix/dataflow/data/nontagged/serde/jacksonjts/parsers/LineStringParser.java,
+         asterix-om/src/main/java/org/apache/asterix/dataflow/data/nontagged/serde/jacksonjts/parsers/BaseParser.java,
+         asterix-om/src/main/java/org/apache/asterix/dataflow/data/nontagged/serde/jacksonjts/parsers/GeometryCollectionParser.java,
+         asterix-om/src/main/java/org/apache/asterix/dataflow/data/nontagged/serde/jacksonjts/parsers/GenericGeometryParser.java,
+         asterix-om/src/main/java/org/apache/asterix/dataflow/data/nontagged/serde/jacksonjts/parsers/PolygonParser.java,
+         asterix-om/src/main/java/org/apache/asterix/dataflow/data/nontagged/serde/jacksonjts/GeoFunctionUtils.java,
+         asterix-om/src/main/java/org/apache/asterix/dataflow/data/nontagged/serde/jacksonjts/GeoJsonConstants.java,
+         asterix-om/src/main/java/org/apache/asterix/dataflow/data/nontagged/serde/jacksonjts/serde/GeometryDeserializer.java,
        and
-         asterix-app/src/main/resources/org/apache/asterix/dataflow/data/nontagged/serde/jacksonjts/serde/GeometrySerializer.java
+         asterix-om/src/main/java/org/apache/asterix/dataflow/data/nontagged/serde/jacksonjts/serde/GeometrySerializer.java
 
    are available under the following license:
 ---
@@ -713,6 +713,31 @@
    For more details on the original project and licensing, please visit
    https://github.com/bedatadriven/jackson-datatype-jts.
 ---
+   Portions of the AsterixDB OM
+       located at:
+         asterix-om/src/main/java/org/apache/asterix/om/base/temporal/GregorianCalendarSystem.java
+
+   are available under The Apache Software License, Version 2.0:
+---
+   Adapted from Joda-Time (https://www.joda.org/joda-time/)
+
+   Copyright 2001-2005 Stephen Colebourne
+
+   http://www.apache.org/licenses/LICENSE-2.0
+---
+   Portions of the AsterixDB External Data
+       located at:
+         asterix-external-data/src/main/java/org/apache/asterix/external/input/record/reader/delta/DataTypeJsonSerDe.java,
+         asterix-external-data/src/main/java/org/apache/asterix/external/input/record/reader/delta/PredicateSerDe.java,
+       and
+         asterix-external-data/src/main/java/org/apache/asterix/external/input/record/reader/delta/RowSerDe.java
+
+   are available under The Apache Software License, Version 2.0:
+---
+   Copyright (2023) The Delta Lake Project Authors.
+
+   http://www.apache.org/licenses/LICENSE-2.0
+---
    Portions of the AsterixDB API examples
        located at:
          asterix-examples/src/main/resources/admaql101-demo/bottle.py,
@@ -873,6 +898,20 @@
    COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
    IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
    CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+---
+   Portions of the AsterixDB tests
+       located at:
+         asterix-app/src/test/java/org/apache/asterix/test/external_dataset/parquet/JsonUtil.java,
+       and
+         asterix-app/src/test/java/org/apache/asterix/test/external_dataset/parquet/SchemaUtil.java
+
+   are available under The Apache Software License, Version 2.0:
+---
+   Adapted from the Kite SDK (https://github.com/kite-sdk/kite)
+
+   Copyright 2013 Cloudera Inc.
+
+   http://www.apache.org/licenses/LICENSE-2.0
 ---
    Portions of the AsterixDB External Data tests
        located at:

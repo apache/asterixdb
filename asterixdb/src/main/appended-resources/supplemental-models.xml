@@ -2642,4 +2642,96 @@
     </project>
   </supplement>
 
+  <!-- Jersey is EPL 2.0 or GPLv2 with CPE; its POMs also list ALv2 and others for bundled third-party code -->
+  <supplement>
+    <project>
+      <groupId>org.glassfish.jersey.containers</groupId>
+      <artifactId>jersey-container-servlet</artifactId>
+      <licenses>
+        <license>
+          <name>EPL 2.0</name>
+          <url>http://www.eclipse.org/legal/epl-2.0</url>
+        </license>
+      </licenses>
+      <properties>
+        <license.ignoreLicenseOverride>2.46</license.ignoreLicenseOverride>
+      </properties>
+    </project>
+  </supplement>
+  <supplement>
+    <project>
+      <groupId>org.glassfish.jersey.containers</groupId>
+      <artifactId>jersey-container-servlet-core</artifactId>
+      <licenses>
+        <license>
+          <name>EPL 2.0</name>
+          <url>http://www.eclipse.org/legal/epl-2.0</url>
+        </license>
+      </licenses>
+      <properties>
+        <license.ignoreLicenseOverride>2.46</license.ignoreLicenseOverride>
+      </properties>
+    </project>
+  </supplement>
+  <supplement>
+    <project>
+      <groupId>org.glassfish.jersey.core</groupId>
+      <artifactId>jersey-client</artifactId>
+      <licenses>
+        <license>
+          <name>EPL 2.0</name>
+          <url>http://www.eclipse.org/legal/epl-2.0</url>
+        </license>
+      </licenses>
+      <properties>
+        <license.ignoreLicenseOverride>2.46</license.ignoreLicenseOverride>
+      </properties>
+    </project>
+  </supplement>
+  <supplement>
+    <project>
+      <groupId>org.glassfish.jersey.core</groupId>
+      <artifactId>jersey-common</artifactId>
+      <licenses>
+        <license>
+          <name>EPL 2.0</name>
+          <url>http://www.eclipse.org/legal/epl-2.0</url>
+        </license>
+      </licenses>
+      <properties>
+        <license.ignoreLicenseOverride>2.46</license.ignoreLicenseOverride>
+      </properties>
+    </project>
+  </supplement>
+  <supplement>
+    <project>
+      <groupId>org.glassfish.jersey.core</groupId>
+      <artifactId>jersey-server</artifactId>
+      <licenses>
+        <license>
+          <name>EPL 2.0</name>
+          <url>http://www.eclipse.org/legal/epl-2.0</url>
+        </license>
+      </licenses>
+      <properties>
+        <license.ignoreLicenseOverride>2.46</license.ignoreLicenseOverride>
+      </properties>
+    </project>
+  </supplement>
+  <supplement>
+    <project>
+      <groupId>org.glassfish.jersey.inject</groupId>
+      <artifactId>jersey-hk2</artifactId>
+      <licenses>
+        <license>
+          <name>EPL 2.0</name>
+          <url>http://www.eclipse.org/legal/epl-2.0</url>
+        </license>
+      </licenses>
+      <properties>
+        <license.ignoreLicenseOverride>2.46</license.ignoreLicenseOverride>
+      </properties>
+    </project>
+  </supplement>
+
 </supplementalDataModels>

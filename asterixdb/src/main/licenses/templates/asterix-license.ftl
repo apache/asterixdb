@@ -49,7 +49,9 @@ ${license.content}
    <#list projects as p>
        * ${p.name} (${p.groupId}:${p.artifactId}:${p.version})
      <#list p.locations as loc>
-         - ${loc}${p.jarName}
+       <#list p.jarNames as jarName>
+         - ${loc}${jarName}
+       </#list>
        </#list>
    </#list>
 
