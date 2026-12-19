@@ -29,6 +29,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 import org.apache.asterix.cloud.clients.AbstractParallelDownloader;
 import org.apache.asterix.cloud.clients.profiler.IRequestProfilerLimiter;
@@ -54,7 +55,6 @@ import com.google.cloud.storage.transfermanager.TransferStatus;
 public class GCSParallelDownloader extends AbstractParallelDownloader {
 
     private final String bucket;
-    private final IOManager ioManager;
     private final Storage gcsClient;
     private final TransferManager transferManager;
     private final IRequestProfilerLimiter profiler;
@@ -63,7 +63,6 @@ public class GCSParallelDownloader extends AbstractParallelDownloader {
     public GCSParallelDownloader(String bucket, IOManager ioManager, GCSClientConfig config,
             IRequestProfilerLimiter profiler) throws HyracksDataException {
         this.bucket = bucket;
-        this.ioManager = ioManager;
         this.profiler = profiler;
         StorageOptions.Builder builder = StorageOptions.newBuilder();
         builder.setStorageRetryStrategy(DEFAULT_NO_RETRY_ON_THREAD_INTERRUPT_STRATEGY);
@@ -80,59 +79,89 @@ public class GCSParallelDownloader extends AbstractParallelDownloader {
 
     @Override
     public void downloadFiles(Collection<FileReference> toDownload) throws HyracksDataException {
+        downloadOnce(toDownload, this::downloadFilesAndWait);
+    }
+
+    @Override
+    public void downloadFilesWithRetry(Collection<FileReference> toDownload) throws HyracksDataException {
+        retryFailedFiles(toDownload, this::downloadFilesAndWait);
+    }
+
+    private Map<FileReference, Throwable> downloadFilesAndWait(Collection<FileReference> toDownload)
+            throws IOException {
         ParallelDownloadConfig.Builder downConfig =
-                ParallelDownloadConfig.newBuilder().setBucketName(bucket).setStripPrefix(this.config.getPrefix());
+                ParallelDownloadConfig.newBuilder().setBucketName(bucket).setStripPrefix(stripPrefix());
 
         Map<Path, List<BlobInfo>> pathListMap = new HashMap<>();
-        try {
-            for (FileReference fileReference : toDownload) {
-                profiler.objectGet();
-                FileUtils.createParentDirectories(fileReference.getFile());
-                addToMap(pathListMap, fileReference.getDeviceHandle().getMount().toPath(), BlobInfo
-                        .newBuilder(BlobId.of(bucket, config.getPrefix() + fileReference.getRelativePath())).build());
-            }
-        } catch (IOException e) {
-            throw HyracksDataException.create(e);
+        // per download directory: the same relative path on two IO devices names the same blob
+        Map<Path, Map<String, FileReference>> filesByBlobName = new HashMap<>();
+        for (FileReference fileReference : toDownload) {
+            profiler.objectGet();
+            FileUtils.createParentDirectories(fileReference.getFile());
+            Path mount = fileReference.getDeviceHandle().getMount().toPath();
+            String blobName = config.getPrefix() + fileReference.getRelativePath();
+            addToMap(pathListMap, mount, BlobInfo.newBuilder(BlobId.of(bucket, blobName)).build());
+            filesByBlobName.computeIfAbsent(mount, k -> new HashMap<>()).put(blobName, fileReference);
         }
-        List<DownloadJob> downloadJobs = new ArrayList<>(pathListMap.size());
+        Map<Path, DownloadJob> downloadJobs = new HashMap<>();
         for (Map.Entry<Path, List<BlobInfo>> entry : pathListMap.entrySet()) {
-            downloadJobs.add(transferManager.downloadBlobs(entry.getValue(),
+            downloadJobs.put(entry.getKey(), transferManager.downloadBlobs(entry.getValue(),
                     downConfig.setDownloadDirectory(entry.getKey()).build()));
         }
-        downloadJobs.forEach(DownloadJob::getDownloadResults);
+        Map<FileReference, Throwable> failed = new HashMap<>();
+        for (Map.Entry<Path, DownloadJob> job : downloadJobs.entrySet()) {
+            for (DownloadResult result : job.getValue().getDownloadResults()) {
+                if (result.getStatus() != TransferStatus.SUCCESS) {
+                    String blobName = result.getInput().getName();
+                    Exception cause = result.getException();
+                    failed.put(filesByBlobName.get(job.getKey()).get(blobName), cause != null ? cause
+                            : new IOException("download of " + blobName + " ended with status " + result.getStatus()));
+                }
+            }
+        }
+        return failed;
     }
 
     @Override
     public Set<FileReference> downloadDirectories(Collection<FileReference> toDownload) {
         Set<FileReference> failedFiles = new HashSet<>();
         ParallelDownloadConfig.Builder config =
-                ParallelDownloadConfig.newBuilder().setBucketName(bucket).setStripPrefix(this.config.getPrefix());
+                ParallelDownloadConfig.newBuilder().setBucketName(bucket).setStripPrefix(stripPrefix());
 
         Map<Path, List<BlobInfo>> pathListMap = new HashMap<>();
+        // any requested directory on a mount, to map a blob downloaded under that mount back onto its device
+        Map<Path, FileReference> directoryByMount = new HashMap<>();
         for (FileReference fileReference : toDownload) {
             profiler.objectMultipartDownload();
+            Path mount = fileReference.getDeviceHandle().getMount().toPath();
+            directoryByMount.putIfAbsent(mount, fileReference);
             Page<Blob> blobs = gcsClient.list(bucket,
                     Storage.BlobListOption.prefix(this.config.getPrefix() + fileReference.getRelativePath()));
             for (Blob blob : blobs.iterateAll()) {
-                addToMap(pathListMap, fileReference.getDeviceHandle().getMount().toPath(), blob.asBlobInfo());
+                addToMap(pathListMap, mount, blob.asBlobInfo());
             }
         }
-        List<DownloadJob> downloadJobs = new ArrayList<>(pathListMap.size());
+        Map<Path, DownloadJob> downloadJobs = new HashMap<>();
         for (Map.Entry<Path, List<BlobInfo>> entry : pathListMap.entrySet()) {
             ParallelDownloadConfig parallelDownloadConfig = config.setDownloadDirectory(entry.getKey()).build();
-            downloadJobs.add(transferManager.downloadBlobs(entry.getValue(), parallelDownloadConfig));
+            downloadJobs.put(entry.getKey(), transferManager.downloadBlobs(entry.getValue(), parallelDownloadConfig));
         }
-        List<DownloadResult> results;
-        for (DownloadJob job : downloadJobs) {
-            results = job.getDownloadResults();
-            for (DownloadResult result : results) {
+        for (Map.Entry<Path, DownloadJob> job : downloadJobs.entrySet()) {
+            for (DownloadResult result : job.getValue().getDownloadResults()) {
                 if (result.getStatus() != TransferStatus.SUCCESS) {
-                    FileReference failedFile = ioManager.resolve(result.getInput().getName());
-                    failedFiles.add(failedFile);
+                    failedFiles.add(toLocalFile(directoryByMount.get(job.getKey()), result.getInput().getName()));
                 }
             }
         }
         return failedFiles;
+    }
+
+    /**
+     * The transfer manager removes the strip prefix from a blob name as a regular expression, while the prefix is a
+     * path, whose regex metacharacters must match themselves.
+     */
+    private String stripPrefix() {
+        return Pattern.quote(config.getPrefix());
     }
 
     @Override

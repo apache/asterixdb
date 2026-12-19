@@ -255,7 +255,8 @@ final class LazyCloudIOManager extends AbstractCloudIOManager {
         Set<FileReference> uncachedMetadataFiles = ParallelCacher.getFiles(uncachedFiles, METADATA_FILTER).keySet();
         if (!uncachedMetadataFiles.isEmpty()) {
             LOGGER.debug("Downloading metadata files for all partitions; current uncached files: {}", uncachedFiles);
-            downloader.downloadFiles(uncachedMetadataFiles);
+            // nothing is locked here, and a node that fails this step halts, so a transient fault is retried
+            downloader.downloadFilesWithRetry(uncachedMetadataFiles);
             uncachedFiles.removeAll(uncachedMetadataFiles);
             LOGGER.debug("Finished downloading metadata files for all partitions. Current uncached files: {}",
                     uncachedFiles);
