@@ -40,3 +40,20 @@ USING S3
     ("catalogName"="myNessieCatalog"),
     ("format"="parquet")
 );
+
+// The same table with row-group skipping on variant sub-field statistics turned off: the oracle the skipping
+// queries are compared with, and proof that the switch is accepted.
+DROP COLLECTION manyRowGroupsVariantNoRowGroupStats IF EXISTS;
+CREATE EXTERNAL COLLECTION manyRowGroupsVariantNoRowGroupStats(manyRowGroupsVariant)
+USING S3
+(
+    ("table-format"="iceberg"),
+    ("namespace"="my_namespace"),
+    ("tableName"="manyRowGroupsVariant"),
+    ("region"="custom-region"),
+    ("serviceEndpoint"="%DOCKER_S3_CONTAINER%"),
+    ("pathStyleAddressing"="true"),
+    ("catalogName"="myNessieCatalog"),
+    ("format"="parquet"),
+    ("variantRowGroupStatsPushdown"="false")
+);

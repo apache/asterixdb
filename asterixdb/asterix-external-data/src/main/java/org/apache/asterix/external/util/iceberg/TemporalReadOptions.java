@@ -18,6 +18,7 @@
  */
 package org.apache.asterix.external.util.iceberg;
 
+import java.io.Serializable;
 import java.time.ZoneId;
 
 /**
@@ -35,7 +36,9 @@ import java.time.ZoneId;
  *                        after the literal is converted back to UTC
  */
 public record TemporalReadOptions(boolean enabled, boolean timestampAsLong, boolean dateAsInt, boolean timeAsInt,
-        ZoneId zone) {
+        ZoneId zone) implements Serializable {
+
+    private static final long serialVersionUID = 1L;
 
     /** Temporal pruning on, temporal values read as their own types, no timezone configured. */
     public static final TemporalReadOptions DEFAULT = new TemporalReadOptions(true, false, false, false, null);

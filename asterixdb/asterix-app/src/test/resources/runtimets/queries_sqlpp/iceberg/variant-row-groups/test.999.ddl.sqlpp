@@ -18,5 +18,6 @@
  */
 
 DROP COLLECTION manyRowGroupsVariant;
+DROP COLLECTION manyRowGroupsVariantNoRowGroupStats;
 DROP TYPE manyRowGroupsVariant;
 DROP CATALOG myNessieCatalog;
