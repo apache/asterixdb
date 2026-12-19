@@ -425,6 +425,12 @@ public class NCApplication extends BaseNCApplication {
     @Override
     public IFileDeviceResolver getFileDeviceResolver() {
         return (relPath, devices) -> {
+            // an absolute path would be joined under the device's mount and placed on the first device, both
+            // silently wrong; paths outside storage/partition_<n> (e.g. mtd-txn-logs/partition_-1/<txn>.log)
+            // are legitimate and belong on the first device, so only the absolute case is rejected
+            if (new File(relPath).isAbsolute()) {
+                throw new IllegalArgumentException("expected a device-relative path: " + relPath);
+            }
             int partition = StoragePathUtil.getPartitionNumFromRelativePath(relPath);
             if (partition < 0) {
                 return devices.get(0);

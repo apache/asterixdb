@@ -48,7 +48,7 @@ public class PrimaryIndexOperationTrackerFactory implements ILSMOperationTracker
             throws HyracksDataException {
         IDatasetLifecycleManager dslcManager =
                 ((INcApplicationContext) ctx.getApplicationContext()).getDatasetLifecycleManager();
-        int partition = StoragePathUtil.getPartitionNumFromRelativePath(resource.getPath());
+        int partition = StoragePathUtil.requirePartitionNum(resource.getPath());
         return dslcManager.getOperationTracker(datasetId, partition, resource.getPath());
     }
 

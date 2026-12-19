@@ -50,6 +50,7 @@ import org.apache.asterix.common.config.CloudProperties;
 import org.apache.asterix.common.metadata.MetadataConstants;
 import org.apache.asterix.common.transactions.IRecoveryManager.SystemState;
 import org.apache.asterix.common.utils.Partitions;
+import org.apache.asterix.common.utils.StorageConstants;
 import org.apache.asterix.common.utils.StoragePathUtil;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.io.FileReference;
@@ -158,6 +159,11 @@ public abstract class AbstractCloudIOManager extends IOManager implements IParti
     private void deleteUnkeptPartitionDirs(List<FileReference> currentOnDiskPartitions) throws HyracksDataException {
         for (FileReference partitionDir : currentOnDiskPartitions) {
             int partitionNum = StoragePathUtil.getPartitionNumFromRelativePath(partitionDir.getRelativePath());
+            if (partitionNum == StorageConstants.INVALID_PARTITION_ID) {
+                // not something storage wrote (e.g. an operator's partition_3.bak), so not ours to delete
+                LOGGER.warn("Skipping {} as it is not a valid storage partition directory", partitionDir);
+                continue;
+            }
             if (!partitions.contains(partitionNum)) {
                 LOGGER.warn("Deleting storage partition {} as it does not belong to the current storage partitions {}",
                         partitionNum, partitions);
