@@ -26,6 +26,7 @@ import org.apache.asterix.dataflow.data.common.ILogicalBinaryComparator;
 import org.apache.asterix.dataflow.data.common.TaggedValueReference;
 import org.apache.asterix.dataflow.data.nontagged.comparators.ComparatorUtil;
 import org.apache.asterix.om.exceptions.ExceptionUtil;
+import org.apache.asterix.om.functions.BuiltinFunctions;
 import org.apache.asterix.om.types.ATypeTag;
 import org.apache.asterix.om.types.EnumDeserializer;
 import org.apache.asterix.om.types.IAType;
@@ -161,13 +162,18 @@ public abstract class AbstractMinMaxAggregateFunction extends AbstractAggregateF
     }
 
     private void handleIncompatibleInput(ATypeTag typeTag) {
-        ExceptionUtil.warnIncompatibleType(context, sourceLoc, FUN_NAME, aggType, typeTag);
+        ExceptionUtil.warnIncompatibleType(context, sourceLoc, getFunctionName(), aggType, typeTag);
         this.aggType = ATypeTag.NULL;
     }
 
     private void handleUnsupportedInput(ATypeTag typeTag) {
-        ExceptionUtil.warnUnsupportedType(context, sourceLoc, FUN_NAME, typeTag);
+        ExceptionUtil.warnUnsupportedType(context, sourceLoc, getFunctionName(), typeTag);
         this.aggType = ATypeTag.NULL;
+    }
+
+    // the function warnings name: FUN_NAME ("min/max") is not one a query can call
+    private String getFunctionName() {
+        return (isMin ? BuiltinFunctions.SCALAR_MIN : BuiltinFunctions.SCALAR_MAX).getName();
     }
 
     private void compareAndUpdate(ILogicalBinaryComparator c, IPointable newVal, ArrayBackedValueStorage currentVal,

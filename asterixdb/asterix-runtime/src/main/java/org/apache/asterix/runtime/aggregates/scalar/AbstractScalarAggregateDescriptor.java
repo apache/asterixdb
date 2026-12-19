@@ -31,6 +31,7 @@ import org.apache.asterix.runtime.functions.FunctionTypeInferers;
 import org.apache.asterix.runtime.unnestingfunctions.std.ScanCollectionDescriptor.ScanCollectionUnnestingFunctionFactory;
 import org.apache.asterix.runtime.utils.DescriptorFactoryUtil;
 import org.apache.hyracks.algebricks.common.exceptions.AlgebricksException;
+import org.apache.hyracks.algebricks.core.algebra.functions.FunctionIdentifier;
 import org.apache.hyracks.algebricks.runtime.base.IAggregateEvaluator;
 import org.apache.hyracks.algebricks.runtime.base.IAggregateEvaluatorFactory;
 import org.apache.hyracks.algebricks.runtime.base.IScalarEvaluator;
@@ -80,11 +81,22 @@ public abstract class AbstractScalarAggregateDescriptor extends AbstractScalarFu
             public IScalarEvaluator createScalarEvaluator(IEvaluatorContext ctx) throws HyracksDataException {
                 // Use ScanCollection to iterate over list items.
                 ScanCollectionUnnestingFunctionFactory scanCollectionFactory =
-                        new ScanCollectionUnnestingFunctionFactory(args[0], sourceLoc, getIdentifier());
+                        new ScanCollectionUnnestingFunctionFactory(args[0], sourceLoc, getCalledIdentifier());
                 return createScalarAggregateEvaluator(aggFuncFactory.createAggregateEvaluator(ctx),
                         scanCollectionFactory, ctx);
             }
         };
+    }
+
+    /**
+     * Returns the function the user called, which a warning about a non-collection input names: the parser maps
+     * array_X to the internal sql-X aggregate by name, so this maps it back the same way.
+     */
+    protected FunctionIdentifier getCalledIdentifier() {
+        FunctionIdentifier fid = getIdentifier();
+        String name = fid.getName();
+        return name.startsWith("sql-") ? new FunctionIdentifier(fid.getDatabase(), fid.getNamespace(),
+                "array-" + name.substring("sql-".length()), fid.getArity()) : fid;
     }
 
     protected IScalarEvaluator createScalarAggregateEvaluator(IAggregateEvaluator aggEval,
