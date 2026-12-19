@@ -34,6 +34,7 @@ import org.apache.asterix.cloud.clients.profiler.IRequestProfilerLimiter;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.io.FileReference;
 import org.apache.hyracks.api.util.ExceptionUtils;
+import org.apache.hyracks.cloud.util.CloudRetryableRequestUtil;
 import org.apache.hyracks.control.nc.io.IOManager;
 import org.apache.hyracks.util.ExponentialRetryPolicy;
 import org.apache.logging.log4j.LogManager;
@@ -60,7 +61,9 @@ public class AzureParallelDownloader extends AbstractParallelDownloader {
         this.blobContainerAsyncClient = blobContainerAsyncClient;
         this.profiler = profiler;
         this.config = config;
-        this.retryPolicy = ReactiveExponentialRetryPolicy.retryPolicy(new ExponentialRetryPolicy());
+        // the shared budget and delay cap; the policy's own defaults are a separate count and leave delays uncapped
+        this.retryPolicy = ReactiveExponentialRetryPolicy.retryPolicy(new ExponentialRetryPolicy(
+                CloudRetryableRequestUtil.NUMBER_OF_RETRIES, CloudRetryableRequestUtil.MAX_DELAY_BETWEEN_RETRIES));
     }
 
     @Override

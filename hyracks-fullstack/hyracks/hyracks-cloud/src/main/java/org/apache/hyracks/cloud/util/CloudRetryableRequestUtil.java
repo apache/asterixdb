@@ -39,7 +39,12 @@ import com.google.cloud.BaseServiceException;
 import software.amazon.awssdk.core.exception.SdkException;
 
 /**
- * Run {@link ICloudRequest} and {@link ICloudReturnableRequest} with retries
+ * Run {@link ICloudRequest} and {@link ICloudReturnableRequest} with retries.
+ * <p>
+ * Every cloud storage request gets the same budget: one attempt plus {@link #NUMBER_OF_RETRIES} retries, whatever
+ * the failure. The retry belongs where the single request is made, so that it repeats exactly that request and
+ * nothing that already succeeded around it. A caller wrapping an operation that makes such requests must not retry it
+ * again: that multiplies the attempts, and an operation that has done part of its work is not safe to repeat.
  */
 public class CloudRetryableRequestUtil {
     /**

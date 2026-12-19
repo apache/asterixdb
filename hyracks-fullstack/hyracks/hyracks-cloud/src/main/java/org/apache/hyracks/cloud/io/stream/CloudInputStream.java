@@ -77,6 +77,7 @@ public final class CloudInputStream {
             cloudIOManager.restoreStream(this);
         };
 
+        // the retry for this read: reopening the stream at the current offset rereads exactly the missing range
         CloudRetryableRequestUtil.run(read, retry);
 
         offset += buffer.limit();
@@ -121,6 +122,7 @@ public final class CloudInputStream {
         } catch (Throwable e) {
             if (remaining > 0) {
                 // Only restore the stream if additional bytes are required
+                // reopening the stream at the current offset is one request, safe to repeat
                 CloudRetryableRequestUtil.run(() -> cloudIOManager.restoreStream(this));
             }
         }

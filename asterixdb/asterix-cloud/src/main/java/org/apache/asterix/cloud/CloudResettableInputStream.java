@@ -152,6 +152,8 @@ public class CloudResettableInputStream extends InputStream implements ICloudWri
                 try {
                     ICloudRequest request = () -> bufferedWriter.uploadLast(this, writeBuffer);
                     ICloudBeforeRetryRequest retry = () -> writeBuffer.position(0);
+                    // the retry for this upload request: rewinding the buffer resends exactly these bytes, while
+                    // repeating finish() from a caller would start over from an empty buffer
                     CloudRetryableRequestUtil.runWithNoRetryOnInterruption(request, retry);
                 } catch (Exception e) {
                     LOGGER.error(e);
@@ -196,6 +198,8 @@ public class CloudResettableInputStream extends InputStream implements ICloudWri
         try {
             ICloudRequest request = () -> bufferedWriter.upload(this, writeBuffer.limit());
             ICloudBeforeRetryRequest retry = () -> writeBuffer.position(0);
+            // the retry for this upload request: rewinding the buffer resends exactly this part, while repeating
+            // write() from a caller would rewrite the buffer from its start over values not yet uploaded
             // This will be interrupted and the interruption will be followed by a halt
             CloudRetryableRequestUtil.runWithNoRetryOnInterruption(request, retry);
         } catch (Exception e) {

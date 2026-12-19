@@ -28,13 +28,13 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.TimeUnit;
 
 import org.apache.asterix.cloud.clients.ICloudBufferedWriter;
 import org.apache.asterix.cloud.clients.ICloudGuardian;
 import org.apache.asterix.cloud.clients.profiler.IRequestProfilerLimiter;
 import org.apache.commons.io.IOUtils;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
+import org.apache.hyracks.cloud.util.CloudRetryableRequestUtil;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
@@ -42,15 +42,17 @@ import com.azure.core.util.Context;
 import com.azure.storage.blob.BlobClient;
 import com.azure.storage.blob.BlobContainerClient;
 import com.azure.storage.blob.models.AccessTier;
+import com.azure.storage.blob.models.BlobErrorCode;
 import com.azure.storage.blob.models.BlobRequestConditions;
 import com.azure.storage.blob.models.BlobStorageException;
+import com.azure.storage.blob.models.Block;
+import com.azure.storage.blob.models.BlockListType;
 import com.azure.storage.blob.options.BlobParallelUploadOptions;
 import com.azure.storage.blob.specialized.BlockBlobClient;
 import com.azure.storage.common.implementation.Constants;
 
 public class AzBlobStorageBufferedWriter implements ICloudBufferedWriter {
     private static final String PUT_UPLOAD_ID = "putUploadId";
-    private static final int MAX_RETRIES = 3;
     private static final Logger LOGGER = LogManager.getLogger();
     private final List<String> blockIDArrayList;
     private final ICloudGuardian guardian;
@@ -98,6 +100,17 @@ public class AzBlobStorageBufferedWriter implements ICloudBufferedWriter {
         blockIDArrayList.add(blockID);
     }
 
+    private static boolean isRefusedAsExisting(BlobStorageException e) {
+        return BlobErrorCode.BLOB_ALREADY_EXISTS.equals(e.getErrorCode())
+                || BlobErrorCode.CONDITION_NOT_MET.equals(e.getErrorCode());
+    }
+
+    private boolean committedByUs(BlockBlobClient blockBlobClient) {
+        List<String> committed = blockBlobClient.listBlocks(BlockListType.COMMITTED).getCommittedBlocks().stream()
+                .map(Block::getName).toList();
+        return committed.equals(blockIDArrayList);
+    }
+
     private void initBlockBlobUploads(String blockID) {
         if (this.uploadID == null) {
             this.uploadID = blockID;
@@ -137,32 +150,28 @@ public class AzBlobStorageBufferedWriter implements ICloudBufferedWriter {
         } else if (PUT_UPLOAD_ID.equals(uploadID)) {
             return;
         }
-        int currRetryAttempt = 0;
         BlockBlobClient blockBlobClient = blobContainerClient.getBlobClient(path).getBlockBlobClient();
-        while (true) {
+        // the commit is one request that nothing above repeats, so its retry is here, with the budget every
+        // storage request gets
+        CloudRetryableRequestUtil.runWithNoRetryOnInterruption(() -> {
+            guardian.checkWriteAccess(bucket, path);
+            profiler.objectMultipartUpload();
             try {
-                guardian.checkWriteAccess(bucket, path);
-                profiler.objectMultipartUpload();
                 blockBlobClient.commitBlockListWithResponse(blockIDArrayList, null, null, accessTier,
                         new BlobRequestConditions().setIfNoneMatch(Constants.HeaderConstants.ETAG_WILDCARD), null,
                         Context.NONE);
-                break;
             } catch (BlobStorageException e) {
-                currRetryAttempt++;
-                if (currRetryAttempt == MAX_RETRIES) {
-                    throw HyracksDataException.create(e);
+                // a commit whose reply was lost has already created the blob, so its retry is refused by the
+                // If-None-Match condition; the block ids are random, so a committed list equal to ours is our own.
+                // Both refusals are accepted, as the documentation does not say which one a conditional Put Block
+                // List gets. A failure reading the list fails this attempt, and the commit is retried: being
+                // conditional, the retry cannot overwrite a blob
+                if (!isRefusedAsExisting(e) || !committedByUs(blockBlobClient)) {
+                    throw e;
                 }
-                LOGGER.info(() -> "AzBlob storage write retry, encountered: " + e.getMessage());
-
-                // Backoff for 1 sec for the first 2 retries, and 2 seconds from there onward
-                try {
-                    Thread.sleep(TimeUnit.SECONDS.toMillis(currRetryAttempt < 2 ? 1 : 2));
-                } catch (InterruptedException ex) {
-                    Thread.currentThread().interrupt();
-                    throw HyracksDataException.create(ex);
-                }
+                LOGGER.info("commit of {} had already succeeded, its reply was lost", path);
             }
-        }
+        });
     }
 
     @Override

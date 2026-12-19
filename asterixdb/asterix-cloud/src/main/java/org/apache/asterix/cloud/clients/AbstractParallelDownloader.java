@@ -39,6 +39,7 @@ public abstract class AbstractParallelDownloader implements IParallelDownloader 
 
     public void downloadDirectoriesWithRetry(Collection<FileReference> toDownload) throws HyracksDataException {
         Set<FileReference> failedFiles = new HashSet<>(toDownload);
+        // retries only the files that failed, each a download that is safe to repeat, with the shared budget
         IRetryPolicy retryPolicy = new ExponentialRetryPolicy(CloudRetryableRequestUtil.NUMBER_OF_RETRIES,
                 CloudRetryableRequestUtil.MAX_DELAY_BETWEEN_RETRIES);
         int attempt = 1;
