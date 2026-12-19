@@ -328,7 +328,7 @@
     <dependency>
       <groupId>org.apache.wicket</groupId>
       <artifactId>wicket-util</artifactId>
-      <version>8.20.0</version>
+      <version>11.1.0</version>
       <scope>test</scope>
     </dependency>
     <dependency>
