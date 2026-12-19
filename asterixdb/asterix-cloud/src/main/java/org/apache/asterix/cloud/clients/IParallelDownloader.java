@@ -26,11 +26,22 @@ import org.apache.hyracks.api.io.FileReference;
 public interface IParallelDownloader extends AutoCloseable {
 
     /**
-     * Downloads files in all partitions
+     * Downloads files in all partitions, making one attempt at each file. Callers that hold a lock while downloading
+     * use this, so that a failure is reported promptly rather than after a retry budget spent holding the lock.
      *
      * @param toDownload all files to be downloaded
      */
     void downloadFiles(Collection<FileReference> toDownload) throws HyracksDataException;
+
+    /**
+     * Downloads files in all partitions, repeating the files that fail with the cloud retry budget. For callers that
+     * hold no lock while downloading and would otherwise fail on a transient fault, such as bootstrap.
+     *
+     * @param toDownload all files to be downloaded
+     */
+    default void downloadFilesWithRetry(Collection<FileReference> toDownload) throws HyracksDataException {
+        downloadFiles(toDownload);
+    }
 
     /**
      * Downloads files in all partitions
