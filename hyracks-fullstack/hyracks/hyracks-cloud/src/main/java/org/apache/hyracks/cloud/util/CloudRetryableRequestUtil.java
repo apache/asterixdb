@@ -21,6 +21,9 @@ package org.apache.hyracks.cloud.util;
 import static org.apache.hyracks.cloud.io.request.ICloudRequest.asReturnableRequest;
 
 import java.io.IOException;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.Set;
 
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.util.ExceptionUtils;
@@ -37,6 +40,7 @@ import com.azure.core.exception.AzureException;
 import com.google.cloud.BaseServiceException;
 
 import software.amazon.awssdk.core.exception.SdkException;
+import software.amazon.awssdk.core.exception.SdkServiceException;
 
 /**
  * Run {@link ICloudRequest} and {@link ICloudReturnableRequest} with retries
@@ -236,6 +240,53 @@ public class CloudRetryableRequestUtil {
     private static void doRun(ICloudRequest request, ICloudBeforeRetryRequest retry, ICloudRetryPredicate shouldRetry)
             throws HyracksDataException {
         doRun(asReturnableRequest(request), retry, shouldRetry);
+    }
+
+    /**
+     * Whether a failure is one this class's requests repeat: an {@link IOException}, or a cloud SDK failure (AWS, GCS
+     * or Azure), anywhere in its cause chain. An {@link Error} is never one, nor is a failure with neither in its
+     * chain, such as a programming error.
+     *
+     * @param failure the failure
+     * @return true if the failure is worth repeating
+     */
+    public static boolean isRetryableFailure(Throwable failure) {
+        if (failure instanceof Error) {
+            return false;
+        }
+        // identity, not equals: a cause chain that loops back on itself must still end
+        Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (Throwable cause = failure; cause != null && seen.add(cause); cause = cause.getCause()) {
+            if (cause instanceof IOException || cause instanceof SdkException || cause instanceof BaseServiceException
+                    || cause instanceof AzureException) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether a failure is a client error that the SDK itself would not retry, anywhere in its cause chain: an AWS
+     * or GCS 4xx status other than 408 and 429. A missing object or a refused credential does not change by waiting,
+     * so such a failure is not worth repeating even where {@link #isRetryableFailure} accepts it.
+     *
+     * @param failure the failure
+     * @return true if the failure is such a client error
+     */
+    public static boolean isClientError(Throwable failure) {
+        Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (Throwable cause = failure; cause != null && seen.add(cause); cause = cause.getCause()) {
+            if (cause instanceof SdkServiceException && isClientErrorStatus(((SdkServiceException) cause).statusCode())
+                    || cause instanceof BaseServiceException
+                            && isClientErrorStatus(((BaseServiceException) cause).getCode())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isClientErrorStatus(int statusCode) {
+        return statusCode >= 400 && statusCode < 500 && statusCode != 408 && statusCode != 429;
     }
 
     private static int getNumberOfRetries() {

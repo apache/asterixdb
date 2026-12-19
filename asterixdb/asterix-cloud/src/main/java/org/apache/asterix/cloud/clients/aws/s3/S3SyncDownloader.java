@@ -25,19 +25,24 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
 
 import org.apache.asterix.cloud.clients.AbstractParallelDownloader;
 import org.apache.asterix.cloud.clients.profiler.IRequestProfilerLimiter;
 import org.apache.commons.io.FileUtils;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.io.FileReference;
+import org.apache.hyracks.control.common.utils.HyracksThreadFactory;
 import org.apache.hyracks.control.nc.io.IOManager;
 import org.apache.hyracks.util.annotations.ThreadSafe;
 import org.apache.logging.log4j.LogManager;
@@ -52,6 +57,8 @@ import software.amazon.awssdk.services.s3.model.S3Object;
 @ThreadSafe
 public class S3SyncDownloader extends AbstractParallelDownloader {
     private static final Logger LOGGER = LogManager.getLogger();
+    // long enough for idle pool threads to exit, so none outlives close()
+    private static final long CLOSE_TIMEOUT_SECONDS = 2;
 
     private final String bucket;
     private final S3Client s3Client;
@@ -64,47 +71,65 @@ public class S3SyncDownloader extends AbstractParallelDownloader {
         this.config = config;
         this.profiler = profiler;
         this.s3Client = (S3Client) S3CloudClient.buildClient(config).getConsumingClient();
-        this.executorService = Executors.newCachedThreadPool();
+        // daemon threads: a downloader that is never closed must not keep its process from exiting
+        this.executorService = Executors.newCachedThreadPool(new HyracksThreadFactory("s3-sync-downloader"));
     }
 
     @Override
     public void downloadFiles(Collection<FileReference> toDownload) throws HyracksDataException {
-        try {
-            downloadFilesAndWait(toDownload);
-        } catch (IOException | InterruptedException | ExecutionException e) {
-            throw HyracksDataException.create(e);
-        }
+        downloadOnce(toDownload, this::downloadFilesAndWait);
     }
 
-    private void downloadFilesAndWait(Collection<FileReference> toDownload)
-            throws IOException, ExecutionException, InterruptedException {
-        List<Future<?>> downloads = new ArrayList<>();
+    @Override
+    public void downloadFilesWithRetry(Collection<FileReference> toDownload) throws HyracksDataException {
+        retryFailedFiles(toDownload, this::downloadFilesAndWait);
+    }
+
+    private Map<FileReference, Throwable> downloadFilesAndWait(Collection<FileReference> toDownload)
+            throws IOException, InterruptedException {
+        Map<FileReference, Throwable> failed = new HashMap<>();
+        Map<FileReference, Future<?>> downloads = new HashMap<>();
         int maxPending = config.getRequestsMaxPendingHttpConnections();
+        createParentDirectories(toDownload);
         for (FileReference fileReference : toDownload) {
             profiler.objectGet();
-            FileUtils.createParentDirectories(fileReference.getFile());
-            Future<?> future = executorService.submit(() -> {
-                try {
+            Future<?> future;
+            try {
+                future = executorService.submit(() -> {
                     downloadFile(fileReference);
-                } catch (HyracksDataException e) {
-                    throw new RuntimeException(e);
-                }
-            });
-            downloads.add(future);
+                    return null;
+                });
+            } catch (RejectedExecutionException e) {
+                // close() shut the pool down: report the file as failed, in the contract's terms, with a cause that is
+                // not worth retrying, since a closed downloader stays closed
+                failed.put(fileReference, new IllegalStateException("the S3 sync downloader is closed", e));
+                continue;
+            }
+            downloads.put(fileReference, future);
 
             if (maxPending > 0 && downloads.size() >= maxPending) {
-                waitForFileDownloads(downloads);
+                waitForFileDownloads(downloads, failed);
                 downloads.clear();
             }
         }
         if (!downloads.isEmpty()) {
-            waitForFileDownloads(downloads);
+            waitForFileDownloads(downloads, failed);
         }
+        return failed;
     }
 
-    private void waitForFileDownloads(List<Future<?>> downloads) throws ExecutionException, InterruptedException {
-        for (Future<?> download : downloads) {
-            download.get();
+    private static void waitForFileDownloads(Map<FileReference, Future<?>> downloads,
+            Map<FileReference, Throwable> failed) throws InterruptedException {
+        for (Map.Entry<FileReference, Future<?>> download : downloads.entrySet()) {
+            try {
+                download.getValue().get();
+            } catch (ExecutionException e) {
+                failed.put(download.getKey(), e.getCause());
+            } catch (InterruptedException e) {
+                // stops the downloads not yet started; one already blocked in a socket read ends at its read timeout
+                downloads.values().forEach(future -> future.cancel(true));
+                throw e;
+            }
         }
     }
 
@@ -119,7 +144,13 @@ public class S3SyncDownloader extends AbstractParallelDownloader {
 
             response.transferTo(outputStream);
         } catch (IOException e) {
+            // deleted by the download itself, not left to its caller: a directory download has no caller that cleans
+            // up after it, and a download that outlives an interrupted caller fails after that caller's cleanup
+            deletePartialDownload(fileReference);
             throw HyracksDataException.create(e);
+        } catch (RuntimeException e) {
+            deletePartialDownload(fileReference);
+            throw e;
         }
     }
 
@@ -150,17 +181,24 @@ public class S3SyncDownloader extends AbstractParallelDownloader {
         for (FileReference targetFile : downloadTargets) {
             FileUtils.createParentDirectories(targetFile.getFile());
 
-            Future<Void> future = executorService.submit(() -> {
-                try {
-                    profiler.objectGet();
-                    downloadFile(targetFile);
-                } catch (IOException e) {
-                    // Record failed file
-                    failedFiles.add(targetFile);
-                    LOGGER.info("Failed to download file using sync client: {}", targetFile, e);
-                }
-                return null;
-            });
+            Future<Void> future;
+            try {
+                future = executorService.submit(() -> {
+                    try {
+                        profiler.objectGet();
+                        downloadFile(targetFile);
+                    } catch (IOException e) {
+                        // Record failed file
+                        failedFiles.add(targetFile);
+                        LOGGER.info("Failed to download file using sync client: {}", targetFile, e);
+                    }
+                    return null;
+                });
+            } catch (RejectedExecutionException e) {
+                // close() shut the pool down: not reported as a failed file, which downloadDirectoriesWithRetry would
+                // repeat for its whole retry budget, since a closed downloader stays closed
+                throw new IllegalStateException("the S3 sync downloader is closed", e);
+            }
             downloads.add(future);
 
             if (maxPending > 0 && downloads.size() >= maxPending) {
@@ -190,6 +228,23 @@ public class S3SyncDownloader extends AbstractParallelDownloader {
 
     @Override
     public void close() throws HyracksDataException {
-        s3Client.close();
+        executorService.shutdownNow();
+        try {
+            s3Client.close();
+        } finally {
+            awaitPoolTermination();
+        }
+    }
+
+    private void awaitPoolTermination() {
+        try {
+            if (!executorService.awaitTermination(CLOSE_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                // a download blocked waiting for a response ignores the interrupt and ends at the client's read
+                // timeout; its thread is a daemon thread, so it cannot hold the process open meanwhile
+                LOGGER.info("S3 sync downloader threads still running {} s after close", CLOSE_TIMEOUT_SECONDS);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 }

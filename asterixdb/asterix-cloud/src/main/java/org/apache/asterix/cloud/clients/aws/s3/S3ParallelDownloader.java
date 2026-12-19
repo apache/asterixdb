@@ -24,8 +24,10 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -34,7 +36,6 @@ import org.apache.asterix.cloud.clients.AbstractParallelDownloader;
 import org.apache.asterix.cloud.clients.profiler.IRequestProfilerLimiter;
 import org.apache.asterix.common.storage.ObjectStoreTraffic;
 import org.apache.asterix.external.util.traffic.S3TrafficInterceptor;
-import org.apache.commons.io.FileUtils;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.io.FileReference;
 import org.apache.hyracks.control.nc.io.IOManager;
@@ -98,11 +99,12 @@ class S3ParallelDownloader extends AbstractParallelDownloader {
 
     @Override
     public void downloadFiles(Collection<FileReference> toDownload) throws HyracksDataException {
-        try {
-            downloadFilesAndWait(toDownload);
-        } catch (IOException | ExecutionException | InterruptedException e) {
-            throw HyracksDataException.create(e);
-        }
+        downloadOnce(toDownload, this::downloadFilesAndWait);
+    }
+
+    @Override
+    public void downloadFilesWithRetry(Collection<FileReference> toDownload) throws HyracksDataException {
+        retryFailedFiles(toDownload, this::downloadFilesAndWait);
     }
 
     @Override
@@ -124,16 +126,15 @@ class S3ParallelDownloader extends AbstractParallelDownloader {
         // Do NOT close SHARED_EVENT_LOOP here (shared globally). Provide a separate shutdown hook if needed.
     }
 
-    private void downloadFilesAndWait(Collection<FileReference> toDownload)
-            throws IOException, ExecutionException, InterruptedException {
-        List<CompletableFuture<CompletedFileDownload>> downloads = new ArrayList<>();
+    private Map<FileReference, Throwable> downloadFilesAndWait(Collection<FileReference> toDownload)
+            throws IOException, InterruptedException {
+        Map<FileReference, Throwable> failed = new HashMap<>();
+        Map<FileReference, CompletableFuture<CompletedFileDownload>> downloads = new HashMap<>();
         int maxPending = config.getRequestsMaxPendingHttpConnections();
+        createParentDirectories(toDownload);
         for (FileReference fileReference : toDownload) {
             // multipart download
             profiler.objectGet();
-
-            // Create parent directories
-            FileUtils.createParentDirectories(fileReference.getFile());
 
             // GetObjectRequest
             GetObjectRequest.Builder requestBuilder = GetObjectRequest.builder();
@@ -149,21 +150,34 @@ class S3ParallelDownloader extends AbstractParallelDownloader {
             }
 
             FileDownload fileDownload = transferManager.downloadFile(builder.build());
-            downloads.add(fileDownload.completionFuture());
+            downloads.put(fileReference, fileDownload.completionFuture());
             if (maxPending > 0 && downloads.size() >= maxPending) {
-                waitForFileDownloads(downloads);
+                waitForFileDownloads(downloads, failed);
                 downloads.clear();
             }
         }
         if (!downloads.isEmpty()) {
-            waitForFileDownloads(downloads);
+            waitForFileDownloads(downloads, failed);
         }
+        return failed;
     }
 
-    private void waitForFileDownloads(List<CompletableFuture<CompletedFileDownload>> downloads)
-            throws ExecutionException, InterruptedException {
-        for (CompletableFuture<CompletedFileDownload> download : downloads) {
-            download.get();
+    private static void waitForFileDownloads(Map<FileReference, CompletableFuture<CompletedFileDownload>> downloads,
+            Map<FileReference, Throwable> failed) throws InterruptedException {
+        for (Map.Entry<FileReference, CompletableFuture<CompletedFileDownload>> download : downloads.entrySet()) {
+            try {
+                download.getValue().get();
+            } catch (ExecutionException e) {
+                // neither client removes what a failed download wrote, and it has stopped writing once its future
+                // completes, so it is deleted here, before the next attempt can start writing it again
+                deletePartialDownload(download.getKey());
+                failed.put(download.getKey(), e.getCause());
+            } catch (InterruptedException e) {
+                // the SDK forwards the cancellation to the request, so an interrupted caller leaves no download
+                // running, retrying or writing to its destination after this has returned
+                downloads.values().forEach(future -> future.cancel(true));
+                throw e;
+            }
         }
     }
 
