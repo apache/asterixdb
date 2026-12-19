@@ -19,11 +19,15 @@
 package org.apache.hyracks.api.util;
 
 import java.io.InterruptedIOException;
+import java.nio.channels.ClosedByInterruptException;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -157,6 +161,26 @@ public class ExceptionUtils {
 
     public static boolean causedByInterrupt(Throwable th) {
         return causedByInterrupt(th, false);
+    }
+
+    /**
+     * Whether a thread was interrupted somewhere in the chain of the given failure: an {@link InterruptedException} or
+     * a {@link ClosedByInterruptException} anywhere in its causes. Unlike {@link #causedByInterrupt(Throwable)}, this
+     * does not match every {@link InterruptedIOException}: socket read and connect timeouts are subclasses of it, and
+     * are not interrupts.
+     *
+     * @param th the failure
+     * @return true if the failure was caused by a thread interrupt
+     */
+    public static boolean causedByThreadInterrupt(Throwable th) {
+        // identity, not equals: a cause chain that loops back on itself must still end
+        Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (Throwable cause = th; cause != null && seen.add(cause); cause = cause.getCause()) {
+            if (cause instanceof InterruptedException || cause instanceof ClosedByInterruptException) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static boolean causedByInterrupt(Throwable th, boolean skipInterruptedCheck) {
