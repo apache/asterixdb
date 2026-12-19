@@ -98,7 +98,7 @@
          single-threaded input listing forced in HDFSUtils#configureHadoopAuthentication is a
          workaround for its absence and should be removed at that point. -->
     <hadoop.version>3.5.0</hadoop.version>
-    <jacoco.version>0.8.15</jacoco.version>
+    <jacoco.version>0.8.16</jacoco.version>
     <log4j.version>2.26.1</log4j.version>
     <avro.version>1.12.2</avro.version>
     <parquet.version>1.18.2</parquet.version> <!-- NOTICE: please update transitives from parquet below on any change -->
@@ -520,6 +520,7 @@
         <plugin>
           <groupId>org.codehaus.mojo</groupId>
           <artifactId>versions-maven-plugin</artifactId>
+          <!-- @pinned: 2.24.0 and later require Maven 3.9.0 or newer -->
           <version>2.23.0</version>
         </plugin>
         <plugin>
@@ -566,6 +567,7 @@
         <plugin>
           <groupId>org.codehaus.mojo</groupId>
           <artifactId>build-helper-maven-plugin</artifactId>
+          <!-- @pinned: 3.7.0 and later require Maven 3.9.0 or newer -->
           <version>3.6.2</version>
         </plugin>
         <plugin>
@@ -644,6 +646,7 @@
         <plugin>
           <groupId>org.codehaus.mojo</groupId>
           <artifactId>exec-maven-plugin</artifactId>
+          <!-- @pinned: 3.7.0 and later require Maven 3.9.0 or newer -->
           <version>3.6.4</version>
         </plugin>
         <plugin>
@@ -1050,12 +1053,12 @@
       <dependency>
         <groupId>org.apache.maven</groupId>
         <artifactId>maven-plugin-api</artifactId>
-        <version>3.10.0</version>
+        <version>3.10.3</version>
       </dependency>
       <dependency>
         <groupId>org.apache.maven</groupId>
         <artifactId>maven-model</artifactId>
-        <version>3.10.0</version>
+        <version>3.10.3</version>
       </dependency>
       <dependency>
         <groupId>org.apache.hadoop</groupId>
@@ -1606,12 +1609,12 @@
       <dependency>
         <groupId>org.apache.maven</groupId>
         <artifactId>maven-core</artifactId>
-        <version>3.10.0</version>
+        <version>3.10.3</version>
       </dependency>
       <dependency>
         <groupId>org.apache.maven</groupId>
         <artifactId>maven-compat</artifactId>
-        <version>3.10.0</version>
+        <version>3.10.3</version>
       </dependency>
       <dependency>
         <groupId>org.locationtech.jts</groupId>
