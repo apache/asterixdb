@@ -118,7 +118,7 @@ public class SqlppCompilationProvider implements ILangCompilationProvider {
                 StartFeedStatement.WAIT_FOR_COMPLETION, FeedActivityDetails.FEED_POLICY_NAME,
                 FeedActivityDetails.COLLECT_LOCATIONS, SqlppQueryRewriter.INLINE_WITH_OPTION,
                 SqlppExpressionToPlanTranslator.REWRITE_IN_AS_OR_OPTION, "hash_merge", "output-record-type",
-                CompilerProperties.COMPILER_PARQUET_FILESPLITS_KEY,
+                CompilerProperties.COMPILER_PARQUET_FILESPLITS_KEY, CompilerProperties.COMPILER_ICEBERG_ROWFILTER_KEY,
                 CompilerProperties.COMPILER_HDFS_SPLIT_PARALLELISM_KEY,
                 CompilerProperties.COMPILER_AGGREGATE_DISTINCT_HASH_MEMORY_KEY,
                 CompilerProperties.COMPILER_AGGREGATE_DISTINCT_HASH_KEY, CompilerProperties.COMPILER_SKETCH_THETA_K_KEY,
