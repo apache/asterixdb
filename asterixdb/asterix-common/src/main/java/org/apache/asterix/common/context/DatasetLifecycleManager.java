@@ -225,10 +225,11 @@ public class DatasetLifecycleManager implements IDatasetLifecycleManager, ILifeC
         try {
             DatasetResource datasetResource = datasets.get(did);
             int partition = localResource.getPartition();
+            // before recovery, which can throw: callers close an index even when its open failed, so the references
+            // close() releases must already be held
+            openResource(resourcePath, false);
             if (shouldRecoverLazily(datasetResource, partition)) {
                 performLocalRecovery(resourcePath, datasetResource, partition);
-            } else {
-                openResource(resourcePath, false);
             }
         } finally {
             lockNotifier.onClose(resourceID);
@@ -250,8 +251,7 @@ public class DatasetLifecycleManager implements IDatasetLifecycleManager, ILifeC
             }
 
             ILSMIndex index = getOrCreateIndex(resource);
-            boolean undoTouch = !resourcePath.equals(resource.getPath());
-            openResource(resource.getPath(), undoTouch);
+            openResource(resource.getPath(), true);
             if (!index.isPrimaryIndex() && index.getDiskComponents().isEmpty()
                     && indexCheckpointManagerProvider.get(DatasetResourceReference.of(resource)).isPendingCreation()) {
                 // still being created: it has no components yet, and recovering it as if it had lost them drags the
