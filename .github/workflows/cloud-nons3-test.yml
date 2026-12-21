@@ -18,17 +18,30 @@
 # Converted from the Jenkins job asterix-gerrit-cloud-nons3-test
 name: cloud-nons3-test
 
+# Post-commit rather than per pull request: GCS unstable and Azure/HDFS cloud suites run for hours by design
+# (injecting I/O failures and retries), while S3 cloud tests remain on every pull request in cloud-test.yml.
 on:
-  workflow_call:
+  push:
+    branches:
+      - master
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# A run in progress is never cancelled; pushes that land meanwhile collapse into one pending run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
+  compile:
+    uses: ./.github/workflows/compile.yml
+
   # Back to back these run past any usable timeout (the GCS class alone takes hours by design: it injects I/O
   # failures and retries), so they are split across runners.
   cloud-nons3-test:
+    needs: [compile]
     strategy:
       fail-fast: false
       max-parallel: 2

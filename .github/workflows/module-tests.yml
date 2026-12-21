@@ -35,6 +35,10 @@ jobs:
         if [ -f asterixdb/asterix-cloud/pom.xml ]; then
           excludes+=',!org.apache.asterix:asterix-cloud'
         fi
+        # PodmanPythonFunctionIT runs in integration-tests, and asterix-podman depends on asterix-server's uncached .deb.
+        if [ -f asterixdb/asterix-podman/pom.xml ]; then
+          excludes+=',!org.apache.asterix:asterix-podman'
+        fi
         mvn -pl "$excludes" clean test -Dproject.build.sourceEncoding=UTF-8 -Dfile.encoding=UTF-8
       timeout-minutes: 120
       artifact-name: logs-module-tests
