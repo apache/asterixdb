@@ -119,10 +119,8 @@ public class SchemaClipperVisitor implements IATypeVisitor<AbstractSchemaNode, A
         depth++;
         try {
             AbstractSchemaNode clipped = clipObject(recordType, arg);
-            if (readNullAncestors && arg instanceof UnionSchemaNode union
-                    && union.getOriginalType().getTypeTag() != ATypeTag.OBJECT) {
-                // A union keeps its nulls in its original type, e.g. b is null in {"b": null} but missing in {}
-                return new UnionSchemaNode(anyColumn(union.getOriginalType()), clipped);
+            if (readNullAncestors && arg instanceof UnionSchemaNode union) {
+                return withOtherTypes(union, union.getChild(ATypeTag.OBJECT), clipped);
             }
             return clipped;
         } finally {
@@ -300,12 +298,31 @@ public class SchemaClipperVisitor implements IATypeVisitor<AbstractSchemaNode, A
         AbstractCollectionSchemaNode clippedCollectionNode =
                 AbstractCollectionSchemaNode.create(collectionType.getTypeTag());
         clippedCollectionNode.setItemNode(newItemNode);
-        if (readNullAncestors && arg instanceof UnionSchemaNode union && union.getOriginalType() != collectionNode) {
-            // As for an object: a union writes its nulls in its original type, which a component older than the
-            // collection holds alone
-            return new UnionSchemaNode(witnessColumn(union.getOriginalType()), clippedCollectionNode);
+        if (readNullAncestors && arg instanceof UnionSchemaNode union) {
+            return withOtherTypes(union, collectionNode, clippedCollectionNode);
         }
         return clippedCollectionNode;
+    }
+
+    /**
+     * Puts {@code read}, the clipping of a union's type {@code readType}, back in a union with one column of each of its
+     * other types. A union writes its nulls in its original type, and a value of one type shows as null in the columns
+     * of its others, so read alone, one type turns the union's nulls into missing, and its values of other types, into
+     * nulls.
+     */
+    private static AbstractSchemaNode withOtherTypes(UnionSchemaNode union, AbstractSchemaNode readType,
+            AbstractSchemaNode read) {
+        AbstractSchemaNode originalType = union.getOriginalType();
+        List<AbstractSchemaNode> others = new ArrayList<>();
+        if (originalType != readType) {
+            others.add(read);
+        }
+        for (AbstractSchemaNode type : union.getChildren().values()) {
+            if (type != readType && type != originalType) {
+                others.add(witnessColumn(type));
+            }
+        }
+        return UnionSchemaNode.clipped(originalType == readType ? read : witnessColumn(originalType), others);
     }
 
     @Override

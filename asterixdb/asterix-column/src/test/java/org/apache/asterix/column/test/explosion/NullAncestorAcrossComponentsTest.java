@@ -194,6 +194,24 @@ public class NullAncestorAcrossComponentsTest {
     }
 
     @Test
+    public void itemsOfAnotherTypeInAUnionReadAsObjects() throws Exception {
+        // The items start as objects, so an item of another type has its value only in its own type's columns
+        check(root("a", arr(rec("i", "c", ANY))),
+                List.of(List.of("{\"id\": 1, \"a\": [{\"b\": \"s\"}]}", "{\"id\": 2, \"a\": [[], 69, null]}"),
+                        List.of("{\"id\": 3, \"a\": [{\"b\": \"t\", \"c\": 1}]}")));
+        check(root("a", arr(rec("i", "b", ANY))), List.of(List.of("{\"id\": 1, \"a\": [{\"c\": null}, [\"s1\"]]}",
+                "{\"id\": 2, \"a\": [{\"b\": 1, \"c\": 5}]}")));
+    }
+
+    @Test
+    public void itemsOfAnotherTypeInAUnionReadAsArrays() throws Exception {
+        check(root("a", arr(arr(ANY))),
+                List.of(List.of("{\"id\": 1, \"a\": [{\"c\": null}, {\"b\": null}]}"),
+                        List.of("{\"id\": 2, \"a\": [\"s9\", {\"c\": null}]}"),
+                        List.of("{\"id\": 3, \"a\": [[], {\"b\": null}]}")));
+    }
+
+    @Test
     public void aNullOrEmptyArrayWhoseItemsNeverHadTheField() throws Exception {
         // Where a is only null or empty, its items' one column is the one an empty array is written in
         check(root("a", arr(rec("i", "y", ANY))), List.of(List.of("{\"id\": 1, \"a\": null}", "{\"id\": 2, \"a\": []}"),
