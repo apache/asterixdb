@@ -71,12 +71,13 @@ public class ThetaSampler implements ISketchSampler {
 
     public ThetaSampler(int[] keyFields, int k) {
         this.k = k;
-        this.insertHeap = new LongHeapPriorityQueue(k, thresholdComparator);
-        this.deleteHeap = new LongHeapPriorityQueue(k, thresholdComparator);
-
-        // Capacity k + 1 to hold elements before eviction without resizing
-        this.insertSet = new LongOpenHashSet(k + 1);
-        this.deleteSet = new LongOpenHashSet(k + 1);
+        // Start empty and let these grow, up to k + 1 entries each (see updateHeap). A disk component keeps its
+        // sampler for its whole life and most components hold far fewer than k keys, so sizing them for k up
+        // front cost ~48KB of heap per component, which at tens of thousands of components exhausted the heap.
+        this.insertHeap = new LongHeapPriorityQueue(thresholdComparator);
+        this.deleteHeap = new LongHeapPriorityQueue(thresholdComparator);
+        this.insertSet = new LongOpenHashSet();
+        this.deleteSet = new LongOpenHashSet();
 
         this.keyFields = keyFields;
         this.serializedTheta = new ArrayBackedValueStorage();

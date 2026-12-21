@@ -23,6 +23,7 @@
  */
 package org.apache.hyracks.storage.am.lsm.btree;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
@@ -34,9 +35,11 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Random;
 import java.util.Set;
+import java.util.TreeSet;
 
 import org.apache.hyracks.data.std.util.ArrayBackedValueStorage;
 import org.apache.hyracks.dataflow.common.data.accessors.ITupleReference;
+import org.apache.hyracks.storage.am.bloomfilter.impls.MurmurHash128Bit;
 import org.apache.hyracks.storage.am.lsm.common.theta.ThetaEstimator;
 import org.apache.hyracks.storage.am.lsm.common.theta.ThetaEstimator.ComponentStats;
 import org.apache.hyracks.storage.am.lsm.common.theta.ThetaSampler;
@@ -255,6 +258,44 @@ public class ThetaSketchTest {
 
         assertEquals(500, stats.insertSamples.length);
         assertEquals(200, stats.deleteSamples.length);
+    }
+
+    @Test
+    public void testSamplerKeepsKSmallestDistinctHashes() throws IOException {
+        // The heaps and sets start empty and grow; check that growing them through repeated resizes, with
+        // duplicate keys and with more distinct keys than k, keeps exactly the k smallest distinct hashes.
+        int[] keyFields = { 0 };
+        int k = 64;
+        ThetaSampler sampler = new ThetaSampler(keyFields, k);
+        TreeSet<Long> expectedInserts = new TreeSet<>();
+        TreeSet<Long> expectedDeletes = new TreeSet<>();
+        Random random = new Random(42);
+        for (int i = 0; i < 5000; i++) {
+            int key = random.nextInt(2000);
+            boolean delete = random.nextInt(4) == 0;
+            MockTuple tuple = delete ? new MockAntimatterTuple(key) : new MockTuple(key);
+            sampler.addTuple(tuple);
+            (delete ? expectedDeletes : expectedInserts).add(hash(tuple, keyFields));
+        }
+
+        ArrayBackedValueStorage serialized = new ArrayBackedValueStorage();
+        serialized.append(sampler.serialize());
+        ComponentStats stats = ThetaSampler.deserialize(serialized);
+
+        assertTrue(expectedInserts.size() > k);
+        assertTrue(expectedDeletes.size() > k);
+        assertArrayEquals(smallest(expectedInserts, k), stats.insertSamples);
+        assertArrayEquals(smallest(expectedDeletes, k), stats.deleteSamples);
+    }
+
+    private static long hash(ITupleReference tuple, int[] keyFields) {
+        long[] hashes = new long[2];
+        MurmurHash128Bit.hash3_x64_128(tuple, keyFields, 0L, hashes);
+        return (hashes[0] ^ hashes[1]) & 0x7FFFFFFFFFFFFFFFL;
+    }
+
+    private static long[] smallest(TreeSet<Long> values, int n) {
+        return values.stream().limit(n).mapToLong(Long::longValue).toArray();
     }
 
     // ========================================================================
