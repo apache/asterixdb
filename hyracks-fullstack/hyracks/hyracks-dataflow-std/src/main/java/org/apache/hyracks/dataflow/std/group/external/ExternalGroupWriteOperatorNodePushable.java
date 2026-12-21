@@ -32,6 +32,8 @@ import org.apache.hyracks.api.exceptions.ErrorCode;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.io.FileReference;
 import org.apache.hyracks.api.io.WorkspaceFileKind;
+import org.apache.hyracks.api.job.profiling.IOperatorStats;
+import org.apache.hyracks.api.job.profiling.NoOpOperatorStats;
 import org.apache.hyracks.dataflow.common.io.RunFileReader;
 import org.apache.hyracks.dataflow.common.io.RunFileWriter;
 import org.apache.hyracks.dataflow.std.base.AbstractUnaryOutputSourceOperatorNodePushable;
@@ -58,6 +60,7 @@ public class ExternalGroupWriteOperatorNodePushable extends AbstractUnaryOutputS
     private final int frameLimit;
     private final INormalizedKeyComputer nmkComputer;
     private final ArrayList<RunFileWriter> generatedRuns = new ArrayList<>();
+    private IOperatorStats stats = NoOpOperatorStats.INSTANCE;
 
     public ExternalGroupWriteOperatorNodePushable(IHyracksTaskContext ctx, Object stateId,
             ISpillableTableFactory spillableTableFactory, RecordDescriptor partialAggRecordDesc,
@@ -173,6 +176,7 @@ public class ExternalGroupWriteOperatorNodePushable extends AbstractUnaryOutputS
     private int[] buildGroup(RunFileReader reader, ISpillableTable table, RunFileWriter[] runFileWriters)
             throws HyracksDataException {
         ExternalHashGroupBy groupBy = new ExternalHashGroupBy(this, table, runFileWriters, partialAggRecordDesc);
+        reader.setStats(stats);
         reader.open();
         try {
             VSizeFrame frame = ctx.allocateVSizeFrame();
@@ -187,9 +191,16 @@ public class ExternalGroupWriteOperatorNodePushable extends AbstractUnaryOutputS
     }
 
     @Override
+    public void setOperatorStats(IOperatorStats stats) {
+        this.stats = stats != null ? stats : NoOpOperatorStats.INSTANCE;
+    }
+
+    @Override
     public RunFileWriter getRunFileWriter() throws HyracksDataException {
         FileReference newRun = ctx.createManagedWorkspaceFile(ExternalGroupOperatorDescriptor.class.getSimpleName(),
                 WorkspaceFileKind.GROUP);
-        return new RunFileWriter(newRun, ctx.getIoManager());
+        RunFileWriter writer = new RunFileWriter(newRun, ctx.getIoManager());
+        writer.setStats(stats);
+        return writer;
     }
 }

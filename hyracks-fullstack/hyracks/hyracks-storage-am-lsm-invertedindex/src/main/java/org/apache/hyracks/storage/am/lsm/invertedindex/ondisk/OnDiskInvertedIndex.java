@@ -28,6 +28,7 @@ import org.apache.hyracks.api.dataflow.value.ITypeTraits;
 import org.apache.hyracks.api.exceptions.ErrorCode;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.io.FileReference;
+import org.apache.hyracks.api.job.profiling.IOperatorStats;
 import org.apache.hyracks.api.util.HyracksConstants;
 import org.apache.hyracks.data.std.primitive.IntegerPointable;
 import org.apache.hyracks.dataflow.common.comm.io.ArrayTupleBuilder;
@@ -536,10 +537,23 @@ public class OnDiskInvertedIndex implements IInPlaceInvertedIndex {
             this.iap = iap;
         }
 
+        protected IInvertedIndexSearcher createSearcher() throws HyracksDataException {
+            IInvertedIndexSearcher s = new TOccurrenceSearcher(index, ctx);
+            setSearcherStats(s);
+            return s;
+        }
+
+        protected void setSearcherStats(IInvertedIndexSearcher s) {
+            IOperatorStats opStats = (IOperatorStats) iap.getParameters().get(HyracksConstants.OPERATOR_STATS);
+            if (opStats != null) {
+                s.setStats(opStats);
+            }
+        }
+
         @Override
         public IIndexCursor createSearchCursor(boolean exclusive) throws HyracksDataException {
             if (searcher == null) {
-                searcher = new TOccurrenceSearcher(index, ctx);
+                searcher = createSearcher();
             }
             return new OnDiskInvertedIndexSearchCursor(searcher);
         }
@@ -547,7 +561,7 @@ public class OnDiskInvertedIndex implements IInPlaceInvertedIndex {
         @Override
         public void search(IIndexCursor cursor, ISearchPredicate searchPred) throws HyracksDataException {
             if (searcher == null) {
-                searcher = new TOccurrenceSearcher(index, ctx);
+                searcher = createSearcher();
             }
             searcher.search(cursor, (InvertedIndexSearchPredicate) searchPred, opCtx);
         }

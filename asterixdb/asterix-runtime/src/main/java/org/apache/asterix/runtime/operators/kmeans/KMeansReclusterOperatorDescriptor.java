@@ -34,6 +34,8 @@ import org.apache.hyracks.api.dataflow.value.RecordDescriptor;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.exceptions.Warning;
 import org.apache.hyracks.api.job.IOperatorDescriptorRegistry;
+import org.apache.hyracks.api.job.profiling.IOperatorStats;
+import org.apache.hyracks.api.job.profiling.NoOpOperatorStats;
 import org.apache.hyracks.dataflow.std.base.AbstractActivityNode;
 import org.apache.hyracks.dataflow.std.base.AbstractOperatorDescriptor;
 import org.apache.hyracks.dataflow.std.base.AbstractUnaryInputSinkOperatorNodePushable;
@@ -226,12 +228,18 @@ public final class KMeansReclusterOperatorDescriptor extends AbstractOperatorDes
             return new AbstractUnaryInputSinkOperatorNodePushable() {
                 private MaterializerTaskState state;
                 private boolean failed;
+                private IOperatorStats stats = NoOpOperatorStats.INSTANCE;
+
+                @Override
+                public void setOperatorStats(IOperatorStats stats) {
+                    this.stats = stats != null ? stats : NoOpOperatorStats.INSTANCE;
+                }
 
                 @Override
                 public void open() throws HyracksDataException {
                     state = new MaterializerTaskState(ctx.getJobletContext().getJobId(),
                             new TaskId(getActivityId(), partition));
-                    state.open(ctx);
+                    state.open(ctx, stats);
                 }
 
                 @Override
@@ -277,6 +285,13 @@ public final class KMeansReclusterOperatorDescriptor extends AbstractOperatorDes
                 IRecordDescriptorProvider recordDescProvider, int partition, int nPartitions) {
             final RecordDescriptor vecRecDesc = outRecDescs[0];
             return new AbstractUnaryOutputSourceOperatorNodePushable() {
+                private IOperatorStats stats = NoOpOperatorStats.INSTANCE;
+
+                @Override
+                public void setOperatorStats(IOperatorStats stats) {
+                    this.stats = stats != null ? stats : NoOpOperatorStats.INSTANCE;
+                }
+
                 @Override
                 public void initialize() throws HyracksDataException {
                     writer.open();
@@ -289,6 +304,7 @@ public final class KMeansReclusterOperatorDescriptor extends AbstractOperatorDes
                             // Only partition 0 speaks (see emitRecluster). Elsewhere, reading the input would
                             // only spill sort runs nothing merges, so the input is dropped unread.
                             rt = new KMeansStageRuntime(ctx, writer, vecRecDesc, poolColumn, framesLimit);
+                            rt.setStats(stats);
                             rt.readInput(poolState);
                             KMeansStageRuntime.Emitter emitter = rt.newEmitter();
                             emitRecluster(ctx, new TaskId(getActivityId(), partition), rt, emitter, partition);

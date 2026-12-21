@@ -30,6 +30,8 @@ import org.apache.hyracks.api.dataflow.value.IRecordDescriptorProvider;
 import org.apache.hyracks.api.dataflow.value.RecordDescriptor;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.job.IOperatorDescriptorRegistry;
+import org.apache.hyracks.api.job.profiling.IOperatorStats;
+import org.apache.hyracks.api.job.profiling.NoOpOperatorStats;
 import org.apache.hyracks.dataflow.common.comm.util.FrameUtils;
 import org.apache.hyracks.dataflow.std.misc.MaterializerTaskState;
 
@@ -118,13 +120,19 @@ public abstract class AbstractReplicateOperatorDescriptor extends AbstractOperat
                 private MaterializerTaskState state;
                 private final IFrameWriter[] writers = new IFrameWriter[numberOfNonMaterializedOutputs];
                 private final boolean[] isOpen = new boolean[numberOfNonMaterializedOutputs];
+                private IOperatorStats stats = NoOpOperatorStats.INSTANCE;
+
+                @Override
+                public void setOperatorStats(IOperatorStats stats) {
+                    this.stats = stats != null ? stats : NoOpOperatorStats.INSTANCE;
+                }
 
                 @Override
                 public void open() throws HyracksDataException {
                     if (requiresMaterialization) {
                         state = new MaterializerTaskState(ctx.getJobletContext().getJobId(),
                                 new TaskId(getActivityId(), partition), numberOfMaterializedOutputs);
-                        state.open(ctx);
+                        state.open(ctx, stats);
                     }
                     for (int i = 0; i < numberOfNonMaterializedOutputs; i++) {
                         isOpen[i] = true;
@@ -220,12 +228,18 @@ public abstract class AbstractReplicateOperatorDescriptor extends AbstractOperat
                 final IRecordDescriptorProvider recordDescProvider, final int partition, int nPartitions)
                 throws HyracksDataException {
             return new AbstractUnaryOutputSourceOperatorNodePushable() {
+                private IOperatorStats stats = NoOpOperatorStats.INSTANCE;
+
+                @Override
+                public void setOperatorStats(IOperatorStats stats) {
+                    this.stats = stats != null ? stats : NoOpOperatorStats.INSTANCE;
+                }
 
                 @Override
                 public void initialize() throws HyracksDataException {
                     MaterializerTaskState state = (MaterializerTaskState) ctx.getStateObject(
                             new TaskId(new ActivityId(getOperatorId(), SPLITTER_MATERIALIZER_ACTIVITY_ID), partition));
-                    state.writeOut(writer, ctx.allocateVSizeFrame(), false);
+                    state.writeOut(writer, ctx.allocateVSizeFrame(), false, stats);
                 }
 
             };

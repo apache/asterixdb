@@ -72,6 +72,7 @@ public abstract class AbstractLocalMedianAggregateFunction extends AbstractMedia
                 new INormalizedKeyComputerFactory[] { doubleNkComputerFactory },
                 new IBinaryComparatorFactory[] { doubleComparatorFactory }, recordDesc, Algorithm.MERGE_SORT,
                 EnumFreeSlotPolicy.LAST_FIT, numFrames, Integer.MAX_VALUE);
+        runsGenerator.setStats(context.getOperatorStats());
 
     }
 
@@ -139,6 +140,7 @@ public abstract class AbstractLocalMedianAggregateFunction extends AbstractMedia
             List<GeneratedRunFileReader> runs) throws HyracksDataException {
         createOrResetRunsMerger(runs);
         RunFileWriter runFileWriter = new RunFileWriter(managedFile, taskCtx.getIoManager());
+        runFileWriter.setStats(ctx.getOperatorStats());
         IFrameWriter wrappingWriter = runsMerger.prepareFinalMergeResultWriter(runFileWriter);
         try {
             wrappingWriter.open();
@@ -151,6 +153,7 @@ public abstract class AbstractLocalMedianAggregateFunction extends AbstractMedia
     protected RunFileWriter writeMemoryDataToRunFile(FileReference managedFile, IHyracksTaskContext taskCtx)
             throws HyracksDataException {
         RunFileWriter runFileWriter = new RunFileWriter(managedFile, taskCtx.getIoManager());
+        runFileWriter.setStats(ctx.getOperatorStats());
         try {
             runFileWriter.open();
             ISorter sorter = runsGenerator.getSorter();
@@ -170,6 +173,7 @@ public abstract class AbstractLocalMedianAggregateFunction extends AbstractMedia
             INormalizedKeyComputer nmkComputer = doubleNkComputerFactory.createNormalizedKeyComputer();
             runsMerger = new ExternalSortRunMerger(ctx.getTaskContext(), runs, new int[] { 0 }, comparators,
                     nmkComputer, recordDesc, numFrames, Integer.MAX_VALUE);
+            runsMerger.setStats(ctx.getOperatorStats());
         } else {
             runsMerger.reset(runs);
         }
