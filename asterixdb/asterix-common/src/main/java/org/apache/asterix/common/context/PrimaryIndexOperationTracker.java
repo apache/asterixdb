@@ -78,6 +78,11 @@ public class PrimaryIndexOperationTracker extends BaseOperationTracker implement
     private final Map<String, FlushOperation> lastFlushOperation = new HashMap<>();
     private final IIndexCheckpointManagerProvider indexCheckpointManagerProvider;
     private volatile boolean clearFailed;
+    // not folded into numActiveOperations: callers which require that to be zero, such as a dataset flush, would
+    // take an abort for a writer. Checked by flushIfNeeded() only. Of the callers which schedule directly through
+    // triggerScheduleFlush(), the log flusher does so for non-atomic indexes, which are never cleared, and the
+    // others do so to commit the statement an abort would be rolling back, so none can overlap it. Guarded by this
+    private int clearsInProgress;
 
     public PrimaryIndexOperationTracker(int datasetID, int partition, ILogManager logManager, DatasetInfo dsInfo,
             ILSMComponentIdGenerator idGenerator, IIndexCheckpointManagerProvider indexCheckpointManagerProvider) {
@@ -111,7 +116,7 @@ public class PrimaryIndexOperationTracker extends BaseOperationTracker implement
     }
 
     public synchronized void flushIfNeeded() throws HyracksDataException {
-        if (canSafelyFlush() && !isFlushLogCreated()) {
+        if (clearsInProgress == 0 && canSafelyFlush() && !isFlushLogCreated()) {
             flushIfRequested();
         }
     }
@@ -302,6 +307,35 @@ public class PrimaryIndexOperationTracker extends BaseOperationTracker implement
     }
 
     public void clear() throws HyracksDataException {
+        // a flush requested while this runs, as memory pressure does from its own thread, would not be waited for
+        // and would add its component after the temporary components are destroyed, where it stays until the next
+        // statement or a restart. Counted under the monitor so that a request already past its check is in
+        // scheduledFlushes before the wait, which holds for an atomic index as its flush is scheduled within
+        // flushIfNeeded()
+        synchronized (this) {
+            clearsInProgress++;
+        }
+        Throwable failure = null;
+        try {
+            clearWithFlushesHeld();
+        } catch (Throwable th) {
+            failure = th;
+        }
+        synchronized (this) {
+            clearsInProgress--;
+        }
+        try {
+            // a flush requested meanwhile was refused, not dropped
+            flushIfNeeded();
+        } catch (Throwable th) {
+            failure = ExceptionUtils.suppress(failure, th);
+        }
+        if (failure != null) {
+            throw HyracksDataException.create(failure);
+        }
+    }
+
+    private void clearWithFlushesHeld() throws HyracksDataException {
         // reset only on success: a memory component left behind holds aborted records the next flush would commit
         clearFailed = true;
         List<FlushOperation> flushes = new ArrayList<>(getScheduledFlushes());
