@@ -55,4 +55,11 @@ public class ScalarSqlThetaSketchAggregateDescriptor extends AbstractScalarAggre
     public FunctionIdentifier getIdentifier() {
         return BuiltinFunctions.SCALAR_SQL_THETA_SKETCH;
     }
+
+    // array_approx_count_distinct_theta(x) is rewritten to theta-estimate(sql-theta-sketch(x)), so mapping this
+    // function's name to array-theta-sketch, as the superclass does for sql-X, would name a function nobody called
+    @Override
+    protected FunctionIdentifier getCalledIdentifier() {
+        return BuiltinFunctions.ARRAY_APPROX_COUNT_DISTINCT_THETA;
+    }
 }

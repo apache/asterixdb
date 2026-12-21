@@ -293,8 +293,8 @@ public abstract class AbstractSerializableAvgAggregateFunction extends AbstractS
         return false;
     }
 
-    // Function identifier
+    // the function messages name: the internal agg-avg is not one a query can call
     private FunctionIdentifier getIdentifier() {
-        return BuiltinFunctions.AVG;
+        return BuiltinFunctions.SCALAR_AVG;
     }
 }

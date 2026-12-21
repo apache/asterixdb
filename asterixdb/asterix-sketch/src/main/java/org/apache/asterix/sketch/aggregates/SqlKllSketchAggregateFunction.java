@@ -18,6 +18,7 @@
  */
 package org.apache.asterix.sketch.aggregates;
 
+import org.apache.asterix.om.exceptions.ExceptionUtil;
 import org.apache.asterix.om.functions.BuiltinFunctions;
 import org.apache.asterix.om.types.ATypeTag;
 import org.apache.asterix.om.types.EnumDeserializer;
@@ -40,17 +41,21 @@ public class SqlKllSketchAggregateFunction extends AbstractSketchAggregateFuncti
     private final IScalarEvaluator eval;
     private final IPointable inputVal = new VoidPointable();
     private final KllDoublesSketch sketch;
+    private final IEvaluatorContext context;
+    private boolean warned;
 
     public SqlKllSketchAggregateFunction(IScalarEvaluatorFactory[] args, IEvaluatorContext context,
             SourceLocation sourceLoc, int k) throws HyracksDataException {
         super(sourceLoc);
         this.eval = args[0].createScalarEvaluator(context);
+        this.context = context;
         this.sketch = KllDoublesSketch.newHeapInstance(k);
     }
 
     @Override
     public void init() throws HyracksDataException {
         sketch.reset();
+        warned = false;
     }
 
     @Override
@@ -60,6 +65,12 @@ public class SqlKllSketchAggregateFunction extends AbstractSketchAggregateFuncti
         int offset = inputVal.getStartOffset();
         ATypeTag typeTag = EnumDeserializer.ATYPETAGDESERIALIZER.deserialize(data[offset]);
         if (ATypeHierarchy.getTypeDomain(typeTag) != ATypeHierarchy.Domain.NUMERIC) {
+            // once per group, as SUM does; NULL and MISSING are skipped silently
+            if (!warned && typeTag != ATypeTag.NULL && typeTag != ATypeTag.MISSING && typeTag != ATypeTag.SYSTEM_NULL) {
+                warned = true;
+                ExceptionUtil.warnUnsupportedType(context, sourceLoc, BuiltinFunctions.APPROX_PERCENTILE.getName(),
+                        typeTag);
+            }
             return;
         }
         sketch.update(ATypeHierarchy.getDoubleValue(BuiltinFunctions.APPROX_PERCENTILE.getName(), 0, data, offset));
