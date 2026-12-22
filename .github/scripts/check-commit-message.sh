@@ -41,7 +41,9 @@ if [[ "${EVENT_NAME:-}" == "pull_request" ]]; then
     echo "::error::Unable to determine pull request commit range"
     exit 1
   fi
-  rev_list=$(git rev-list "$range")
+  # Follow first parents only: a forward merge also brings in commits that have already landed on the older branch,
+  # whose messages can no longer be changed.
+  rev_list=$(git rev-list --first-parent "$range")
 else
   rev_list=$(git rev-list -n 1 HEAD)
 fi

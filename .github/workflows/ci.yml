@@ -22,7 +22,7 @@ name: ci
 on:
   pull_request:
     # Include closed so merging or closing a PR triggers this concurrency group and cancels any in-progress run.
-    types: [opened, synchronize, reopened, edited, closed]
+    types: [opened, synchronize, reopened, closed]
   workflow_dispatch:
 
 permissions:
@@ -33,33 +33,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Gate all test suites on allowlist, .asf.yaml, commit messages, source-format, and compile; compile also populates
-  # the Maven caches consumed by downstream jobs and keeps concurrency within the ASF limit of 15 concurrent jobs.
+  # Gate all test suites on allowlist, .asf.yaml, source-format, and compile; compile also populates the Maven caches
+  # consumed by downstream jobs and keeps concurrency within the ASF limit of 15 concurrent jobs.
   asf-allowlist-check:
     if: github.event.action != 'closed'
     uses: ./.github/workflows/asf-allowlist-check.yml
   asf-yaml-check:
     if: github.event.action != 'closed'
     uses: ./.github/workflows/asf-yaml-check.yml
-  commit-message-check:
-    if: github.event.action != 'closed'
-    runs-on: ubuntu-slim
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          filter: blob:none
-          sparse-checkout: .github
-          persist-credentials: false
-      - name: Check commit messages
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          PR_TITLE: ${{ github.event.pull_request.title }}
-          PR_BODY: ${{ github.event.pull_request.body }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: .github/scripts/check-commit-message.sh
   compile:
     if: github.event.action != 'closed'
     uses: ./.github/workflows/compile.yml
@@ -68,40 +49,40 @@ jobs:
     uses: ./.github/workflows/source-format.yml
 
   asterix-app:
-    needs: [asf-allowlist-check, asf-yaml-check, commit-message-check, compile, source-format]
+    needs: [asf-allowlist-check, asf-yaml-check, compile, source-format]
     uses: ./.github/workflows/asterix-app.yml
   asterix-app-sql-execution:
-    needs: [asf-allowlist-check, asf-yaml-check, commit-message-check, compile, source-format]
+    needs: [asf-allowlist-check, asf-yaml-check, compile, source-format]
     uses: ./.github/workflows/asterix-app-sql-execution.yml
   cancellation-test:
-    needs: [asf-allowlist-check, asf-yaml-check, commit-message-check, compile, source-format]
+    needs: [asf-allowlist-check, asf-yaml-check, compile, source-format]
     uses: ./.github/workflows/cancellation-test.yml
   cloud-test:
-    needs: [asf-allowlist-check, asf-yaml-check, commit-message-check, compile, source-format]
+    needs: [asf-allowlist-check, asf-yaml-check, compile, source-format]
     uses: ./.github/workflows/cloud-test.yml
   dockerized-tests:
-    needs: [asf-allowlist-check, asf-yaml-check, commit-message-check, compile, source-format]
+    needs: [asf-allowlist-check, asf-yaml-check, compile, source-format]
     uses: ./.github/workflows/dockerized-tests.yml
   hyracks:
-    needs: [asf-allowlist-check, asf-yaml-check, commit-message-check, compile, source-format]
+    needs: [asf-allowlist-check, asf-yaml-check, compile, source-format]
     uses: ./.github/workflows/hyracks.yml
   module-tests:
-    needs: [asf-allowlist-check, asf-yaml-check, commit-message-check, compile, source-format]
+    needs: [asf-allowlist-check, asf-yaml-check, compile, source-format]
     uses: ./.github/workflows/module-tests.yml
   source-assemblies:
-    needs: [asf-allowlist-check, asf-yaml-check, commit-message-check, compile, source-format]
+    needs: [asf-allowlist-check, asf-yaml-check, compile, source-format]
     uses: ./.github/workflows/source-assemblies.yml
   ssl-compression:
-    needs: [asf-allowlist-check, asf-yaml-check, commit-message-check, compile, source-format]
+    needs: [asf-allowlist-check, asf-yaml-check, compile, source-format]
     uses: ./.github/workflows/ssl-compression.yml
   verify-asterix-app:
-    needs: [asf-allowlist-check, asf-yaml-check, commit-message-check, compile, source-format]
+    needs: [asf-allowlist-check, asf-yaml-check, compile, source-format]
     uses: ./.github/workflows/verify-asterix-app.yml
   verify-storage:
-    needs: [asf-allowlist-check, asf-yaml-check, commit-message-check, compile, source-format]
+    needs: [asf-allowlist-check, asf-yaml-check, compile, source-format]
     uses: ./.github/workflows/verify-storage.yml
   verify-txnlog:
-    needs: [asf-allowlist-check, asf-yaml-check, commit-message-check, compile, source-format]
+    needs: [asf-allowlist-check, asf-yaml-check, compile, source-format]
     uses: ./.github/workflows/verify-txnlog.yml
 
   # Suites skipped because they do not apply to the target branch count as passed; anything else must succeed.
@@ -110,7 +91,6 @@ jobs:
     needs:
       - asf-allowlist-check
       - asf-yaml-check
-      - commit-message-check
       - compile
       - source-format
       - asterix-app
