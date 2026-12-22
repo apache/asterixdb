@@ -155,6 +155,18 @@ final class HttpFunctionTokenSource {
         }
     }
 
+    /**
+     * Fetches a token now, whatever token is cached, and leaves it as the client's token. The token is shared rather
+     * than kept apart, since a token endpoint may revoke the client's earlier token when it issues this one.
+     *
+     * @param deadlineNanos the {@link System#nanoTime()} by which the call that needs the token must end
+     * @throws HyracksDataException if no token could be got by the deadline
+     */
+    Token refresh(long deadlineNanos) throws HyracksDataException {
+        Token cached = slot.token;
+        return getToken(deadlineNanos, cached == null ? null : cached.value());
+    }
+
     static boolean isUsable(Token token, String rejected) {
         return token != null && !token.value().equals(rejected) && token.isFresh(System.nanoTime());
     }
