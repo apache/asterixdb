@@ -25,10 +25,15 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
+import org.apache.asterix.active.ActiveEvent;
 import org.apache.asterix.active.ActiveRuntimeId;
 import org.apache.asterix.active.ActivityState;
 import org.apache.asterix.active.EntityId;
+import org.apache.asterix.active.IActiveEntityEventSubscriber;
+import org.apache.asterix.active.IActiveEntityEventsListener;
 import org.apache.asterix.active.IActiveRuntime;
 import org.apache.asterix.active.NoRetryPolicyFactory;
 import org.apache.asterix.active.message.ActivePartitionMessage;
@@ -186,6 +191,44 @@ public class ActiveStatsTest {
         eventsListener.refreshStats(100000);
         Assert.assertTrue("stats not refreshed after a failed refresh: " + eventsListener.getStats(),
                 eventsListener.getStats().contains(statsAfterFailure));
+        // A subscriber that asks for fresh stats when told stats were updated must get them
+        String statsAfterNotify = "{\"Mock\":\"stats-after-notify\"}";
+        AtomicBoolean refreshedOnce = new AtomicBoolean();
+        AtomicReference<Exception> refreshError = new AtomicReference<>();
+        eventsListener.subscribe(new IActiveEntityEventSubscriber() {
+            private volatile boolean done;
+
+            @Override
+            public void notify(ActiveEvent event) {
+                if (event.getEventKind() == ActiveEvent.Kind.STATS_UPDATED
+                        && refreshedOnce.compareAndSet(false, true)) {
+                    Mockito.when(mockRuntime.getStats()).thenReturn(statsAfterNotify);
+                    try {
+                        eventsListener.refreshStats(100000);
+                    } catch (Exception e) {
+                        refreshError.set(e);
+                    }
+                    done = true;
+                }
+            }
+
+            @Override
+            public boolean isDone() {
+                return done;
+            }
+
+            @Override
+            public void sync() {
+            }
+
+            @Override
+            public void subscribed(IActiveEntityEventsListener listener) {
+            }
+        });
+        eventsListener.refreshStats(100000);
+        Assert.assertNull(refreshError.get());
+        Assert.assertTrue("stats not refreshed by a subscriber on update: " + eventsListener.getStats(),
+                eventsListener.getStats().contains(statsAfterNotify));
     }
 
 }
