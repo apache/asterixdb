@@ -28,6 +28,7 @@ import org.apache.hyracks.dataflow.common.data.accessors.ITupleReference;
 import org.apache.hyracks.storage.am.lsm.invertedindex.fulltext.IFullTextConfigEvaluator;
 import org.apache.hyracks.storage.am.lsm.invertedindex.tokenizers.IBinaryTokenizer;
 import org.apache.hyracks.storage.am.lsm.invertedindex.tokenizers.IToken;
+import org.apache.hyracks.storage.am.lsm.invertedindex.tokenizers.IWeightedToken;
 
 // TODO: We can possibly avoid copying the data into a new tuple here.
 public class InvertedIndexTokenizingTupleIterator {
@@ -51,7 +52,7 @@ public class InvertedIndexTokenizingTupleIterator {
         this.fullTextConfigEvaluator.setTokenizer(tokenizer);
     }
 
-    public void reset(ITupleReference inputTuple) {
+    public void reset(ITupleReference inputTuple) throws HyracksDataException {
         this.inputTuple = inputTuple;
         fullTextConfigEvaluator.reset(inputTuple.getFieldData(DOC_FIELD_INDEX),
                 inputTuple.getFieldStart(DOC_FIELD_INDEX), inputTuple.getFieldLength(DOC_FIELD_INDEX));
@@ -74,13 +75,28 @@ public class InvertedIndexTokenizingTupleIterator {
         }
         tupleBuilder.addFieldEndOffset();
 
+        if (token instanceof IWeightedToken wt) {
+            addInvertedListFields(invListFieldCount - 1);
+            try {
+                tupleBuilder.getDataOutput().writeDouble(wt.getWeight());
+                tupleBuilder.addFieldEndOffset();
+            } catch (IOException e) {
+                throw HyracksDataException.create(e);
+            }
+        } else {
+            addInvertedListFields(invListFieldCount);
+        }
+
+        // Reset tuple reference for insert operation.
+        tupleReference.reset(tupleBuilder.getFieldEndOffsets(), tupleBuilder.getByteArray());
+    }
+
+    private void addInvertedListFields(int fieldCount) throws HyracksDataException {
         // Add inverted-list element fields.
-        for (int i = 0; i < invListFieldCount; i++) {
+        for (int i = 0; i < fieldCount; i++) {
             tupleBuilder.addField(inputTuple.getFieldData(i + 1), inputTuple.getFieldStart(i + 1),
                     inputTuple.getFieldLength(i + 1));
         }
-        // Reset tuple reference for insert operation.
-        tupleReference.reset(tupleBuilder.getFieldEndOffsets(), tupleBuilder.getByteArray());
     }
 
     public ITupleReference getTuple() {

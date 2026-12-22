@@ -22,6 +22,7 @@ import org.apache.asterix.common.config.DatasetConfig.IndexType;
 import org.apache.asterix.common.exceptions.CompilationException;
 import org.apache.asterix.common.exceptions.ErrorCode;
 import org.apache.asterix.common.utils.StorageConstants;
+import org.apache.asterix.dataflow.data.common.SparseVectorTokenizerFactory;
 import org.apache.asterix.dataflow.data.nontagged.MissingWriterFactory;
 import org.apache.asterix.metadata.declared.MetadataProvider;
 import org.apache.asterix.metadata.entities.Dataset;
@@ -48,8 +49,13 @@ import org.apache.hyracks.api.dataflow.value.ITypeTraits;
 import org.apache.hyracks.api.dataflow.value.RecordDescriptor;
 import org.apache.hyracks.api.exceptions.SourceLocation;
 import org.apache.hyracks.api.job.JobSpecification;
+import org.apache.hyracks.data.std.accessors.LongBinaryComparatorFactory;
 import org.apache.hyracks.data.std.accessors.ShortBinaryComparatorFactory;
+import org.apache.hyracks.data.std.primitive.DoublePointable;
+import org.apache.hyracks.data.std.primitive.LongPointable;
 import org.apache.hyracks.data.std.primitive.ShortPointable;
+import org.apache.hyracks.dataflow.common.data.marshalling.DoubleSerializerDeserializer;
+import org.apache.hyracks.dataflow.common.data.marshalling.Integer64SerializerDeserializer;
 import org.apache.hyracks.dataflow.common.data.marshalling.ShortSerializerDeserializer;
 import org.apache.hyracks.dataflow.std.base.AbstractOperatorDescriptor;
 import org.apache.hyracks.dataflow.std.base.AbstractSingleActivityOperatorDescriptor;
@@ -74,6 +80,7 @@ public class SecondaryInvertedIndexOperationsHelper extends SecondaryTreeIndexOp
     private IBinaryComparatorFactory[] tokenKeyPairComparatorFactories;
     private RecordDescriptor tokenKeyPairRecDesc;
     private boolean isPartitioned;
+    private boolean isSparseVector;
     private int[] invertedIndexFields;
     private int[] invertedIndexFieldsForNonBulkLoadOps;
     private int[] secondaryFilterFieldsForNonBulkLoadOps;
@@ -81,17 +88,20 @@ public class SecondaryInvertedIndexOperationsHelper extends SecondaryTreeIndexOp
     protected SecondaryInvertedIndexOperationsHelper(Dataset dataset, Index index, MetadataProvider metadataProvider,
             SourceLocation sourceLoc) throws AlgebricksException {
         super(dataset, index, metadataProvider, sourceLoc);
+        String fullTextConfigName = index.getIndexDetails() instanceof Index.TextIndexDetails details
+                ? details.getFullTextConfigName() : null;
         this.fullTextConfigEvaluatorFactory = FullTextUtil.fetchFilterAndCreateConfigEvaluator(metadataProvider,
-                index.getDatabaseName(), index.getDataverseName(),
-                ((Index.TextIndexDetails) index.getIndexDetails()).getFullTextConfigName());
+                index.getDatabaseName(), index.getDataverseName(), fullTextConfigName);
     }
 
     @Override
     protected void setSecondaryRecDescAndComparators() throws AlgebricksException {
         IndexType indexType = index.getIndexType();
-        Index.TextIndexDetails indexDetails = (Index.TextIndexDetails) index.getIndexDetails();
+        isSparseVector = indexType == IndexType.SPARSE_VECTOR;
+        Index.IKeyFieldsIndexDetails indexDetails = (Index.IKeyFieldsIndexDetails) index.getIndexDetails();
         int numSecondaryKeys = indexDetails.getKeyFieldNames().size();
         boolean isOverridingKeyFieldTypes = indexDetails.isOverridingKeyFieldTypes();
+
         // Sanity checks.
         if (numPrimaryKeys > 1) {
             throw new CompilationException(ErrorCode.COMPILATION_ILLEGAL_INDEX_FOR_DATASET_WITH_COMPOSITE_PRIMARY_INDEX,
@@ -146,51 +156,80 @@ public class SecondaryInvertedIndexOperationsHelper extends SecondaryTreeIndexOp
         int numTokenFields = (!isPartitioned) ? numSecondaryKeys : numSecondaryKeys + 1;
         tokenComparatorFactories = new IBinaryComparatorFactory[numTokenFields];
         tokenTypeTraits = new ITypeTraits[numTokenFields];
-        tokenComparatorFactories[0] = NonTaggedFormatUtil.getTokenBinaryComparatorFactory(secondaryKeyType);
-        tokenTypeTraits[0] = NonTaggedFormatUtil.getTokenTypeTrait(secondaryKeyType);
-        if (isPartitioned) {
-            // The partitioning field is hardcoded to be a short *without* an Asterix type tag.
-            tokenComparatorFactories[1] = ShortBinaryComparatorFactory.INSTANCE;
-            tokenTypeTraits[1] = ShortPointable.TYPE_TRAITS;
+        if (isSparseVector) {
+            tokenComparatorFactories[0] = LongBinaryComparatorFactory.INSTANCE;
+            tokenTypeTraits[0] = LongPointable.TYPE_TRAITS;
+            tokenizerFactory = new SparseVectorTokenizerFactory(((Index.SparseVectorIndexDetails) indexDetails)
+                    .getVectorRecordType(isOverridingKeyFieldTypes ? enforcedItemType : itemType,
+                            isOverridingKeyFieldTypes ? enforcedMetaType : metaType));
+        } else {
+            tokenComparatorFactories[0] = NonTaggedFormatUtil.getTokenBinaryComparatorFactory(secondaryKeyType);
+            tokenTypeTraits[0] = NonTaggedFormatUtil.getTokenTypeTrait(secondaryKeyType);
+            if (isPartitioned) {
+                // The partitioning field is hardcoded to be a short *without* an Asterix type tag.
+                tokenComparatorFactories[1] = ShortBinaryComparatorFactory.INSTANCE;
+                tokenTypeTraits[1] = ShortPointable.TYPE_TRAITS;
+            }
+            // Set tokenizer factory.
+            // TODO: We might want to expose the hashing option at the AQL level,
+            // and add the choice to the index metadata.
+            tokenizerFactory = NonTaggedFormatUtil.getBinaryTokenizerFactory(secondaryKeyType.getTypeTag(), indexType,
+                    ((Index.TextIndexDetails) indexDetails).getGramLength());
         }
-        // Set tokenizer factory.
-        // TODO: We might want to expose the hashing option at the AQL level,
-        // and add the choice to the index metadata.
-        tokenizerFactory = NonTaggedFormatUtil.getBinaryTokenizerFactory(secondaryKeyType.getTypeTag(), indexType,
-                ((Index.TextIndexDetails) indexDetails).getGramLength());
-        // Type traits for inverted-list elements. Inverted lists contain
-        // primary keys.
-        invListsTypeTraits = new ITypeTraits[numPrimaryKeys];
-        if (numPrimaryKeys > 0) {
-            invListsTypeTraits[0] = primaryRecDesc.getTypeTraits()[0];
+
+        if (isSparseVector) {
+            invListsTypeTraits = new ITypeTraits[numPrimaryKeys + 1];
+            System.arraycopy(primaryRecDesc.getTypeTraits(), 0, invListsTypeTraits, 0, numPrimaryKeys);
+            invListsTypeTraits[numPrimaryKeys] = DoublePointable.TYPE_TRAITS;
             enforcedRecFields[0] = primaryRecDesc.getFields()[0];
             enforcedTypeTraits[0] = primaryRecDesc.getTypeTraits()[0];
+        } else {
+            // Type traits for inverted-list elements. Inverted lists contain
+            // primary keys.
+            invListsTypeTraits = new ITypeTraits[numPrimaryKeys];
+            if (numPrimaryKeys > 0) {
+                invListsTypeTraits[0] = primaryRecDesc.getTypeTraits()[0];
+                enforcedRecFields[0] = primaryRecDesc.getFields()[0];
+                enforcedTypeTraits[0] = primaryRecDesc.getTypeTraits()[0];
+            }
         }
         enforcedRecFields[numPrimaryKeys] = serdeProvider.getSerializerDeserializer(itemType);
         enforcedRecDesc = new RecordDescriptor(enforcedRecFields, enforcedTypeTraits);
         // For tokenization, sorting and loading.
-        // One token (+ optional partitioning field) + primary keys.
+        // One token (+ optional partitioning field) + primary keys (+ weight for a sparse vector).
         int pkOff = getNumTokens();
-        numTokenKeyPairFields = pkOff + numPrimaryKeys;
+        int weightFields = isSparseVector ? 1 : 0;
+        numTokenKeyPairFields = pkOff + numPrimaryKeys + weightFields;
         ISerializerDeserializer[] tokenKeyPairFields =
                 new ISerializerDeserializer[numTokenKeyPairFields + numFilterFields];
         ITypeTraits[] tokenKeyPairTypeTraits = new ITypeTraits[numTokenKeyPairFields];
-        tokenKeyPairComparatorFactories = new IBinaryComparatorFactory[numTokenKeyPairFields];
-        tokenKeyPairFields[0] = serdeProvider.getSerializerDeserializer(secondaryKeyType);
-        tokenKeyPairTypeTraits[0] = tokenTypeTraits[0];
-        tokenKeyPairComparatorFactories[0] = NonTaggedFormatUtil.getTokenBinaryComparatorFactory(secondaryKeyType);
-        if (isPartitioned) {
-            tokenKeyPairFields[1] = ShortSerializerDeserializer.INSTANCE;
-            tokenKeyPairTypeTraits[1] = tokenTypeTraits[1];
-            tokenKeyPairComparatorFactories[1] = ShortBinaryComparatorFactory.INSTANCE;
+        tokenKeyPairComparatorFactories = new IBinaryComparatorFactory[pkOff + numPrimaryKeys];
+        if (isSparseVector) {
+            tokenKeyPairFields[0] = Integer64SerializerDeserializer.INSTANCE;
+            tokenKeyPairTypeTraits[0] = LongPointable.TYPE_TRAITS;
+            tokenKeyPairComparatorFactories[0] = LongBinaryComparatorFactory.INSTANCE;
+        } else {
+            tokenKeyPairFields[0] = serdeProvider.getSerializerDeserializer(secondaryKeyType);
+            tokenKeyPairTypeTraits[0] = tokenTypeTraits[0];
+            tokenKeyPairComparatorFactories[0] = NonTaggedFormatUtil.getTokenBinaryComparatorFactory(secondaryKeyType);
+            if (isPartitioned) {
+                tokenKeyPairFields[1] = ShortSerializerDeserializer.INSTANCE;
+                tokenKeyPairTypeTraits[1] = tokenTypeTraits[1];
+                tokenKeyPairComparatorFactories[1] = ShortBinaryComparatorFactory.INSTANCE;
+            }
         }
         if (numPrimaryKeys > 0) {
             tokenKeyPairFields[pkOff] = primaryRecDesc.getFields()[0];
             tokenKeyPairTypeTraits[pkOff] = primaryRecDesc.getTypeTraits()[0];
             tokenKeyPairComparatorFactories[pkOff] = primaryComparatorFactories[0];
         }
+        if (isSparseVector) {
+            tokenKeyPairFields[pkOff + numPrimaryKeys] = DoubleSerializerDeserializer.INSTANCE;
+            tokenKeyPairTypeTraits[pkOff + numPrimaryKeys] = DoublePointable.TYPE_TRAITS;
+        }
         if (numFilterFields > 0) {
-            tokenKeyPairFields[numPrimaryKeys + pkOff] = secondaryRecFields[numPrimaryKeys + numSecondaryKeys];
+            tokenKeyPairFields[pkOff + numPrimaryKeys + weightFields] =
+                    secondaryRecFields[numPrimaryKeys + numSecondaryKeys];
         }
         tokenKeyPairRecDesc = new RecordDescriptor(tokenKeyPairFields, tokenKeyPairTypeTraits);
         if (filterFieldName != null) {
@@ -209,7 +248,7 @@ public class SecondaryInvertedIndexOperationsHelper extends SecondaryTreeIndexOp
 
     @Override
     protected int getNumSecondaryKeys() {
-        return numTokenKeyPairFields - numPrimaryKeys;
+        return numTokenKeyPairFields - numPrimaryKeys - (isSparseVector ? 1 : 0);
     }
 
     @Override
@@ -225,7 +264,7 @@ public class SecondaryInvertedIndexOperationsHelper extends SecondaryTreeIndexOp
 
         IOperatorDescriptor sourceOp = primaryScanOp;
         boolean isOverridingKeyFieldTypes = index.getIndexDetails().isOverridingKeyFieldTypes();
-        int numSecondaryKeys = ((Index.TextIndexDetails) index.getIndexDetails()).getKeyFieldNames().size();
+        int numSecondaryKeys = ((Index.IKeyFieldsIndexDetails) index.getIndexDetails()).getKeyFieldNames().size();
         if (isOverridingKeyFieldTypes && !enforcedItemType.equals(itemType)) {
             sourceOp = createCastOp(spec, dataset.getDatasetType(), index.isEnforced());
             spec.connect(new OneToOneConnectorDescriptor(spec), primaryScanOp, 0, sourceOp, 0);
@@ -275,7 +314,7 @@ public class SecondaryInvertedIndexOperationsHelper extends SecondaryTreeIndexOp
 
     private AbstractOperatorDescriptor createTokenizerOp(JobSpecification spec) {
         int docField = 0;
-        int numSecondaryKeys = ((Index.TextIndexDetails) index.getIndexDetails()).getKeyFieldNames().size();
+        int numSecondaryKeys = ((Index.IKeyFieldsIndexDetails) index.getIndexDetails()).getKeyFieldNames().size();
         int[] primaryKeyFields = new int[numPrimaryKeys + numFilterFields];
         for (int i = 0; i < primaryKeyFields.length; i++) {
             primaryKeyFields[i] = numSecondaryKeys + i;
@@ -293,8 +332,8 @@ public class SecondaryInvertedIndexOperationsHelper extends SecondaryTreeIndexOp
     protected ExternalSortOperatorDescriptor createSortOp(JobSpecification spec,
             IBinaryComparatorFactory[] secondaryComparatorFactories, RecordDescriptor secondaryRecDesc) {
         // Sort on token and primary keys.
-        int[] sortFields = new int[numTokenKeyPairFields];
-        for (int i = 0; i < numTokenKeyPairFields; i++) {
+        int[] sortFields = new int[tokenKeyPairComparatorFactories.length];
+        for (int i = 0; i < sortFields.length; i++) {
             sortFields[i] = i;
         }
         ExternalSortOperatorDescriptor sortOp = new ExternalSortOperatorDescriptor(spec, sortNumFrames, sortFields,

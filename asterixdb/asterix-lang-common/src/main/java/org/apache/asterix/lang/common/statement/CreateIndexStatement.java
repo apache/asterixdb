@@ -34,8 +34,10 @@ import org.apache.asterix.lang.common.expression.IndexedTypeExpression;
 import org.apache.asterix.lang.common.expression.RecordConstructor;
 import org.apache.asterix.lang.common.struct.Identifier;
 import org.apache.asterix.lang.common.util.DatasetDeclParametersUtil;
+import org.apache.asterix.lang.common.util.SparseVectorIndexDeclUtil;
 import org.apache.asterix.lang.common.util.VectorIndexDeclUtil;
 import org.apache.asterix.lang.common.visitor.base.ILangVisitor;
+import org.apache.asterix.om.vector.SparseVectorIndexParameters;
 import org.apache.asterix.om.vector.VectorIndexParameters;
 import org.apache.commons.lang3.tuple.Pair;
 import org.apache.hyracks.algebricks.common.utils.Triple;
@@ -61,6 +63,7 @@ public class CreateIndexStatement extends AbstractStatement {
 
     private final List<CreateIndexStatement.IndexedElement> includeElements;
     private final VectorIndexParameters vectorParameters;
+    private final SparseVectorIndexParameters sparseVectorParameters;
     private final String compressionScheme;
 
     public CreateIndexStatement(Namespace namespace, Identifier datasetName, Identifier indexName, IndexType indexType,
@@ -86,9 +89,20 @@ public class CreateIndexStatement extends AbstractStatement {
         // grammar rejects it on any other type.
         this.vectorParameters =
                 indexType == IndexType.VTREE ? VectorIndexDeclUtil.validateAndGetParameters(withObjectRecord) : null;
-        this.compressionScheme = indexType == IndexType.VTREE
-                ? DatasetDeclParametersUtil.validateAndGetVectorIndexCompressionScheme(withObjectRecord)
-                : DatasetDeclParametersUtil.validateAndGetIndexCompressionScheme(withObjectRecord);
+        this.sparseVectorParameters = indexType == IndexType.SPARSE_VECTOR ? SparseVectorIndexDeclUtil
+                .validateAndGetParameters(withObjectRecord, withClauseLocation(withObjectRecord)) : null;
+        if (indexType == IndexType.SPARSE_VECTOR) {
+            this.compressionScheme = null;
+        } else if (indexType == IndexType.VTREE) {
+            this.compressionScheme =
+                    DatasetDeclParametersUtil.validateAndGetVectorIndexCompressionScheme(withObjectRecord);
+        } else {
+            this.compressionScheme = DatasetDeclParametersUtil.validateAndGetIndexCompressionScheme(withObjectRecord);
+        }
+    }
+
+    private static SourceLocation withClauseLocation(RecordConstructor withObjectRecord) {
+        return withObjectRecord == null ? null : withObjectRecord.getSourceLocation();
     }
 
     public String getFullTextConfigName() {
@@ -166,6 +180,14 @@ public class CreateIndexStatement extends AbstractStatement {
      */
     public VectorIndexParameters getVectorParameters() {
         return vectorParameters;
+    }
+
+    /**
+     * The validated {@code WITH} parameters of a sparse vector index, never {@code null} for that index type;
+     * {@code null} for every other type.
+     */
+    public SparseVectorIndexParameters getSparseVectorParameters() {
+        return sparseVectorParameters;
     }
 
     @Override

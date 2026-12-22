@@ -385,6 +385,7 @@ public class OperatorDeepCopyVisitor implements ILogicalOperatorVisitor<ILogical
                 new IndexInsertDeleteUpsertOperator(op.getDataSourceIndex(), newPrimaryKeyExpressions,
                         newSecondaryKeyExpressions, newFilterExpression, newBeforeOpFilterExpression, op.getOperation(),
                         op.isBulkload(), op.getNumberOfAdditionalNonFilteringFields());
+        indexInsertDeleteOp.setNumberOfOrderingSecondaryKeys(op.getNumberOfOrderingSecondaryKeys());
         indexInsertDeleteOp.setAdditionalFilteringExpressions(newLSMComponentFilterExpressions);
         for (ILogicalPlan plan : op.getNestedPlans()) {
             indexInsertDeleteOp.getNestedPlans().add(OperatorManipulationUtil.deepCopy(plan, indexInsertDeleteOp));
