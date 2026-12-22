@@ -99,7 +99,9 @@ final class LazyCloudIOManager extends AbstractCloudIOManager {
     protected synchronized void downloadPartitions(boolean metadataNode, int metadataPartition)
             throws HyracksDataException {
         // Get the files in all relevant partitions from the cloud
-        Set<CloudFile> cloudFiles = cloudClient.listObjects(bucket, STORAGE_ROOT_DIR_NAME, IoUtil.NO_OP_FILTER).stream()
+        // a listing is safe to repeat, and nothing above this bootstrap step retries it
+        Set<CloudFile> cloudFiles = CloudRetryableRequestUtil
+                .run(() -> cloudClient.listObjects(bucket, STORAGE_ROOT_DIR_NAME, IoUtil.NO_OP_FILTER)).stream()
                 .filter(f -> partitions.contains(StoragePathUtil.getPartitionNumFromRelativePath(f.getPath())))
                 .collect(Collectors.toSet());
 
@@ -190,32 +192,38 @@ final class LazyCloudIOManager extends AbstractCloudIOManager {
 
     @Override
     public Set<FileReference> list(FileReference dir, FilenameFilter filter) throws HyracksDataException {
+        // a listing is safe to repeat, and the accessor adds no retry of its own
         return CloudRetryableRequestUtil.run(() -> accessor.doList(dir, filter));
     }
 
     @Override
     public boolean exists(FileReference fileRef) throws HyracksDataException {
-        return accessor.doExists(fileRef);
+        // an existence check is safe to repeat, and the accessor adds no retry of its own
+        return CloudRetryableRequestUtil.run(() -> accessor.doExists(fileRef));
     }
 
     @Override
     public long getSize(FileReference fileReference) throws HyracksDataException {
-        return accessor.doGetSize(fileReference);
+        // a size lookup is safe to repeat, and the accessor adds no retry of its own
+        return CloudRetryableRequestUtil.run(() -> accessor.doGetSize(fileReference));
     }
 
     @Override
     public byte[] readAllBytes(FileReference fileRef) throws HyracksDataException {
+        // a whole-object read is safe to repeat, and the accessor adds no retry of its own
         return CloudRetryableRequestUtil.run(() -> accessor.doReadAllBytes(fileRef));
     }
 
     @Override
     public void delete(FileReference fileRef) throws HyracksDataException {
-        CloudRetryableRequestUtil.run(() -> CloudRetryableRequestUtil.run(() -> accessor.doDelete(fileRef)));
+        // listing and deleting the same paths again is safe, and the accessor adds no retry of its own
+        CloudRetryableRequestUtil.run(() -> accessor.doDelete(fileRef));
         log("DELETE", fileRef);
     }
 
     @Override
     public void overwrite(FileReference fileRef, byte[] bytes) throws HyracksDataException {
+        // an overwrite replaces the object, so it is safe to repeat, and the accessor adds no retry of its own
         CloudRetryableRequestUtil.run(() -> accessor.doOverwrite(fileRef, bytes));
         log("WRITE", fileRef);
     }
