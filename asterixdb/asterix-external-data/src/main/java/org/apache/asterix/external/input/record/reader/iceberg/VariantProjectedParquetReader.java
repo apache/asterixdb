@@ -25,7 +25,9 @@ import java.util.List;
 import java.util.NoSuchElementException;
 
 import org.apache.asterix.external.util.iceberg.RequestedVariantPaths;
+import org.apache.asterix.external.util.iceberg.VariantBoundsEvaluator;
 import org.apache.asterix.external.util.iceberg.VariantProjectionPlan;
+import org.apache.asterix.external.util.iceberg.VariantRowGroupBounds;
 import org.apache.asterix.external.util.iceberg.VariantSchemaClipper;
 import org.apache.iceberg.Schema;
 import org.apache.iceberg.data.Record;
@@ -66,7 +68,9 @@ import org.apache.parquet.schema.Type;
  * <li>the split is applied through {@link ParquetReadOptions.Builder#withRange(long, long)}, exactly as Iceberg does;
  * <li>row groups are filtered by the same three public filters ({@link ParquetMetricsRowGroupFilter},
  * {@link ParquetDictionaryRowGroupFilter}, {@link ParquetBloomRowGroupFilter}) and are given the <em>unclipped</em>
- * projection, so row-group skipping decisions are identical to today's; and
+ * projection, so row-group skipping decisions are identical to today's, plus, when given one, a
+ * {@link VariantBoundsEvaluator} that skips row groups on the statistics of shredded sub-fields, which those filters
+ * cannot read; and
  * <li>the record loop skips/reads row groups and feeds page sources to the model the same way.
  * </ul>
  * Only {@link ParquetFileReader#setRequestedSchema} and {@link GenericParquetReaders#buildReader} receive the clipped
@@ -87,6 +91,8 @@ public final class VariantProjectedParquetReader implements CloseableIterable<Re
     private final long splitLength;
     private final boolean caseSensitive;
     private final VariantProjectionPlan plan;
+    /** Skips row groups on shredded sub-field statistics; {@code null} when there is no variant predicate to apply. */
+    private VariantBoundsEvaluator variantRowGroupFilter;
 
     /**
      * Whether position deletes will be applied to this read. Fixed at open time because it decides whether the
@@ -150,8 +156,23 @@ public final class VariantProjectedParquetReader implements CloseableIterable<Re
     public static VariantProjectedParquetReader open(org.apache.iceberg.io.InputFile input, Schema expectedSchema,
             Expression filter, long splitStart, long splitLength, boolean caseSensitive, VariantProjectionPlan plan,
             boolean applyPositionDeletes) throws IOException {
+        return open(input, expectedSchema, filter, splitStart, splitLength, caseSensitive, plan, applyPositionDeletes,
+                null);
+    }
+
+    /**
+     * As {@link #open(org.apache.iceberg.io.InputFile, Schema, Expression, long, long, boolean, VariantProjectionPlan,
+     * boolean)}, also skipping the row groups whose shredded sub-field statistics prove that no row matches
+     * {@code variantRowGroupFilter}.
+     *
+     * @param variantRowGroupFilter the scan's predicates on variant sub-fields, or {@code null} for none
+     */
+    public static VariantProjectedParquetReader open(org.apache.iceberg.io.InputFile input, Schema expectedSchema,
+            Expression filter, long splitStart, long splitLength, boolean caseSensitive, VariantProjectionPlan plan,
+            boolean applyPositionDeletes, VariantBoundsEvaluator variantRowGroupFilter) throws IOException {
         VariantProjectedParquetReader created = new VariantProjectedParquetReader(input, expectedSchema, filter,
                 splitStart, splitLength, caseSensitive, plan, applyPositionDeletes);
+        created.variantRowGroupFilter = variantRowGroupFilter;
         try {
             created.init();
         } catch (Exception e) {
@@ -232,27 +253,33 @@ public final class VariantProjectedParquetReader implements CloseableIterable<Re
 
         List<BlockMetaData> rowGroups = reader.getRowGroups();
         shouldSkip = new boolean[rowGroups.size()];
-        // Row-group filtering uses the UNCLIPPED projection, exactly as Iceberg does, so skipping decisions (and thus
-        // which rows are returned) are identical to the standard path.
-        if (filter != null && filter != Expressions.alwaysTrue()) {
-            ParquetMetricsRowGroupFilter statsFilter =
-                    new ParquetMetricsRowGroupFilter(expectedSchema, filter, caseSensitive);
-            ParquetDictionaryRowGroupFilter dictFilter =
-                    new ParquetDictionaryRowGroupFilter(expectedSchema, filter, caseSensitive);
-            ParquetBloomRowGroupFilter bloomFilter =
-                    new ParquetBloomRowGroupFilter(expectedSchema, filter, caseSensitive);
-            for (int i = 0; i < shouldSkip.length; i++) {
-                BlockMetaData rowGroup = rowGroups.get(i);
-                boolean shouldRead = statsFilter.shouldRead(projection, rowGroup)
-                        && dictFilter.shouldRead(projection, rowGroup, reader.getDictionaryReader(rowGroup))
-                        && bloomFilter.shouldRead(projection, rowGroup, reader.getBloomFilterDataReader(rowGroup));
-                shouldSkip[i] = !shouldRead;
-                if (shouldRead) {
-                    totalValues += rowGroup.getRowCount();
-                }
-            }
-        } else {
-            for (BlockMetaData rowGroup : rowGroups) {
+        // Row-group filtering uses the UNCLIPPED projection, exactly as Iceberg does, so its skipping decisions are
+        // identical to the standard path's.
+        boolean icebergFilter = filter != null && filter != Expressions.alwaysTrue();
+        ParquetMetricsRowGroupFilter statsFilter = null;
+        ParquetDictionaryRowGroupFilter dictFilter = null;
+        ParquetBloomRowGroupFilter bloomFilter = null;
+        if (icebergFilter) {
+            statsFilter = new ParquetMetricsRowGroupFilter(expectedSchema, filter, caseSensitive);
+            dictFilter = new ParquetDictionaryRowGroupFilter(expectedSchema, filter, caseSensitive);
+            bloomFilter = new ParquetBloomRowGroupFilter(expectedSchema, filter, caseSensitive);
+        }
+        // Iceberg's filters cannot read a shredded sub-field's statistics (they answer "might match" for an extract
+        // term), so the variant predicates are checked here, against the same statistics a native column's would be.
+        // Skipping more row groups than the standard path changes no result: a row group is skipped only when its
+        // statistics prove that no row in it matches, and the engine applies the predicate to every row it reads.
+        // Only for a file that carries field ids: fallback ids are positional and need not be the table's, so a
+        // sub-field could be looked up in the wrong column.
+        VariantRowGroupBounds variantBounds = variantRowGroupFilter != null && ParquetSchemaUtil.hasIds(fileSchema)
+                ? new VariantRowGroupBounds(expectedSchema, fileSchema) : null;
+        for (int i = 0; i < shouldSkip.length; i++) {
+            BlockMetaData rowGroup = rowGroups.get(i);
+            // The variant check first: it reads only the footer, while the dictionary and bloom checks may read pages.
+            boolean shouldRead =
+                    (variantBounds == null || variantMightMatch(variantBounds, rowGroup, i)) && (!icebergFilter
+                            || icebergMightMatch(statsFilter, dictFilter, bloomFilter, projection, rowGroup));
+            shouldSkip[i] = !shouldRead;
+            if (shouldRead) {
                 totalValues += rowGroup.getRowCount();
             }
         }
@@ -276,6 +303,18 @@ public final class VariantProjectedParquetReader implements CloseableIterable<Re
 
         // The narrowed physical schema: only these column chunks are fetched.
         reader.setRequestedSchema(clippedProjection);
+    }
+
+    private boolean variantMightMatch(VariantRowGroupBounds bounds, BlockMetaData rowGroup, int index) {
+        return variantRowGroupFilter.mightMatch(bounds.of(rowGroup), "row group " + index);
+    }
+
+    private boolean icebergMightMatch(ParquetMetricsRowGroupFilter statsFilter,
+            ParquetDictionaryRowGroupFilter dictFilter, ParquetBloomRowGroupFilter bloomFilter, MessageType projection,
+            BlockMetaData rowGroup) {
+        return statsFilter.shouldRead(projection, rowGroup)
+                && dictFilter.shouldRead(projection, rowGroup, reader.getDictionaryReader(rowGroup))
+                && bloomFilter.shouldRead(projection, rowGroup, reader.getBloomFilterDataReader(rowGroup));
     }
 
     /**

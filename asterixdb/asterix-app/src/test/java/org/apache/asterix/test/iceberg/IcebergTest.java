@@ -1451,9 +1451,10 @@ public class IcebergTest {
      * repeats rows when advancing between them. The queries assert aggregates over the whole file, so a single
      * duplicated or missing row changes the answer.</li>
      * <li><b>Row-group skipping.</b> A predicate on the real {@code id} column binds against the Iceberg schema and
-     * reaches the metrics row-group filter, so groups outside its range are skipped rather than decoded. A predicate
-     * on a shredded variant sub-field cannot do this — {@code iceberg-parquet} has no extract-term support in its
-     * row-group filters — which is why this fixture filters on {@code id}.</li>
+     * reaches the metrics row-group filter, so groups outside its range are skipped rather than decoded.
+     * {@code iceberg-parquet} has no extract-term support in its row-group filters, so a predicate on a shredded
+     * variant sub-field ({@code bucket}, {@code name}) is skipped on by our own check of the {@code typed_value}
+     * statistics instead; the suite runs those queries with that check on and off.</li>
      * </ul>
      * No deletes, so the read takes the variant-pruned path rather than the delete-aware one.
      */

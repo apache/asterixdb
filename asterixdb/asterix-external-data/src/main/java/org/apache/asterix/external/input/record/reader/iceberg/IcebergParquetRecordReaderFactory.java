@@ -97,6 +97,10 @@ public class IcebergParquetRecordReaderFactory implements IIcebergRecordReaderFa
     // Shipped to the readers so that they read the planned files without loading the table from the catalog again
     private Schema schemaAtSnapshot;
     private IcebergFileIoDescriptor fileIoDescriptor;
+    // The scan's predicates on shredded variant sub-fields and the temporal options they were rewritten with, shipped
+    // so the readers can skip row groups on them; null when there are none or that pruning is off
+    private Expression variantRowGroupFilter;
+    private TemporalReadOptions temporalOptions;
     private Map<String, String> originalConfiguration;
     private Map<String, String> catalogProperties;
 
@@ -151,7 +155,8 @@ public class IcebergParquetRecordReaderFactory implements IIcebergRecordReaderFa
             int partition = context.getPartition();
             return new IcebergFileRecordReader(partitionWorkLoadsBasedOnSize.get(partition).getFileScanTasks(),
                     projectedSchema, schemaAtSnapshot, fileIoDescriptor, deleteCache(),
-                    new HashMap<>(originalConfiguration), context.getTaskContext().getWarningCollector());
+                    new HashMap<>(originalConfiguration), context.getTaskContext().getWarningCollector(),
+                    variantRowGroupFilter, temporalOptions);
         } catch (Exception e) {
             throw HyracksDataException.create(e);
         }
@@ -174,6 +179,18 @@ public class IcebergParquetRecordReaderFactory implements IIcebergRecordReaderFa
         return Boolean.parseBoolean(
                 originalConfiguration.getOrDefault(ExternalDataConstants.IcebergOptions.VARIANT_STATS_PUSHDOWN,
                         Boolean.toString(ExternalDataConstants.IcebergOptions.DEFAULT_VARIANT_STATS_PUSHDOWN)));
+    }
+
+    /**
+     * Whether the readers may also skip row groups using the column-chunk statistics of a shredded VARIANT sub-field.
+     * Default on. It applies only within {@code variantStatsPushdown}, which produces the predicates it checks, and only
+     * to files read through the variant-projected path. A switch of its own because it trusts the statistics of each
+     * row group written by whatever engine wrote the file, not only the manifest Iceberg wrote.
+     */
+    private boolean isVariantRowGroupStatsPushdownEnabled() {
+        return Boolean.parseBoolean(originalConfiguration.getOrDefault(
+                ExternalDataConstants.IcebergOptions.VARIANT_ROW_GROUP_STATS_PUSHDOWN,
+                Boolean.toString(ExternalDataConstants.IcebergOptions.DEFAULT_VARIANT_ROW_GROUP_STATS_PUSHDOWN)));
     }
 
     /**
@@ -329,7 +346,8 @@ public class IcebergParquetRecordReaderFactory implements IIcebergRecordReaderFa
                             icebergFilter.getFilterPathSegments(), icebergFilter.getLiteralKinds(), temporalOptions);
                 }
                 // TODO(iceberg-15384): remove this whole extract/non-extract split, the includeColumnStats call and
-                // the per-task evaluation loop below, and simply do scan.filter(filterExpression), once
+                // the per-task evaluation loop below (but keep handing the extract predicate to the readers for
+                // row-group skipping, see VariantBoundsEvaluator), and simply do scan.filter(filterExpression), once
                 // https://github.com/apache/iceberg/pull/15384 ships. It fixes both blockers: ExpressionUtil.describe
                 // throwing on extract terms (which makes planFiles() fail while logging the filter) and
                 // InclusiveMetricsEvaluator reading variant manifest bounds with the wrong byte order. Pushing the
@@ -369,6 +387,12 @@ public class IcebergParquetRecordReaderFactory implements IIcebergRecordReaderFa
             // manifest (wrong byte order; apache/iceberg PR #15384).
             VariantBoundsEvaluator variantEvaluator = variantFilter == null ? null
                     : new VariantBoundsEvaluator(schemaAtSnapshot, variantFilter, warningCollector, temporalOptions);
+            if (variantFilter != null && isVariantRowGroupStatsPushdownEnabled()) {
+                // The same predicates, checked by the readers against each row group's statistics, which Iceberg's
+                // own row-group filter cannot read for a variant sub-field.
+                this.variantRowGroupFilter = variantFilter;
+                this.temporalOptions = temporalOptions;
+            }
             List<FileScanTask> plannedTasks = new ArrayList<>();
             try (CloseableIterable<FileScanTask> tasks = scan.planFiles()) {
                 for (FileScanTask task : tasks) {

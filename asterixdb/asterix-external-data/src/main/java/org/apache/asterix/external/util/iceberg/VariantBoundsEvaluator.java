@@ -104,6 +104,11 @@ import org.apache.logging.log4j.Logger;
  * </ul>
  * Note that {@link VariantSchemaClipper}, {@link RequestedVariantPaths}, {@link VariantProjectionPlan} and the
  * projected Parquet reader are <em>not</em> affected: they implement column projection, which #15384 does not address.
+ * <p>
+ * <b>Row groups.</b> The same evaluation also skips row groups, on {@link VariantRowGroupBounds}. That use is not
+ * covered by #15384: Iceberg's {@code ParquetMetricsRowGroupFilter} answers "might match" for every extract term
+ * (1.12.0). Until Iceberg evaluates extract terms on row-group statistics, keep the comparison logic and
+ * {@link Bounds} when removing the manifest workaround, and keep handing the variant predicate to the readers.
  */
 public final class VariantBoundsEvaluator {
 
@@ -152,38 +157,49 @@ public final class VariantBoundsEvaluator {
      *         {@code false} only when the manifest bounds prove that it cannot.
      */
     public boolean mightMatch(ContentFile<?> file) {
+        return mightMatch(new ManifestBounds(file), LogRedactionUtil.userData(file.location()));
+    }
+
+    /**
+     * Same decision as {@link #mightMatch(ContentFile)}, against any source of per-sub-field bounds, such as the
+     * column-chunk statistics of one Parquet row group ({@link VariantRowGroupBounds}).
+     *
+     * @param where names the file or row group for the debug log only
+     * @return {@code true} if the scope the bounds describe might contain a matching row, and {@code false} only when
+     *         the bounds prove that it cannot
+     */
+    public boolean mightMatch(Bounds bounds, String where) {
         try {
-            return eval(expression, file);
+            return eval(expression, bounds);
         } catch (RuntimeException e) {
             // A pure backstop: unlike the bound-decoding catch below, NO reachable thrower is known here. Every step of
             // eval is null- and type-guarded, and the one Iceberg call that can throw on an unexpected shape
             // (VariantValue.asObject) is guarded by an explicit type check. It is kept because the alternative is that
             // an unforeseen bug in bounds evaluation fails the query outright, when this is only an optimization —
             // "might match" costs a read. If this ever fires, the log is the only trace, hence logging the cause.
-            LOGGER.debug("variant bounds evaluation failed for {}; keeping the file",
-                    LogRedactionUtil.userData(file.location()), e);
+            LOGGER.debug("variant bounds evaluation failed for {}; keeping it", where, e);
             warnBoundsNotEvaluated(String.join(", ", VariantPredicateRewriter.extractTermColumns(expression)));
             return true;
         }
     }
 
-    private boolean eval(Expression expr, ContentFile<?> file) {
+    private boolean eval(Expression expr, Bounds bounds) {
         if (expr instanceof And) {
             And and = (And) expr;
             // Either side proving "cannot match" is enough to skip the file.
-            return eval(and.left(), file) && eval(and.right(), file);
+            return eval(and.left(), bounds) && eval(and.right(), bounds);
         } else if (expr instanceof Or) {
             Or or = (Or) expr;
-            return eval(or.left(), file) || eval(or.right(), file);
+            return eval(or.left(), bounds) || eval(or.right(), bounds);
         } else if (expr instanceof Not) {
             return true; // not modelled; keep
         } else if (expr instanceof UnboundPredicate) {
-            return evalPredicate((UnboundPredicate<?>) expr, file);
+            return evalPredicate((UnboundPredicate<?>) expr, bounds);
         }
         return true; // alwaysTrue/alwaysFalse and bound predicates: not our concern
     }
 
-    private boolean evalPredicate(UnboundPredicate<?> predicate, ContentFile<?> file) {
+    private boolean evalPredicate(UnboundPredicate<?> predicate, Bounds bounds) {
         if (!(predicate.term() instanceof UnboundExtract)) {
             // Not an extract term, so there are no sub-field bounds to consult and the file is kept. Two shapes reach
             // here: an ordinary column predicate, which Iceberg's own planning already applied; and a variant
@@ -204,8 +220,8 @@ public final class VariantBoundsEvaluator {
         if (boundKey == null) {
             return true;
         }
-        VariantValue lowerBound = boundValue(file.lowerBounds(), column.name(), column.fieldId(), boundKey);
-        VariantValue upperBound = boundValue(file.upperBounds(), column.name(), column.fieldId(), boundKey);
+        VariantValue lowerBound = bounds.lower(column, extract.path(), boundKey);
+        VariantValue upperBound = bounds.upper(column, extract.path(), boundKey);
         Type literalType = extract.type();
         Object lower = comparableBound(lowerBound, literalType);
         Object upper = comparableBound(upperBound, literalType);
@@ -263,6 +279,43 @@ public final class VariantBoundsEvaluator {
                 // NOT_EQ can only be excluded when every value equals the literal, and nulls make that unsafe to
                 // infer from bounds alone. Other operators are not modelled.
                 return true;
+        }
+    }
+
+    /**
+     * Where the lower and upper bounds of a shredded sub-field come from: a data file's manifest entry, or one row
+     * group's column-chunk statistics. Either method returns {@code null} when it has no bound it can vouch for, which
+     * keeps the file or row group. A non-null bound is a promise that <em>every</em> value of the sub-field in that
+     * scope that a predicate on it can match lies on the right side of it.
+     */
+    public interface Bounds {
+        /**
+         * @param column   the variant column, as found in the evaluator's schema
+         * @param dotPath  the extract term's path, as {@code $.a.b}
+         * @param boundKey the same path in the manifest's bound-key form, as {@code $['a']['b']}
+         */
+        VariantValue lower(NestedField column, String dotPath, String boundKey);
+
+        /** @see #lower */
+        VariantValue upper(NestedField column, String dotPath, String boundKey);
+    }
+
+    /** Bounds read from a data file's manifest entry. */
+    private final class ManifestBounds implements Bounds {
+        private final ContentFile<?> file;
+
+        private ManifestBounds(ContentFile<?> file) {
+            this.file = file;
+        }
+
+        @Override
+        public VariantValue lower(NestedField column, String dotPath, String boundKey) {
+            return boundValue(file.lowerBounds(), column.name(), column.fieldId(), boundKey);
+        }
+
+        @Override
+        public VariantValue upper(NestedField column, String dotPath, String boundKey) {
+            return boundValue(file.upperBounds(), column.name(), column.fieldId(), boundKey);
         }
     }
 
