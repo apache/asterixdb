@@ -22,6 +22,7 @@ package org.apache.hyracks.storage.am.common;
 import java.util.Random;
 
 import org.apache.hyracks.api.exceptions.HyracksDataException;
+import org.apache.hyracks.api.util.ExceptionUtils;
 import org.apache.hyracks.dataflow.common.data.accessors.ITupleReference;
 import org.apache.hyracks.storage.am.common.TestOperationSelector.TestOperation;
 import org.apache.hyracks.storage.am.common.datagen.DataGenThread;
@@ -36,6 +37,8 @@ public abstract class AbstractIndexTestWorker extends Thread implements ITreeInd
     private final DataGenThread dataGen;
     private final TestOperationSelector opSelector;
     private final int numBatches;
+
+    private Throwable failure;
 
     protected IIndexAccessor indexAccessor;
 
@@ -55,15 +58,34 @@ public abstract class AbstractIndexTestWorker extends Thread implements ITreeInd
         try {
             for (int i = 0; i < numBatches; i++) {
                 TupleBatch batch = dataGen.getBatch();
-                for (int j = 0; j < batch.size(); j++) {
-                    TestOperation op = opSelector.getOp(rnd.nextInt());
-                    ITupleReference tuple = batch.get(j);
-                    performOp(tuple, op);
+                try {
+                    // Keep draining batches after a failure. Otherwise, the data generator and the other workers hang.
+                    if (failure == null) {
+                        performOps(batch);
+                    }
+                } catch (Throwable th) {
+                    failure = th;
+                } finally {
+                    dataGen.releaseBatch(batch);
                 }
-                dataGen.releaseBatch(batch);
             }
-        } catch (Exception e) {
-            e.printStackTrace();
+        } catch (InterruptedException e) {
+            failure = ExceptionUtils.suppress(failure, e);
+        }
+    }
+
+    /**
+     * @return what made this worker fail, or null if it did not fail. To be called after joining this worker.
+     */
+    public Throwable getFailure() {
+        return failure;
+    }
+
+    private void performOps(TupleBatch batch) throws HyracksDataException {
+        for (int i = 0; i < batch.size(); i++) {
+            TestOperation op = opSelector.getOp(rnd.nextInt());
+            ITupleReference tuple = batch.get(i);
+            performOp(tuple, op);
         }
     }
 
