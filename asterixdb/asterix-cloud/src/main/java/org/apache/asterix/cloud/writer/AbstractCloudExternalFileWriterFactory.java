@@ -92,7 +92,6 @@ abstract class AbstractCloudExternalFileWriterFactory<T extends Throwable> imple
 
     @Override
     public final void validate(IApplicationContext appCtx) throws AlgebricksException {
-        ICloudClient testClient = createCloudClient(appCtx);
         String bucket = configuration.get(ExternalDataConstants.CONTAINER_NAME_FIELD_NAME);
 
         if (bucket == null || bucket.isEmpty()) {
@@ -100,6 +99,7 @@ abstract class AbstractCloudExternalFileWriterFactory<T extends Throwable> imple
                     ExternalDataConstants.CONTAINER_NAME_FIELD_NAME);
         }
 
+        ICloudClient testClient = createCloudClient(appCtx);
         try {
             doValidate(testClient, bucket);
         } catch (Throwable e) {
@@ -113,6 +113,17 @@ abstract class AbstractCloudExternalFileWriterFactory<T extends Throwable> imple
                 throw algebricksException;
             }
             throw CompilationException.create(ErrorCode.EXTERNAL_SINK_ERROR, e, getMessageOrToString(e));
+        } finally {
+            // the client holds shared credentials until closed
+            closeTestClient(testClient);
+        }
+    }
+
+    private static void closeTestClient(ICloudClient testClient) {
+        try {
+            testClient.close();
+        } catch (Throwable th) {
+            LOGGER.warn("failed to close the client used to validate the sink", th);
         }
     }
 
