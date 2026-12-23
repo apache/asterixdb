@@ -53,7 +53,8 @@ abstract class AbstractCloudExternalFileWriterFactory<T extends Throwable> imple
     protected final SourceLocation pathSourceLocation;
     protected final String staticPath;
     protected final int writeBufferSize;
-    protected transient ICloudClient cloudClient;
+    private transient ICloudClient cloudClient;
+    private transient int cloudClientBorrowers;
 
     AbstractCloudExternalFileWriterFactory(ExternalFileWriterConfiguration externalConfig) {
         configuration = externalConfig.getConfiguration();
@@ -78,16 +79,47 @@ abstract class AbstractCloudExternalFileWriterFactory<T extends Throwable> imple
      */
     abstract Optional<T> getSdkException(Throwable ex);
 
-    final void buildClient(IApplicationContext appCtx) throws HyracksDataException {
-        try {
-            synchronized (this) {
-                if (cloudClient == null) {
-                    cloudClient = createCloudClient(appCtx);
-                }
+    /**
+     * @param appCtx application context
+     * @return a lender of this factory's client, which the writers of this factory share
+     */
+    final ICloudClientLender clientLender(IApplicationContext appCtx) {
+        return new ICloudClientLender() {
+            @Override
+            public ICloudClient borrow() throws HyracksDataException {
+                return borrowClient(appCtx);
             }
-        } catch (CompilationException e) {
-            throw HyracksDataException.create(e);
+
+            @Override
+            public void giveBack() {
+                giveBackClient();
+            }
+        };
+    }
+
+    private synchronized ICloudClient borrowClient(IApplicationContext appCtx) throws HyracksDataException {
+        if (cloudClient == null) {
+            try {
+                cloudClient = createCloudClient(appCtx);
+            } catch (CompilationException e) {
+                throw HyracksDataException.create(e);
+            }
         }
+        cloudClientBorrowers++;
+        return cloudClient;
+    }
+
+    private void giveBackClient() {
+        ICloudClient lastBorrowed;
+        synchronized (this) {
+            if (--cloudClientBorrowers > 0) {
+                return;
+            }
+            lastBorrowed = cloudClient;
+            cloudClient = null;
+        }
+        // the client holds shared credentials until closed
+        closeClient(lastBorrowed);
     }
 
     @Override
@@ -115,15 +147,15 @@ abstract class AbstractCloudExternalFileWriterFactory<T extends Throwable> imple
             throw CompilationException.create(ErrorCode.EXTERNAL_SINK_ERROR, e, getMessageOrToString(e));
         } finally {
             // the client holds shared credentials until closed
-            closeTestClient(testClient);
+            closeClient(testClient);
         }
     }
 
-    private static void closeTestClient(ICloudClient testClient) {
+    private static void closeClient(ICloudClient client) {
         try {
-            testClient.close();
+            client.close();
         } catch (Throwable th) {
-            LOGGER.warn("failed to close the client used to validate the sink", th);
+            LOGGER.warn("failed to close the sink's cloud client", th);
         }
     }
 

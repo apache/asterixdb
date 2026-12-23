@@ -52,6 +52,7 @@ import java.util.regex.Pattern;
 
 import org.apache.asterix.common.api.IApplicationContext;
 import org.apache.asterix.common.config.ExternalProperties;
+import org.apache.asterix.common.exceptions.CompilationException;
 import org.apache.asterix.common.external.AwsAssumeRoleFailureReason;
 import org.apache.asterix.common.external.IExternalStatsTracker;
 import org.apache.asterix.external.util.aws.AwsUtils.CloseableAwsClients;
@@ -188,6 +189,17 @@ public class AwsCredentialsCacheTest {
 
         assertEquals("ASIA2", resolve(roleConfiguration(LINK, "secret")).accessKeyId());
         assertEquals(2, assumeRoles.get());
+    }
+
+    @Test
+    public void testClientThatFailsToBuildReleasesItsCredentials() throws Exception {
+        AwsCredentialsCache.setIdleTimeout(Duration.ZERO);
+        Map<String, String> configuration = roleConfiguration(LINK, "secret");
+        // read after the credentials are taken, so the build fails while it holds them
+        configuration.put(S3Constants.CHECKSUM_BEHAVIOR_FIELD_NAME, "not-a-behavior");
+        assertThrows(CompilationException.class, () -> S3Utils.buildClient(appCtx(), configuration));
+        AwsCredentialsCache.evictIdle();
+        assertEquals(0, AwsCredentialsCache.size());
     }
 
     @Test
