@@ -117,7 +117,8 @@ public class JSONUtil {
             case '\t':
                 return "\\t";
             default:
-                return null;
+                // JSON allows no other control character unescaped (RFC 8259, section 7)
+                return c < 0x20 ? String.format("\\u%04x", (int) c) : null;
         }
     }
 
