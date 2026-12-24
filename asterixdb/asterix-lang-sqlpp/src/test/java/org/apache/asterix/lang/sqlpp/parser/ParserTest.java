@@ -84,6 +84,39 @@ public class ParserTest {
     }
 
     @Test
+    public void testSelectValueWithSeveralExpressions() throws Exception {
+        String[] queries = { "SELECT VALUE d.id, d.name FROM Districts d;", "SELECT RAW d.id, d.name FROM Districts d;",
+                "SELECT ELEMENT d.id, d.name FROM Districts d;", "SELECT DISTINCT VALUE d.id, d.name FROM Districts d;",
+                "FROM Districts d SELECT VALUE d.id, d.name;",
+                "SELECT VALUE (SELECT VALUE d.id, d.name FROM Districts d);" };
+        IParserFactory factory = new SqlppParserFactory(new NamespaceResolver(false));
+        for (String query : queries) {
+            IParser parser = factory.createParser(query);
+            try {
+                parser.parse();
+                Assert.fail("Expected a parse error for: " + query);
+            } catch (CompilationException e) {
+                Assert.assertTrue(query + ": " + e.getMessage(),
+                        e.getMessage().contains("can only return a single expression"));
+            }
+        }
+    }
+
+    @Test
+    public void testSelectValueFollowedByCommaInOtherClauses() throws Exception {
+        String[] queries =
+                { "SELECT VALUE d FROM Districts d, Regions r;", "SELECT VALUE [d.id, d.name] FROM Districts d;",
+                        "SELECT VALUE {'id': d.id, 'name': d.name} FROM Districts d;",
+                        "SELECT VALUE d FROM Districts d LET a = 1, b = 2;",
+                        "SELECT VALUE d FROM Districts d GROUP BY d.a, d.b;",
+                        "SELECT VALUE d FROM Districts d ORDER BY d.a, d.b;", "SELECT VALUE [(SELECT VALUE 1), 2];" };
+        IParserFactory factory = new SqlppParserFactory(new NamespaceResolver(false));
+        for (String query : queries) {
+            factory.createParser(query).parse();
+        }
+    }
+
+    @Test
     public void testEmptyStatement() throws Exception {
         String query = "";
         IParserFactory factory = new SqlppParserFactory(new NamespaceResolver(false));
