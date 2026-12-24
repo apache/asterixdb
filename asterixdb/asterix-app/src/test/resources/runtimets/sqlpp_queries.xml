@@ -16507,6 +16507,13 @@
         <output-dir compare="Clean-JSON">warnings-limit</output-dir>
       </compilation-unit>
     </test-case>
+    <test-case FilePath="warnings" check-warnings="true">
+      <compilation-unit name="collection-name-as-field">
+        <output-dir compare="Text">collection-name-as-field</output-dir>
+        <expected-warn>ASX1275: dept_view is resolved as a field of emp_view, not as the collection dept_view. To use the collection, add it to the FROM clause (in line 25, at column 49)</expected-warn>
+        <expected-warn>ASX1275: dept is resolved as a field of e, not as the collection dept. To use the collection, add it to the FROM clause (in line 25, at column 48)</expected-warn>
+      </compilation-unit>
+    </test-case>
   </test-group>
   <test-group name="nonpure">
     <test-case FilePath="nonpure">
