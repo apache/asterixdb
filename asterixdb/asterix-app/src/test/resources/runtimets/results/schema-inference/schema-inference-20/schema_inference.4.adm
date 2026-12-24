@@ -1,0 +1,1 @@
+{ "v": { "type": "number" }, "w": { "type": "number" }, "x": { "oneOf": [ { "type": "number" }, { "type": "string" } ] }, "s": { "type": "string" }, "l": { "type": "array", "items": { "oneOf": [ { "type": "integer" }, { "type": "string" } ] } }, "b": { "type": "array", "items": { "type": "string" } } }

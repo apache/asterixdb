@@ -53,6 +53,7 @@ import org.apache.asterix.column.util.SchemaJSONBuilderVisitor;
 import org.apache.asterix.column.values.IColumnValuesWriter;
 import org.apache.asterix.column.values.IColumnValuesWriterFactory;
 import org.apache.asterix.column.values.writer.AbstractColumnValuesWriter;
+import org.apache.asterix.common.config.StorageProperties.Option;
 import org.apache.asterix.om.dictionary.AbstractFieldNamesDictionary;
 import org.apache.asterix.om.dictionary.IFieldNamesDictionary;
 import org.apache.asterix.om.types.ARecordType;
@@ -77,6 +78,8 @@ import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
  */
 public class FlushColumnMetadata extends AbstractColumnMetadata {
     private static final Logger LOGGER = LogManager.getLogger();
+    private static final CollapseDetectorSettings COLLAPSE_DISABLED = new CollapseDetectorSettings(
+            o -> o == Option.STORAGE_COLUMN_COLLAPSE_ENABLED ? Boolean.FALSE : o.defaultValue());
     public final IntOpenHashSet orderedColumns;
     protected final Map<AbstractSchemaNestedNode, RunLengthIntArray> definitionLevels;
     private final Mutable<IColumnWriteMultiPageOp> multiPageOpRef;
@@ -87,6 +90,7 @@ public class FlushColumnMetadata extends AbstractColumnMetadata {
     protected final List<IColumnValuesWriter> columnWriters;
     private final ArrayBackedValueStorage serializedMetadata;
     private final ArrayBackedValueStorage tempSerializedMetadata;
+    private final ArrayBackedValueStorage serializedFieldNamesDictionary;
     private final PathInfoSerializer pathInfoSerializer;
     protected final IntArrayList nullWriterIndexes;
     private final boolean metaContainsKeys;
@@ -148,6 +152,7 @@ public class FlushColumnMetadata extends AbstractColumnMetadata {
         serializedMetadata = new ArrayBackedValueStorage();
         tempSerializedMetadata = new ArrayBackedValueStorage();
         schemaEvolved = false;
+        serializedFieldNamesDictionary = new ArrayBackedValueStorage();
         changed = true;
         serializeColumnsMetadata();
         swapSerializedColumnsMetadata();
@@ -180,7 +185,40 @@ public class FlushColumnMetadata extends AbstractColumnMetadata {
         this.serializedMetadata = serializedMetadata;
         this.tempSerializedMetadata = new ArrayBackedValueStorage();
         this.schemaEvolved = false;
+        serializedFieldNamesDictionary = new ArrayBackedValueStorage();
         changed = false;
+    }
+
+    public FlushColumnMetadata(Mutable<IColumnWriteMultiPageOp> multiPageOpRef, ObjectSchemaNode root,
+            Map<AbstractSchemaNestedNode, RunLengthIntArray> definitionLevels,
+            IFieldNamesDictionary fieldNamesDictionary, IColumnValuesWriterFactory columnWriterFactory) {
+        super(null, null, 0);
+        this.multiPageOpRef = multiPageOpRef;
+        // Only reads and merges schemas, never flushes: an armed detector would mark nodes collapsed that no map backs
+        this.collapseDetectorSettings = COLLAPSE_DISABLED;
+        this.columnWriterFactory = columnWriterFactory;
+        this.orderedColumns = new IntOpenHashSet();
+        this.definitionLevels = definitionLevels;
+        this.columnWriters = new ArrayList<>();
+        level = -1;
+        repeated = 0;
+        if (fieldNamesDictionary == null) {
+            this.fieldNamesDictionary = AbstractFieldNamesDictionary.create();
+        } else {
+            this.fieldNamesDictionary = fieldNamesDictionary;
+        }
+        this.root = root;
+        this.metaRoot = null;
+        this.metaContainsKeys = false;
+        pathInfoSerializer = new PathInfoSerializer();
+        nullWriterIndexes = new IntArrayList();
+        //Add definition levels for the root
+        addDefinitionLevelsAndGet(root);
+        serializedMetadata = new ArrayBackedValueStorage();
+        tempSerializedMetadata = new ArrayBackedValueStorage();
+        schemaEvolved = false;
+        serializedFieldNamesDictionary = new ArrayBackedValueStorage();
+        changed = true;
     }
 
     public IFieldNamesDictionary getFieldNamesDictionary() {
@@ -380,7 +418,6 @@ public class FlushColumnMetadata extends AbstractColumnMetadata {
     public void init(IColumnWriteMultiPageOp multiPageOp) throws HyracksDataException {
         flushNumber++;
         multiPageOpRef.setValue(multiPageOp);
-
         //Reset writer for the first write
         for (int i = 0; i < columnWriters.size(); i++) {
             columnWriters.get(i).reset();
