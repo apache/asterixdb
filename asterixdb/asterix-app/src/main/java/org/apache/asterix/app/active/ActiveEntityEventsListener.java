@@ -325,6 +325,7 @@ public abstract class ActiveEntityEventsListener implements IActiveEntityControl
                     (List<String>) messageBroker.sendSyncRequestToNCs(reqId, ncs, requests, timeout, false);
             stats = formatStats(responses);
             statsTimestamp = System.currentTimeMillis();
+            isFetchingStats = false;
             notifySubscribers(statsUpdatedEvent);
         } catch (Exception e) {
             throw HyracksDataException.create(e);
