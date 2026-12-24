@@ -79,7 +79,7 @@
     <netty.version>4.2.22.Final</netty.version>
     <netty.tcnative.version>2.0.87.Final</netty.tcnative.version>
     <asm.version>9.11.1</asm.version>
-    <awsjavasdk.version>2.61.6</awsjavasdk.version>
+    <awsjavasdk.version>2.61.7</awsjavasdk.version>
 
     <!-- keep in sync with asterixdb/pom.xml -->
     <google-cloud-storage.version>2.82.0</google-cloud-storage.version>
