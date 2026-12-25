@@ -75,8 +75,7 @@ public class PartitionedLSMInvertedIndex extends LSMInvertedIndex {
         return InvertedIndexUtils.createPartitionedInMemoryBTreeInvertedindex(virtualBufferCache,
                 virtualFreePageManager, invListTypeTraits, invListCmpFactories, tokenTypeTraits, tokenCmpFactories,
                 tokenizerFactory, fullTextConfigEvaluatorFactory,
-                ioManager.resolveAbsolutePath(fileManager.getBaseDir() + "_virtual_vocab_" + id), nullTypeTraits,
-                nullIntrospector);
+                fileManager.getBaseDir().getWithSuffix("_virtual_vocab_" + id), nullTypeTraits, nullIntrospector);
     }
 
 }

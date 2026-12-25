@@ -47,7 +47,7 @@ public class SecondaryIndexOperationTrackerFactory implements ILSMOperationTrack
     public ILSMOperationTracker getOperationTracker(INCServiceContext ctx, IResource resource) {
         IDatasetLifecycleManager dslcManager =
                 ((INcApplicationContext) ctx.getApplicationContext()).getDatasetLifecycleManager();
-        int partition = StoragePathUtil.getPartitionNumFromRelativePath(resource.getPath());
+        int partition = StoragePathUtil.requirePartitionNum(resource.getPath());
         return new BaseOperationTracker(datasetId, dslcManager.getDatasetInfo(datasetId), partition);
     }
 
