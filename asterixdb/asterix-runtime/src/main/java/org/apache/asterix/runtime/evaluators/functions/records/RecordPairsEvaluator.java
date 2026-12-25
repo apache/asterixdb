@@ -27,14 +27,13 @@ import org.apache.asterix.builders.OrderedListBuilder;
 import org.apache.asterix.builders.RecordBuilder;
 import org.apache.asterix.dataflow.data.nontagged.serde.AObjectSerializerDeserializer;
 import org.apache.asterix.om.base.AString;
-import org.apache.asterix.om.pointables.ARecordVisitablePointable;
 import org.apache.asterix.om.pointables.base.DefaultOpenFieldType;
-import org.apache.asterix.om.pointables.base.IVisitablePointable;
 import org.apache.asterix.om.types.AOrderedListType;
 import org.apache.asterix.om.types.ARecordType;
 import org.apache.asterix.om.types.ATypeTag;
 import org.apache.hyracks.algebricks.runtime.base.IScalarEvaluator;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
+import org.apache.hyracks.data.std.api.IPointable;
 import org.apache.hyracks.data.std.util.ArrayBackedValueStorage;
 
 class RecordPairsEvaluator extends AbstractRecordPairsEvaluator {
@@ -51,12 +50,13 @@ class RecordPairsEvaluator extends AbstractRecordPairsEvaluator {
     private final ArrayBackedValueStorage nameStorage = new ArrayBackedValueStorage();
     private final ArrayBackedValueStorage valueStorage = new ArrayBackedValueStorage();
 
-    private ARecordVisitablePointable recordVisitablePointable;
+    // only the top-level fields are needed: parsing the whole input made every call cost as much as the object
+    private final ObjectFields recordFields = new ObjectFields();
 
     RecordPairsEvaluator(IScalarEvaluator eval0, ARecordType recordType) throws HyracksDataException {
-        super(eval0, recordType);
+        // an input already fully open needs no cast, which would only rebuild it and every object it nests
+        super(eval0, ObjectFields.canRead(recordType) ? null : recordType);
         recBuilder.reset(DefaultOpenFieldType.NESTED_OPEN_RECORD_TYPE);
-        recordVisitablePointable = new ARecordVisitablePointable(DefaultOpenFieldType.NESTED_OPEN_RECORD_TYPE);
 
         try {
             AObjectSerializerDeserializer serde = AObjectSerializerDeserializer.INSTANCE;
@@ -71,11 +71,12 @@ class RecordPairsEvaluator extends AbstractRecordPairsEvaluator {
     protected void buildOutput() throws HyracksDataException {
         listBuilder.reset(AOrderedListType.FULL_OPEN_ORDEREDLIST_TYPE);
 
-        recordVisitablePointable.set(inputPointable);
-        List<IVisitablePointable> fieldNames = recordVisitablePointable.getFieldNames();
-        List<IVisitablePointable> fieldValues = recordVisitablePointable.getFieldValues();
+        // the input is fully open here, as it is or as the cast left it
+        recordFields.read(inputPointable.getByteArray(), inputPointable.getStartOffset());
+        List<IPointable> fieldNames = recordFields.names();
+        List<IPointable> fieldValues = recordFields.values();
         // Adds each field of the input record as a key-value pair into the result.
-        int numFields = recordVisitablePointable.getFieldNames().size();
+        int numFields = fieldNames.size();
         for (int fieldIndex = 0; fieldIndex < numFields; ++fieldIndex) {
             itemStorage.reset();
             recBuilder.init();
