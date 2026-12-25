@@ -20,6 +20,7 @@ package org.apache.asterix.cloud;
 
 import static org.apache.asterix.common.utils.StorageConstants.APPLICATION_ROOT_DIR_NAME;
 import static org.apache.asterix.common.utils.StorageConstants.METADATA_PARTITION;
+import static org.apache.asterix.common.utils.StorageConstants.METADATA_TXN_NOWAL_DIR_NAME;
 import static org.apache.asterix.common.utils.StorageConstants.PARTITION_DIR_PREFIX;
 import static org.apache.asterix.common.utils.StorageConstants.STORAGE_ROOT_DIR_NAME;
 
@@ -148,6 +149,13 @@ public abstract class AbstractCloudIOManager extends IOManager implements IParti
         if (!currentOnDiskPartitions.isEmpty()) {
             deleteUnkeptPartitionDirs(currentOnDiskPartitions);
             cleanupLocalFiles();
+        }
+        if (partitions.contains(metadataPartition)) {
+            // A metadata transaction log is deleted from the cloud before locally, so a log left only locally is of a
+            // settled statement, which rolling back would undo. The log dir is outside the partitions cleaned above,
+            // so it is cleaned here, before the rollback lists it through whichever caching policy is in use
+            CloudFileUtil.deleteLocalOnlyFiles(localIoManager, cloudClient, bucket, localIoManager
+                    .resolve(METADATA_TXN_NOWAL_DIR_NAME + File.separator + PARTITION_DIR_PREFIX + METADATA_PARTITION));
         }
 
         // Has different implementations depending on the caching policy
