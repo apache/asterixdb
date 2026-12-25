@@ -6222,6 +6222,14 @@ SelectElement SelectElement() throws ParseException:
 }
 {
   (<RAW>|<ELEMENT>|<VALUE>) { startToken = token; } expr = Expression()
+  (
+    // A comma cannot follow the expression here, so name the actual mistake instead of the bare comma.
+    <COMMA>
+    {
+      throw new SqlppParseException(getSourceLocation(token),
+        "SELECT " + startToken.image.toUpperCase() + " can only return a single expression");
+    }
+  )?
   {
     SelectElement selectElement = new SelectElement(expr);
     return addSourceLocation(selectElement, startToken);
