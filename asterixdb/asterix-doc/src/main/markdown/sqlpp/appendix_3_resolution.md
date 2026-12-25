@@ -248,6 +248,7 @@ The rules for resolving the leftmost identifier are:
     - (2B):  (The "Single Variable Rule"): Otherwise, if the `FROM` clause in the current query block binds exactly one variable, the identifier is treated as a field access on the object bound to that variable.
         For example, in the query `FROM customer SELECT address`, the identifier address is treated as a field in the object bound to the variable `customer`.
         At runtime, if the object bound to `customer` has no `address` field, the `address` expression will return `missing`.
+        If the identifier is followed by a field name, as in `orders.total`, and a dataset or view in the default dataverse is also named `orders`, the query gets a warning, since it most likely meant the collection but did not name it in the `FROM` clause.
         If the `FROM` clause in the current query block binds multiple variables, name resolution fails with an "ambiguous name" error.
         If there's no `FROM` clause in the current query block, name resolution fails with an "undefined identifier" error.
         Note that the Single Variable Rule searches for bound variables only in the current query block, not in outer (containing) blocks.
