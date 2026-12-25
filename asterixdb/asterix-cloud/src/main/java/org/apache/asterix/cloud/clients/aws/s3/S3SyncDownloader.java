@@ -90,9 +90,9 @@ public class S3SyncDownloader extends AbstractParallelDownloader {
         Map<FileReference, Throwable> failed = new HashMap<>();
         Map<FileReference, Future<?>> downloads = new HashMap<>();
         int maxPending = config.getRequestsMaxPendingHttpConnections();
+        createParentDirectories(toDownload);
         for (FileReference fileReference : toDownload) {
             profiler.objectGet();
-            FileUtils.createParentDirectories(fileReference.getFile());
             Future<?> future;
             try {
                 future = executorService.submit(() -> {
@@ -138,13 +138,29 @@ public class S3SyncDownloader extends AbstractParallelDownloader {
                 .key(config.getPrefix() + fileReference.getRelativePath()).build();
 
         Path targetPath = fileReference.getFile().toPath();
-        try (ResponseInputStream<GetObjectResponse> response = s3Client.getObject(request);
-                OutputStream outputStream = Files.newOutputStream(targetPath, StandardOpenOption.CREATE,
-                        StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING)) {
-
-            response.transferTo(outputStream);
+        boolean opened = false;
+        try (ResponseInputStream<GetObjectResponse> response = s3Client.getObject(request)) {
+            try (OutputStream outputStream = Files.newOutputStream(targetPath, StandardOpenOption.CREATE,
+                    StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING)) {
+                opened = true;
+                response.transferTo(outputStream);
+            }
         } catch (IOException e) {
+            deleteIfOpened(fileReference, opened);
             throw HyracksDataException.create(e);
+        } catch (RuntimeException e) {
+            deleteIfOpened(fileReference, opened);
+            throw e;
+        }
+    }
+
+    private static void deleteIfOpened(FileReference fileReference, boolean opened) {
+        // deleted by the download itself, not left to its caller: a directory download has no caller that cleans up
+        // after it, and a download that outlives an interrupted caller fails after that caller's cleanup. Only if it
+        // opened the file, though: a failure before that, such as getObject's, may come after another caller has
+        // completed the file, and it wrote nothing that needs removing.
+        if (opened) {
+            deletePartialDownload(fileReference);
         }
     }
 
