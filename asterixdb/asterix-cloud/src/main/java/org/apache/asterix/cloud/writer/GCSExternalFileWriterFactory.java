@@ -61,7 +61,6 @@ public final class GCSExternalFileWriterFactory extends AbstractCloudExternalFil
 
     private GCSExternalFileWriterFactory(ExternalFileWriterConfiguration externalConfig) {
         super(externalConfig);
-        cloudClient = null;
     }
 
     @Override
@@ -90,11 +89,12 @@ public final class GCSExternalFileWriterFactory extends AbstractCloudExternalFil
     public IExternalFileWriter createWriter(IHyracksTaskContext context, IExternalPrinterFactory printerFactory)
             throws HyracksDataException {
         IEvaluatorContext evaluatorContext = new EvaluatorContext(context);
-        buildClient(((IApplicationContext) context.getJobletContext().getServiceContext().getApplicationContext()));
+        IApplicationContext appCtx =
+                (IApplicationContext) context.getJobletContext().getServiceContext().getApplicationContext();
         String bucket = configuration.get(ExternalDataConstants.CONTAINER_NAME_FIELD_NAME);
         IExternalPrinter printer = printerFactory.createPrinter(evaluatorContext);
         IWarningCollector warningCollector = context.getWarningCollector();
-        return new GCSExternalFileWriter(printer, cloudClient, bucket, staticPath == null, warningCollector,
+        return new GCSExternalFileWriter(printer, clientLender(appCtx), bucket, staticPath == null, warningCollector,
                 pathSourceLocation);
     }
 

@@ -18,7 +18,6 @@
  */
 package org.apache.asterix.cloud.writer;
 
-import org.apache.asterix.cloud.clients.ICloudClient;
 import org.apache.asterix.external.util.ExternalDataConstants;
 import org.apache.asterix.runtime.writer.IExternalPrinter;
 import org.apache.hyracks.api.exceptions.IWarningCollector;
@@ -29,9 +28,9 @@ import software.amazon.awssdk.core.exception.SdkException;
 final class S3ExternalFileWriter extends AbstractCloudExternalFileWriter {
     static int MAX_LENGTH_IN_BYTES = 1024;
 
-    S3ExternalFileWriter(IExternalPrinter printer, ICloudClient cloudClient, String bucket, boolean partitionedPath,
-            IWarningCollector warningCollector, SourceLocation pathSourceLocation) {
-        super(printer, cloudClient, bucket, partitionedPath, warningCollector, pathSourceLocation);
+    S3ExternalFileWriter(IExternalPrinter printer, ICloudClientLender clientLender, String bucket,
+            boolean partitionedPath, IWarningCollector warningCollector, SourceLocation pathSourceLocation) {
+        super(printer, clientLender, bucket, partitionedPath, warningCollector, pathSourceLocation);
     }
 
     @Override

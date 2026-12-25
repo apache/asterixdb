@@ -47,6 +47,7 @@ import java.util.UUID;
 import javax.net.ssl.TrustManager;
 
 import org.apache.asterix.common.api.IApplicationContext;
+import org.apache.asterix.common.config.ExternalProperties;
 import org.apache.asterix.common.exceptions.CompilationException;
 import org.apache.asterix.common.exceptions.ErrorCode;
 import org.apache.asterix.common.external.AwsAssumeRoleFailureReason;
@@ -61,7 +62,6 @@ import software.amazon.awssdk.auth.credentials.AnonymousCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.AwsSessionCredentials;
-import software.amazon.awssdk.auth.credentials.InstanceProfileCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.awscore.AwsClient;
 import software.amazon.awssdk.awscore.exception.AwsErrorDetails;
@@ -264,17 +264,49 @@ public class AwsUtils {
     }
 
     /**
-     * Returns the cached credentials if valid, otherwise, generates new credentials
+     * Returns an AssumeRole credentials provider for the role in {@code configuration}. With an application context,
+     * the provider is shared through {@link AwsCredentialsCache} by every client of the same owner and settings, and
+     * {@link #closeClients} releases it; without one, the provider is built for this client alone and closed with it.
      *
-     * @param appCtx application context
+     * @param appCtx application context, or {@code null}
      * @param configuration configuration
-     * @return returns the cached credentials if valid, otherwise, generates new credentials
+     * @param awsClients the clients the provider is registered with, for {@link #closeClients}
+     * @return the AssumeRole credentials provider
      * @throws CompilationException CompilationException
      */
     public static AwsCredentialsProvider getTrustAccountCredentials(IApplicationContext appCtx,
             Map<String, String> configuration, CloseableAwsClients awsClients) throws CompilationException {
         AwsCredentialsProvider credentialsToAssumeRole = getCredentialsToAssumeRole(configuration);
+        if (appCtx == null) {
+            AwsCredentialsCache.AssumedRole role = buildAssumedRole(null, configuration, credentialsToAssumeRole);
+            awsClients.setStsClient(role.stsClient());
+            awsClients.setCredentialsProvider(role.provider());
+            return role.provider();
+        }
+        AwsCredentialsCache.Lease lease = AwsCredentialsCache.acquire(getAssumeRoleCacheKey(appCtx, configuration),
+                () -> buildAssumedRole(appCtx, configuration, credentialsToAssumeRole));
+        awsClients.setCredentialsLease(lease);
+        return lease.provider();
+    }
 
+    private static String getAssumeRoleCacheKey(IApplicationContext appCtx, Map<String, String> configuration)
+            throws CompilationException {
+        IExternalStatsTracker externalStatsTracker = appCtx.getExternalStatsTracker();
+        String owner = externalStatsTracker == null ? null : externalStatsTracker.resolveName(configuration);
+        ExternalProperties externalProperties = appCtx.getExternalProperties();
+        return AwsCredentialsCache.key(owner, configuration.get(ROLE_ARN_FIELD_NAME),
+                configuration.get(EXTERNAL_ID_FIELD_NAME), configuration.get(REGION_FIELD_NAME),
+                String.valueOf(isAuthFlagSet(configuration, INSTANCE_PROFILE_FIELD_NAME)),
+                configuration.get(ACCESS_KEY_ID_FIELD_NAME), configuration.get(SECRET_ACCESS_KEY_FIELD_NAME),
+                configuration.get(SESSION_TOKEN_FIELD_NAME),
+                String.valueOf(externalProperties.getAwsAssumeRoleDuration()),
+                String.valueOf(externalProperties.getAwsAssumeRoleStaleTime()),
+                String.valueOf(externalProperties.getAwsAssumeRolePrefetchTime()),
+                String.valueOf(externalProperties.getAwsAssumeRoleAsyncRefreshEnabled()));
+    }
+
+    private static AwsCredentialsCache.AssumedRole buildAssumedRole(IApplicationContext appCtx,
+            Map<String, String> configuration, AwsCredentialsProvider credentialsToAssumeRole) {
         // build sts client used for assuming role
         ClientOverrideConfiguration.Builder clientConfigurationBuilder = ClientOverrideConfiguration.builder();
         clientConfigurationBuilder.addExecutionInterceptor(ASSUME_ROLE_INTERCEPTOR);
@@ -306,7 +338,6 @@ public class AwsUtils {
         stsClientBuilder.region(getRegion(configuration.get(REGION_FIELD_NAME)));
         stsClientBuilder.overrideConfiguration(clientConfiguration);
         StsClient stsClient = stsClientBuilder.build();
-        awsClients.setStsClient(stsClient);
 
         // build refresh role request
         String roleArn = configuration.get(ROLE_ARN_FIELD_NAME);
@@ -335,9 +366,7 @@ public class AwsUtils {
             builder.asyncCredentialUpdateEnabled(asyncCredentialsUpdate);
         }
 
-        StsAssumeRoleCredentialsProvider credentialsProvider = builder.build();
-        awsClients.setCredentialsProvider(credentialsProvider);
-        return credentialsProvider;
+        return new AwsCredentialsCache.AssumedRole(stsClient, builder.build(), roleArn);
     }
 
     private static AwsCredentialsProvider getCredentialsToAssumeRole(Map<String, String> configuration)
@@ -361,7 +390,7 @@ public class AwsUtils {
             throw new CompilationException(PARAM_NOT_ALLOWED_IF_PARAM_IS_PRESENT, notAllowed,
                     INSTANCE_PROFILE_FIELD_NAME);
         }
-        return InstanceProfileCredentialsProvider.create();
+        return AwsCredentialsCache.instanceProfile();
     }
 
     private static AwsCredentialsProvider getAccessKeyCredentials(Map<String, String> configuration)
@@ -475,6 +504,10 @@ public class AwsUtils {
             CleanupUtils.nonThrowingClose(null, clients.getConsumingClient(), clients.getHttpClient(),
                     clients.getStsClient());
         }
+        AwsCredentialsCache.Lease credentialsLease = clients.getCredentialsLease();
+        if (credentialsLease != null) {
+            credentialsLease.release();
+        }
     }
 
     public static class CloseableAwsClients {
@@ -483,6 +516,8 @@ public class AwsUtils {
         private SdkHttpClient httpClient;
         private StsClient stsClient;
         private AwsCredentialsProvider credentialsProvider;
+        // a hold on shared credentials, released rather than closed
+        private AwsCredentialsCache.Lease credentialsLease;
 
         public CloseableAwsClients() {
 
@@ -518,6 +553,14 @@ public class AwsUtils {
 
         public void setCredentialsProvider(AwsCredentialsProvider credentialsProvider) {
             this.credentialsProvider = credentialsProvider;
+        }
+
+        public AwsCredentialsCache.Lease getCredentialsLease() {
+            return credentialsLease;
+        }
+
+        public void setCredentialsLease(AwsCredentialsCache.Lease credentialsLease) {
+            this.credentialsLease = credentialsLease;
         }
     }
 }

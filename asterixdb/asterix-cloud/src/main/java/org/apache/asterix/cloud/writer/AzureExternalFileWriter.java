@@ -18,7 +18,6 @@
  */
 package org.apache.asterix.cloud.writer;
 
-import org.apache.asterix.cloud.clients.ICloudClient;
 import org.apache.asterix.external.util.ExternalDataConstants;
 import org.apache.asterix.external.util.azure.AzureConstants;
 import org.apache.asterix.runtime.writer.IExternalPrinter;
@@ -29,9 +28,9 @@ import com.azure.core.exception.AzureException;
 
 final class AzureExternalFileWriter extends AbstractCloudExternalFileWriter {
 
-    AzureExternalFileWriter(IExternalPrinter printer, ICloudClient cloudClient, String bucket, boolean partitionedPath,
-            IWarningCollector warningCollector, SourceLocation pathSourceLocation) {
-        super(printer, cloudClient, bucket, partitionedPath, warningCollector, pathSourceLocation);
+    AzureExternalFileWriter(IExternalPrinter printer, ICloudClientLender clientLender, String bucket,
+            boolean partitionedPath, IWarningCollector warningCollector, SourceLocation pathSourceLocation) {
+        super(printer, clientLender, bucket, partitionedPath, warningCollector, pathSourceLocation);
     }
 
     @Override

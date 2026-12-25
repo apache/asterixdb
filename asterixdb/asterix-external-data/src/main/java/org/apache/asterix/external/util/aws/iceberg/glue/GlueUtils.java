@@ -78,20 +78,26 @@ public class GlueUtils {
         String serviceEndpoint = configuration.get(SERVICE_END_POINT_FIELD_NAME);
 
         Region region = getRegion(regionId);
-        AwsCredentialsProvider credentialsProvider = buildCredentialsProvider(appCtx, configuration, awsClients);
-        SdkHttpClient httpClient = AwsUtils.buildHttpClient(configuration);
-
-        GlueClientBuilder builder = GlueClient.builder();
-        builder.region(region);
-        builder.credentialsProvider(credentialsProvider);
-        AwsUtils.setEndpoint(builder, serviceEndpoint);
-        if (httpClient != null) {
-            builder.httpClient(httpClient);
+        // the credentials are held from here on, so a setting that fails below must release them
+        try {
+            AwsCredentialsProvider credentialsProvider = buildCredentialsProvider(appCtx, configuration, awsClients);
+            SdkHttpClient httpClient = AwsUtils.buildHttpClient(configuration);
             awsClients.setHttpClient(httpClient);
-        }
 
-        awsClients.setConsumingClient(builder.build());
-        return awsClients;
+            GlueClientBuilder builder = GlueClient.builder();
+            builder.region(region);
+            builder.credentialsProvider(credentialsProvider);
+            AwsUtils.setEndpoint(builder, serviceEndpoint);
+            if (httpClient != null) {
+                builder.httpClient(httpClient);
+            }
+
+            awsClients.setConsumingClient(builder.build());
+            return awsClients;
+        } catch (Throwable th) {
+            AwsUtils.closeClients(awsClients);
+            throw th;
+        }
     }
 
     public static void setGlueCatalogProperties(Map<String, String> catalogProperties) {

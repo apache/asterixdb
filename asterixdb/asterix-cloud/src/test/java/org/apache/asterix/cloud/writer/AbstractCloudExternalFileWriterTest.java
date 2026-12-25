@@ -22,11 +22,19 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
+import java.util.Collections;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.apache.asterix.cloud.clients.ICloudClient;
 import org.apache.asterix.cloud.clients.ICloudWriter;
+import org.apache.asterix.common.api.IApplicationContext;
 import org.apache.asterix.common.exceptions.ErrorCode;
+import org.apache.asterix.runtime.writer.ExternalFileWriterConfiguration;
+import org.apache.asterix.runtime.writer.IExternalFileWriter;
 import org.apache.asterix.runtime.writer.IExternalPrinter;
+import org.apache.asterix.runtime.writer.IExternalPrinterFactory;
+import org.apache.hyracks.api.context.IHyracksTaskContext;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.exceptions.IWarningCollector;
 import org.apache.hyracks.data.std.api.IValueReference;
@@ -46,8 +54,9 @@ public class AbstractCloudExternalFileWriterTest {
 
     /** A refused directory check is a client error, so it is reported without being retried. */
     @Test
-    public void failedDirectoryCheckIsReportedAsSinkError() {
+    public void failedDirectoryCheckIsReportedAsSinkError() throws Exception {
         S3ExternalFileWriter writer = writer(client(true));
+        writer.open();
         HyracksDataException e = Assert.assertThrows(HyracksDataException.class, () -> writer.validate("dir/"));
         assertSinkError(e);
     }
@@ -60,6 +69,30 @@ public class AbstractCloudExternalFileWriterTest {
         HyracksDataException e =
                 Assert.assertThrows(HyracksDataException.class, () -> writer.write(new Value("a record")));
         assertSinkError(e);
+    }
+
+    /** Writers share their factory's client, and the last one to finish closes it. */
+    @Test
+    public void lastWriterToFinishClosesTheSharedClient() throws Exception {
+        LendingFactory factory = new LendingFactory();
+        S3ExternalFileWriter first = writer(factory.clientLender(null));
+        S3ExternalFileWriter second = writer(factory.clientLender(null));
+        Assert.assertEquals("a writer holds nothing until it opens", 0, factory.created.get());
+        first.open();
+        second.open();
+        Assert.assertEquals(1, factory.created.get());
+
+        first.close();
+        Assert.assertEquals("a writer still has the client", 0, factory.closed.get());
+        second.abort();
+        second.close();
+        Assert.assertEquals("an aborted writer gives the client back once", 1, factory.closed.get());
+
+        S3ExternalFileWriter third = writer(factory.clientLender(null));
+        third.open();
+        Assert.assertEquals("a closed client is not lent again", 2, factory.created.get());
+        third.close();
+        Assert.assertEquals(2, factory.closed.get());
     }
 
     private static void assertSinkError(HyracksDataException e) {
@@ -75,7 +108,20 @@ public class AbstractCloudExternalFileWriterTest {
     }
 
     private static S3ExternalFileWriter writer(ICloudClient client) {
-        return new S3ExternalFileWriter(new StreamPrinter(), client, "bucket", true, new NoWarnings(), null);
+        return writer(new ICloudClientLender() {
+            @Override
+            public ICloudClient borrow() {
+                return client;
+            }
+
+            @Override
+            public void giveBack() {
+            }
+        });
+    }
+
+    private static S3ExternalFileWriter writer(ICloudClientLender lender) {
+        return new S3ExternalFileWriter(new StreamPrinter(), lender, "bucket", true, new NoWarnings(), null);
     }
 
     /**
@@ -103,6 +149,55 @@ public class AbstractCloudExternalFileWriterTest {
         };
         return (ICloudClient) Proxy.newProxyInstance(ICloudClient.class.getClassLoader(),
                 new Class<?>[] { ICloudClient.class }, handler);
+    }
+
+    private static final class LendingFactory extends AbstractCloudExternalFileWriterFactory<RuntimeException> {
+        private static final long serialVersionUID = 1L;
+        private final AtomicInteger created = new AtomicInteger();
+        private final AtomicInteger closed = new AtomicInteger();
+
+        private LendingFactory() {
+            super(new ExternalFileWriterConfiguration(Collections.emptyMap(), null, null, false, 64));
+        }
+
+        @Override
+        ICloudClient createCloudClient(IApplicationContext appCtx) {
+            created.incrementAndGet();
+            return (ICloudClient) Proxy.newProxyInstance(ICloudClient.class.getClassLoader(),
+                    new Class<?>[] { ICloudClient.class }, (proxy, method, args) -> switch (method.getName()) {
+                        case "getWriteBufferSize" -> 64;
+                        case "close" -> {
+                            closed.incrementAndGet();
+                            yield null;
+                        }
+                        default -> throw new UnsupportedOperationException(method.getName());
+                    });
+        }
+
+        @Override
+        String getAdapterName() {
+            return "test";
+        }
+
+        @Override
+        int getPathMaxLengthInBytes() {
+            return 1024;
+        }
+
+        @Override
+        Optional<RuntimeException> getSdkException(Throwable ex) {
+            return Optional.empty();
+        }
+
+        @Override
+        public IExternalFileWriter createWriter(IHyracksTaskContext context, IExternalPrinterFactory printerFactory) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public char getSeparator() {
+            return '/';
+        }
     }
 
     private static final class NoWarnings implements IWarningCollector {
