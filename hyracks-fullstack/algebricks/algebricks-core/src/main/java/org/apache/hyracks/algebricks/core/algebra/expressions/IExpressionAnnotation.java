@@ -26,4 +26,17 @@ package org.apache.hyracks.algebricks.core.algebra.expressions;
  *  </ol>
  */
 public interface IExpressionAnnotation {
+
+    /**
+     * Returns whether this annotation changes how the annotated call may be evaluated, so that two calls that are
+     * otherwise equal but differ in such annotations are not equivalent and must not be merged by common
+     * expression elimination. For example, a call that may be answered approximately by an index is not
+     * equivalent to the same call that must be exact. Hints and estimates that do not change the result of the
+     * call keep the default, {@code false}.
+     *
+     * @return {@code true} if calls that differ in this annotation must be kept apart
+     */
+    default boolean distinguishesCalls() {
+        return false;
+    }
 }

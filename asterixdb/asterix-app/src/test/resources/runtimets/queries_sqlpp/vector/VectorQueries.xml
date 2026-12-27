@@ -319,4 +319,9 @@
             <output-dir compare="Clean-JSON">vtree-cross-pollination-include</output-dir>
         </compilation-unit>
     </test-case>
+    <test-case FilePath="vector">
+        <compilation-unit name="ann-distance-cse">
+            <output-dir compare="Clean-JSON">ann-distance-cse</output-dir>
+        </compilation-unit>
+    </test-case>
 </test-group>

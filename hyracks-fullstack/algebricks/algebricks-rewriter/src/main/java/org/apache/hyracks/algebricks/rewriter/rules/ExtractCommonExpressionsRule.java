@@ -39,6 +39,7 @@ import org.apache.hyracks.algebricks.core.algebra.base.LogicalVariable;
 import org.apache.hyracks.algebricks.core.algebra.expressions.AbstractFunctionCallExpression;
 import org.apache.hyracks.algebricks.core.algebra.expressions.AbstractLogicalExpression;
 import org.apache.hyracks.algebricks.core.algebra.expressions.ConstantExpression;
+import org.apache.hyracks.algebricks.core.algebra.expressions.IExpressionAnnotation;
 import org.apache.hyracks.algebricks.core.algebra.expressions.VariableReferenceExpression;
 import org.apache.hyracks.algebricks.core.algebra.functions.AlgebricksBuiltinFunctions;
 import org.apache.hyracks.algebricks.core.algebra.functions.FunctionIdentifier;
@@ -80,7 +81,7 @@ public class ExtractCommonExpressionsRule implements IAlgebraicRewriteRule {
     private final List<ILogicalExpression> originalAssignExprs = new ArrayList<>();
 
     private final CommonExpressionSubstitutionVisitor substVisitor = new CommonExpressionSubstitutionVisitor();
-    private final Map<ILogicalExpression, ExprEquivalenceClass> exprEqClassMap = new HashMap<>();
+    private final Map<ExprKey, ExprEquivalenceClass> exprEqClassMap = new HashMap<>();
 
     private final List<LogicalVariable> tmpLiveVars = new ArrayList<>();
     private final List<LogicalVariable> tmpProducedVars = new ArrayList<>();
@@ -139,19 +140,20 @@ public class ExtractCommonExpressionsRule implements IAlgebraicRewriteRule {
 
     private void updateEquivalenceClassMap(LogicalVariable lhs, Mutable<ILogicalExpression> rhsExprRef,
             ILogicalExpression rhsExpr, ILogicalOperator op) {
-        ExprEquivalenceClass exprEqClass = exprEqClassMap.get(rhsExpr);
+        ExprKey key = new ExprKey(rhsExpr);
+        ExprEquivalenceClass exprEqClass = exprEqClassMap.get(key);
         if (exprEqClass == null) {
             exprEqClass = new ExprEquivalenceClass(op, rhsExprRef);
-            exprEqClassMap.put(rhsExpr, exprEqClass);
+            exprEqClassMap.put(key, exprEqClass);
         }
         exprEqClass.setVariable(lhs);
     }
 
     // remove equivalence classes that supply given vars
     private void pruneEquivalenceClassMap(Collection<LogicalVariable> pruneVars) throws AlgebricksException {
-        for (Iterator<Map.Entry<ILogicalExpression, ExprEquivalenceClass>> i = exprEqClassMap.entrySet().iterator(); i
+        for (Iterator<Map.Entry<ExprKey, ExprEquivalenceClass>> i = exprEqClassMap.entrySet().iterator(); i
                 .hasNext();) {
-            Map.Entry<ILogicalExpression, ExprEquivalenceClass> me = i.next();
+            Map.Entry<ExprKey, ExprEquivalenceClass> me = i.next();
             ExprEquivalenceClass eqClass = me.getValue();
             boolean eqClassProvidesPruneVar = false;
             if (eqClass.variableIsSet() && pruneVars.contains(eqClass.getVariable())) {
@@ -312,7 +314,8 @@ public class ExtractCommonExpressionsRule implements IAlgebraicRewriteRule {
             }
 
             boolean modified = false;
-            ExprEquivalenceClass exprEqClass = exprEqClassMap.get(expr);
+            ExprKey key = new ExprKey(expr);
+            ExprEquivalenceClass exprEqClass = exprEqClassMap.get(key);
             if (exprEqClass != null) {
                 // Replace common subexpression with existing variable.
                 if (exprEqClass.variableIsSet()) {
@@ -359,7 +362,7 @@ public class ExtractCommonExpressionsRule implements IAlgebraicRewriteRule {
                 // become O(N) due to equals() chain traversal, making the whole pass O(N^2).
                 if (exprEqClassMap.size() < context.getPhysicalOptimizationConfig().getCommonExpressionLimit()) {
                     exprEqClass = new ExprEquivalenceClass(op, exprRef);
-                    exprEqClassMap.put(expr, exprEqClass);
+                    exprEqClassMap.put(key, exprEqClass);
                 }
             }
 
@@ -474,6 +477,68 @@ public class ExtractCommonExpressionsRule implements IAlgebraicRewriteRule {
             }
         }
         return false;
+    }
+
+    /**
+     * Key of {@link #exprEqClassMap}. {@code equals()} of a function call ignores its annotations, so two calls
+     * that differ only in their annotations would be merged and the annotations of one of them lost (for example
+     * the ANN search hint of an {@code ann_distance} call merged with an exact {@code vector_distance} call).
+     * This key also requires the annotations for which {@link IExpressionAnnotation#distinguishesCalls()} is true
+     * to be equal, at every level of the expression. Other annotations, such as cardinality estimates, do not keep
+     * calls apart.
+     */
+    private static final class ExprKey {
+        private final ILogicalExpression expr;
+
+        private ExprKey(ILogicalExpression expr) {
+            this.expr = expr;
+        }
+
+        @Override
+        public int hashCode() {
+            return expr.hashCode();
+        }
+
+        @Override
+        public boolean equals(Object obj) {
+            if (this == obj) {
+                return true;
+            }
+            if (!(obj instanceof ExprKey)) {
+                return false;
+            }
+            ILogicalExpression otherExpr = ((ExprKey) obj).expr;
+            return expr.equals(otherExpr) && haveSameAnnotations(expr, otherExpr);
+        }
+
+        // Expects expressions that are equal, so both have the same shape.
+        private static boolean haveSameAnnotations(ILogicalExpression expr1, ILogicalExpression expr2) {
+            if (!(expr1 instanceof AbstractFunctionCallExpression)
+                    || !(expr2 instanceof AbstractFunctionCallExpression)) {
+                return true;
+            }
+            AbstractFunctionCallExpression call1 = (AbstractFunctionCallExpression) expr1;
+            AbstractFunctionCallExpression call2 = (AbstractFunctionCallExpression) expr2;
+            if ((call1.hasAnnotations() || call2.hasAnnotations())
+                    && !getDistinguishingAnnotations(call1).equals(getDistinguishingAnnotations(call2))) {
+                return false;
+            }
+            List<Mutable<ILogicalExpression>> args1 = call1.getArguments();
+            List<Mutable<ILogicalExpression>> args2 = call2.getArguments();
+            for (int i = 0; i < args1.size(); i++) {
+                if (!haveSameAnnotations(args1.get(i).getValue(), args2.get(i).getValue())) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private static Set<IExpressionAnnotation> getDistinguishingAnnotations(AbstractFunctionCallExpression call) {
+            Set<IExpressionAnnotation> annotations = new HashSet<>();
+            call.copyAnnotationsInto(annotations);
+            annotations.removeIf(annotation -> !annotation.distinguishesCalls());
+            return annotations;
+        }
     }
 
     private final class ExprEquivalenceClass {

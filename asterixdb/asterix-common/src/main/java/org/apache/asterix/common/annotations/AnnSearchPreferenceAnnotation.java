@@ -18,6 +18,8 @@
  */
 package org.apache.asterix.common.annotations;
 
+import java.util.Objects;
+
 import org.apache.hyracks.algebricks.core.algebra.expressions.IExpressionAnnotation;
 
 /**
@@ -52,6 +54,33 @@ public final class AnnSearchPreferenceAnnotation implements IExpressionAnnotatio
     /** Over-fetch factor applied to k during the ANN search; default 1. */
     public int getKMultiplier() {
         return kMultiplier;
+    }
+
+    // An ann_distance call may be answered approximately by a vector index, so it must not be merged with an
+    // exact vector_distance call that has the same arguments.
+    @Override
+    public boolean distinguishesCalls() {
+        return true;
+    }
+
+    // Value equality, so that two ann_distance calls with the same arguments and search parameters are still
+    // merged by common expression elimination, which compares this annotation.
+    @Override
+    public boolean equals(Object obj) {
+        if (this == obj) {
+            return true;
+        }
+        if (!(obj instanceof AnnSearchPreferenceAnnotation)) {
+            return false;
+        }
+        AnnSearchPreferenceAnnotation other = (AnnSearchPreferenceAnnotation) obj;
+        return Objects.equals(metric, other.metric) && Double.compare(minProbeFraction, other.minProbeFraction) == 0
+                && kMultiplier == other.kMultiplier;
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(metric, minProbeFraction, kMultiplier);
     }
 
     @Override
