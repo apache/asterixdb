@@ -36,8 +36,12 @@ import org.apache.hyracks.dataflow.common.io.GeneratedRunFileReader;
 import org.apache.hyracks.dataflow.common.io.RunFileReader;
 import org.apache.hyracks.dataflow.common.io.RunFileWriter;
 import org.apache.hyracks.dataflow.std.base.AbstractStateObject;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 
 public class MaterializerTaskState extends AbstractStateObject {
+    private static final Logger LOGGER = LogManager.getLogger();
+
     private RunFileWriter out;
     private final AtomicInteger numConsumers = new AtomicInteger(1);
 
@@ -64,7 +68,14 @@ public class MaterializerTaskState extends AbstractStateObject {
 
     }
 
+    /**
+     * Creates the run file and opens it for writing. The task that opens the file should close it, or hand it to a task
+     * that does, as soon as it is written. The end of the job closes it otherwise, since a cancelled job may never
+     * start the task that was to do so.
+     */
     public void open(IHyracksTaskContext ctx) throws HyracksDataException {
+        // Registered ahead of the file, whose own registration deletes it: some platforms cannot delete an open file.
+        ctx.getJobletContext().registerDeallocatable(this::closeAtJobEnd);
         FileReference file = ctx.getJobletContext()
                 .createManagedWorkspaceFile(MaterializerTaskState.class.getSimpleName(), WorkspaceFileKind.MATERIALIZE);
         out = new RunFileWriter(file, ctx.getIoManager());
@@ -74,6 +85,15 @@ public class MaterializerTaskState extends AbstractStateObject {
     public void close() throws HyracksDataException {
         if (out != null) {
             out.close();
+        }
+    }
+
+    private void closeAtJobEnd() {
+        try {
+            close();
+        } catch (Exception e) {
+            // Must not propagate: the joblet would skip the resources registered after this one.
+            LOGGER.warn("failed to close run file {} of job {}", out.getFileReference(), getJobId(), e);
         }
     }
 
