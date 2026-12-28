@@ -59,6 +59,12 @@ public class HttpFunctionConnectionManagerTest {
     // well under the timeout: the call ended because of the interrupt, not because it ran out of time
     private static final long MAX_CANCEL_MILLIS = TimeUnit.SECONDS.toMillis(5);
     private static final long STALE_AFTER_MILLIS = 200;
+    private static final int MAX_CONNECTIONS = 256;
+    private static final int MAX_CONNECTIONS_PER_HOST = 64;
+    // how long to wait for a connection that should not be opened
+    private static final long SETTLE_MILLIS = 300;
+    // well under the timeout of the calls that hold the pool's connections, none of which is released meanwhile
+    private static final long MAX_CONNECT_MILLIS = TimeUnit.SECONDS.toMillis(2);
     private static final byte[] REQUEST_HEADERS_END = "\r\n\r\n".getBytes(StandardCharsets.US_ASCII);
     private static final byte[] KEEP_ALIVE_RESPONSE =
             "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: keep-alive\r\n\r\n"
@@ -86,23 +92,8 @@ public class HttpFunctionConnectionManagerTest {
     @Before
     public void setUp() throws IOException {
         server = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
-        Thread acceptor = new Thread(() -> {
-            while (!server.isClosed()) {
-                try {
-                    Socket socket = server.accept();
-                    synchronized (accepted) {
-                        accepted.add(socket);
-                    }
-                    connections.incrementAndGet();
-                } catch (IOException e) {
-                    return;
-                }
-            }
-        });
-        acceptor.setDaemon(true);
-        acceptor.start();
-        client = HttpFunctionConnectionManager.createClient(IHttpEgressPolicy.ALLOW_ALL);
-        url = "http://127.0.0.1:" + server.getLocalPort() + "/hang";
+        url = hangingUrl(server);
+        client = createClient(IHttpEgressPolicy.ALLOW_ALL);
     }
 
     @After
@@ -190,6 +181,25 @@ public class HttpFunctionConnectionManagerTest {
     }
 
     @Test
+    public void poolFollowsTheMaxConnectionsPerHostItIsGiven() throws Exception {
+        AtomicInteger perHost = new AtomicInteger(1);
+        try (CloseableHttpClient sized = HttpFunctionConnectionManager.createClient(IHttpEgressPolicy.ALLOW_ALL,
+                () -> MAX_CONNECTIONS, perHost::get)) {
+            assertPoolGrowsWhenRaised(sized, url, url, perHost);
+        }
+    }
+
+    @Test
+    public void poolFollowsTheMaxConnectionsItIsGiven() throws Exception {
+        AtomicInteger total = new AtomicInteger(1);
+        try (ServerSocket other = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
+                CloseableHttpClient sized = HttpFunctionConnectionManager.createClient(IHttpEgressPolicy.ALLOW_ALL,
+                        total::get, () -> MAX_CONNECTIONS_PER_HOST)) {
+            assertPoolGrowsWhenRaised(sized, url, hangingUrl(other), total);
+        }
+    }
+
+    @Test
     public void connectionIsReusedOnlyByRequestsOfTheSameTrust() throws Exception {
         try (ServerSocket keepAlive = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {
             AtomicInteger keepAliveConnections = new AtomicInteger();
@@ -230,7 +240,7 @@ public class HttpFunctionConnectionManagerTest {
             ProxyPolicy policy = new ProxyPolicy(URI.create("http://127.0.0.1:" + proxy.getLocalPort()), null);
             // never resolved here: the proxy resolves it, and the policy refuses every address it is asked about
             String target = "http://target.invalid:8080/x";
-            try (CloseableHttpClient proxied = HttpFunctionConnectionManager.createClient(policy)) {
+            try (CloseableHttpClient proxied = createClient(policy)) {
                 assertEquals(HttpStatus.SC_OK, (int) execute(proxied, new HttpGet(target), LONG_TIMEOUT_MILLIS,
                         response -> response.getStatusLine().getStatusCode()));
             }
@@ -247,7 +257,7 @@ public class HttpFunctionConnectionManagerTest {
             acceptor.setDaemon(true);
             acceptor.start();
             ProxyPolicy policy = new ProxyPolicy(URI.create("http://127.0.0.1:" + proxy.getLocalPort()), null);
-            try (CloseableHttpClient proxied = HttpFunctionConnectionManager.createClient(policy)) {
+            try (CloseableHttpClient proxied = createClient(policy)) {
                 // the stand-in proxy opens the tunnel, then closes it before TLS can start
                 execute(proxied, new HttpGet("https://target.invalid/x"), LONG_TIMEOUT_MILLIS, response -> null);
                 fail("expected the TLS handshake to fail");
@@ -264,7 +274,7 @@ public class HttpFunctionConnectionManagerTest {
     public void refusedRequestIsNotSent() throws Exception {
         HyracksDataException refusal = new HyracksDataException("refused");
         ProxyPolicy policy = new ProxyPolicy(null, refusal);
-        try (CloseableHttpClient refusing = HttpFunctionConnectionManager.createClient(policy)) {
+        try (CloseableHttpClient refusing = createClient(policy)) {
             execute(refusing, new HttpGet(url), LONG_TIMEOUT_MILLIS, response -> null);
             fail("expected the policy to refuse the request");
         } catch (HyracksDataException e) {
@@ -281,7 +291,7 @@ public class HttpFunctionConnectionManagerTest {
         HyracksDataException refusal = new HyracksDataException("refused");
         // the hanging server stands in for the proxy
         ProxyPolicy policy = new ProxyPolicy(URI.create("http://127.0.0.1:" + server.getLocalPort()), refusal);
-        try (CloseableHttpClient refusing = HttpFunctionConnectionManager.createClient(policy)) {
+        try (CloseableHttpClient refusing = createClient(policy)) {
             // the policy raises the same exception each time, which is marked once
             for (int i = 0; i < 2; i++) {
                 try {
@@ -308,6 +318,80 @@ public class HttpFunctionConnectionManagerTest {
 
     private <T> T execute(HttpGet request, long timeoutMillis, ResponseHandler<T> handler) throws HyracksDataException {
         return execute(client, request, timeoutMillis, handler);
+    }
+
+    private static CloseableHttpClient createClient(IHttpEgressPolicy policy) {
+        return HttpFunctionConnectionManager.createClient(policy, () -> MAX_CONNECTIONS,
+                () -> MAX_CONNECTIONS_PER_HOST);
+    }
+
+    // starts accepting connections on server and never answering them, as an endpoint that hangs does
+    private String hangingUrl(ServerSocket server) {
+        Thread acceptor = new Thread(() -> {
+            while (!server.isClosed()) {
+                try {
+                    Socket socket = server.accept();
+                    synchronized (accepted) {
+                        accepted.add(socket);
+                    }
+                    connections.incrementAndGet();
+                } catch (IOException e) {
+                    return;
+                }
+            }
+        });
+        acceptor.setDaemon(true);
+        acceptor.start();
+        return "http://127.0.0.1:" + server.getLocalPort() + "/hang";
+    }
+
+    /**
+     * Checks that a client whose pool allows one connection, to firstUrl, makes a call to secondUrl wait for it, and
+     * that once limit is raised to 2 a further call to secondUrl opens a second connection. The calls hold their
+     * connections until they are aborted, so the second connection cannot be one that a call released.
+     */
+    private void assertPoolGrowsWhenRaised(CloseableHttpClient sized, String firstUrl, String secondUrl,
+            AtomicInteger limit) throws Exception {
+        List<HttpGet> requests = List.of(new HttpGet(firstUrl), new HttpGet(secondUrl), new HttpGet(secondUrl));
+        List<Thread> callers = new ArrayList<>();
+        try {
+            callers.add(hang(sized, requests.get(0)));
+            awaitConnections(1);
+            callers.add(hang(sized, requests.get(1)));
+            Thread.sleep(SETTLE_MILLIS);
+            assertEquals(1, connections.get());
+            limit.set(2);
+            callers.add(hang(sized, requests.get(2)));
+            awaitConnections(2);
+        } finally {
+            requests.forEach(HttpGet::abort);
+            for (Thread caller : callers) {
+                caller.join(MAX_CANCEL_MILLIS);
+            }
+        }
+    }
+
+    // a call, on a thread of its own, to the server that never answers, which holds its connection until aborted
+    private static Thread hang(CloseableHttpClient client, HttpGet request) {
+        Thread caller = new Thread(() -> {
+            try {
+                execute(client, request, LONG_TIMEOUT_MILLIS, response -> null);
+            } catch (Exception e) {
+                // the abort that ends the call, or the pool shutting down under a call still waiting for it
+            }
+        });
+        caller.setDaemon(true);
+        caller.start();
+        return caller;
+    }
+
+    // waits until expected connections are open, and checks that no more are
+    private void awaitConnections(int expected) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(MAX_CONNECT_MILLIS);
+        while (connections.get() < expected && System.nanoTime() - deadline < 0) {
+            Thread.sleep(10);
+        }
+        assertEquals(expected, connections.get());
     }
 
     private static <T> T execute(CloseableHttpClient client, HttpGet request, long timeoutMillis,
