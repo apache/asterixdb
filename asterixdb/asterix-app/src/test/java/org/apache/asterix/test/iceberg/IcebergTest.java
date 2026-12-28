@@ -226,6 +226,8 @@ public class IcebergTest {
      * Buckets sit in a range no other step in the suite selects, so this file changes no existing expectation.
      */
     private static final int[] DELETION_VECTOR_MULTI_DELETE_BUCKETS = { 50, 51, 52, 53 };
+    private static final TableIdentifier NESTED_KEY_COLLISIONS_TABLE_ID =
+            TableIdentifier.of(NAMESPACE, "nestedKeyCollisions");
     private static final TableIdentifier MANY_ROW_GROUPS_VARIANT_TABLE_ID =
             TableIdentifier.of(NAMESPACE, "manyRowGroupsVariant");
     /**
@@ -339,6 +341,7 @@ public class IcebergTest {
             writeDeletionVectorVariantTable(catalog);
             writeManyRowGroupsVariantTable(catalog);
             writeTemporalPrecisionTable(catalog);
+            writeNestedKeyCollisionsTable(catalog);
             writeTemporalEqDeleteTable(catalog);
             writeTemporalZoneTable(catalog);
             writeNumericPrecisionTable(catalog);
@@ -2148,6 +2151,57 @@ public class IcebergTest {
         Metrics metrics = ParquetUtil.fileMetrics(table.io().newInputFile(path), MetricsConfig.forTable(table));
         append.appendFile(DataFiles.builder(table.spec()).withPath(path).withFormat(FileFormat.PARQUET)
                 .withFileSizeInBytes(out.toInputFile().getLength()).withMetrics(metrics).build());
+    }
+
+    /**
+     * One file of rows with an equality delete keyed on {@code s.x}, a field of a struct, that removes the keys null, 0
+     * and -1. Iceberg hashes the three alike, and its own loader then keeps one of them.
+     */
+    private static void writeNestedKeyCollisionsTable(NessieCatalog catalog) throws Exception {
+        Table table = createTable(catalog, NESTED_KEY_COLLISIONS_TABLE_ID,
+                new Schema(Types.NestedField.optional(1, "id", Types.IntegerType.get()),
+                        Types.NestedField.optional(2, "s",
+                                Types.StructType.of(Types.NestedField.optional(3, "x", Types.LongType.get())))),
+                PartitionSpec.unpartitioned());
+        Long[] keys = { null, 0L, -1L, 1L, 2L };
+        int deletedKeys = 3;
+        String path = table.location() + "/data/nested-key-collisions.parquet";
+        OutputFile out = table.io().newOutputFile(path);
+        try (FileAppender<Record> writer =
+                Parquet.write(out).schema(table.schema()).createWriterFunc(GenericParquetWriter::create).build()) {
+            for (int i = 0; i < keys.length; i++) {
+                Record row = nestedKeyCollisionsRow(table.schema(), keys[i]);
+                row.setField("id", i + 1);
+                writer.add(row);
+            }
+        }
+        Metrics metrics = ParquetUtil.fileMetrics(table.io().newInputFile(path), MetricsConfig.forTable(table));
+        table.newAppend()
+                .appendFile(DataFiles.builder(table.spec()).withPath(path).withFormat(FileFormat.PARQUET)
+                        .withFileSizeInBytes(out.toInputFile().getLength()).withMetrics(metrics).build())
+                .commit();
+
+        Schema deleteSchema = table.schema().select("s.x");
+        OutputFile delOut = table.io().newOutputFile(table.location() + "/deletes/delete-nested-key.parquet");
+        EqualityDeleteWriter<Record> delWriter = Parquet.writeDeletes(delOut).forTable(table).rowSchema(deleteSchema)
+                .withSpec(table.spec())
+                .equalityFieldIds(Collections.singletonList(table.schema().findField("s.x").fieldId()))
+                .createWriterFunc(GenericParquetWriter::create).buildEqualityWriter();
+        try (delWriter) {
+            for (int i = 0; i < deletedKeys; i++) {
+                delWriter.write(nestedKeyCollisionsRow(deleteSchema, keys[i]));
+            }
+        }
+        table.newRowDelta().addDeletes(delWriter.toDeleteFile()).commit();
+        LOGGER.info("[WRITE] nestedKeyCollisions committed: {} rows, {} deleted by s.x", keys.length, deletedKeys);
+    }
+
+    private static Record nestedKeyCollisionsRow(Schema schema, Long x) {
+        Record struct = GenericRecord.create(schema.findType("s").asStructType());
+        struct.setField("x", x);
+        Record row = GenericRecord.create(schema);
+        row.setField("s", struct);
+        return row;
     }
 
     /**
