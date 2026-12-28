@@ -78,6 +78,12 @@
       </compilation-unit>
     </test-case>
     <test-case FilePath="iceberg">
+      <compilation-unit name="nested-delete-key">
+        <placeholder name="adapter" value="S3" />
+        <output-dir compare="Text">nested-delete-key</output-dir>
+      </compilation-unit>
+    </test-case>
+    <test-case FilePath="iceberg">
       <compilation-unit name="read-fallback-options">
         <placeholder name="adapter" value="S3" />
         <output-dir compare="Text">read-fallback-options</output-dir>

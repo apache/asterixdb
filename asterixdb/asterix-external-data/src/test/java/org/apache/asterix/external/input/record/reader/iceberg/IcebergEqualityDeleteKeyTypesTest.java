@@ -195,6 +195,23 @@ public class IcebergEqualityDeleteKeyTypesTest {
         Assert.assertEquals(expectedIds(), readAll(null));
     }
 
+    /** A query that does not read the key's column, {@code COUNT(*)} included, applies the deletes all the same. */
+    @Test
+    public void withoutReadingTheKey() throws Exception {
+        for (IcebergDeleteCache cache : new IcebergDeleteCache[] { null, new IcebergDeleteCache(), sharedSetCache() }) {
+            Assert.assertEquals(expectedIds(), readAll(cache, schema.select("id")));
+            int rows = 0;
+            for (FileScanTask task : tasks) {
+                try (CloseableIterable<Record> read = open(task, cache, schema.select(Collections.emptyList()))) {
+                    for (Record ignored : read) {
+                        rows++;
+                    }
+                }
+            }
+            Assert.assertEquals("COUNT(*)", expectedIds().size(), rows);
+        }
+    }
+
     @Test
     public void throughCache() throws Exception {
         IcebergDeleteCache cache = new IcebergDeleteCache();
@@ -277,17 +294,24 @@ public class IcebergEqualityDeleteKeyTypesTest {
     }
 
     private Set<Integer> readAll(IcebergDeleteCache cache) throws Exception {
+        return readAll(cache, schema);
+    }
+
+    private Set<Integer> readAll(IcebergDeleteCache cache, Schema projected) throws Exception {
         Set<Integer> ids = new TreeSet<>();
         for (FileScanTask task : tasks) {
-            InputFile inFile = io.newInputFile(task.file().location(), task.file().fileSizeInBytes());
-            try (CloseableIterable<Record> rows =
-                    IcebergFileRecordReader.openStandardRead(io, inFile, task, schema, schema, cache)) {
+            try (CloseableIterable<Record> rows = open(task, cache, projected)) {
                 for (Record row : rows) {
                     ids.add((Integer) row.getField("id"));
                 }
             }
         }
         return ids;
+    }
+
+    private CloseableIterable<Record> open(FileScanTask task, IcebergDeleteCache cache, Schema projected) {
+        InputFile inFile = io.newInputFile(task.file().location(), task.file().fileSizeInBytes());
+        return IcebergFileRecordReader.openStandardRead(io, inFile, task, schema, projected, cache);
     }
 
     private Set<Integer> expectedIds() {

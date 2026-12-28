@@ -69,7 +69,8 @@ final class PositionlessGenericDeleteFilter extends org.apache.iceberg.data.Dele
      */
     PositionlessGenericDeleteFilter(FileIO io, FileScanTask task, Schema tableSchema, Schema requestedSchema,
             IcebergDeleteCache deleteCache) {
-        super(task.file().location(), task.deletes(), tableSchema, requestedSchema, new DeleteCounter(), false);
+        super(task.file().location(), task.deletes(), tableSchema,
+                NestedDeleteKeys.addMissing(task, tableSchema, requestedSchema), new DeleteCounter(), false);
         this.io = io;
         this.asStructLike = new InternalRecordWrapper(requiredSchema().asStruct());
         this.deleteCache = deleteCache;
