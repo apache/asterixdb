@@ -348,7 +348,7 @@ public final class TestHelper {
             ++num;
         }
         if (readerActual.hasNext()) {
-            throw new Exception(
+            throw ComparisonException.differentResult(
                     "Result for " + queryFile + " changed at line " + num + ":\n< \n> " + readerActual.next());
         }
     }
