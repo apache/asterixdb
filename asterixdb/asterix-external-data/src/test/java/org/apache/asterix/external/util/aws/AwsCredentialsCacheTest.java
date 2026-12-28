@@ -24,6 +24,7 @@ import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
@@ -68,6 +69,7 @@ import com.sun.net.httpserver.HttpServer;
 import software.amazon.awssdk.auth.credentials.AwsCredentials;
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
 import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.sts.StsClient;
 
 /**
  * Drives the real AWS SDK credentials providers against local IMDS, STS and S3 servers that count every credential
@@ -91,6 +93,8 @@ public class AwsCredentialsCacheTest {
     private volatile boolean imdsFailing;
     private volatile Duration imdsLifetime = Duration.ofHours(6);
     private volatile int stsFailuresLeft;
+    private volatile boolean stsDenying;
+    private volatile Duration stsLifetime = Duration.ofHours(1);
     private final List<String> s3AccessKeys = Collections.synchronizedList(new ArrayList<>());
     private final AtomicInteger s3ExpiredLeft = new AtomicInteger();
 
@@ -200,6 +204,38 @@ public class AwsCredentialsCacheTest {
         assertThrows(CompilationException.class, () -> S3Utils.buildClient(appCtx(), configuration));
         AwsCredentialsCache.evictIdle();
         assertEquals(0, AwsCredentialsCache.size());
+    }
+
+    @Test
+    public void testProviderThatFailsToBuildClosesItsStsClient() {
+        IApplicationContext appCtx = appCtx();
+        // the provider refuses a prefetch time under the stale time when it is built, after its sts client is
+        when(appCtx.getExternalProperties().getAwsAssumeRolePrefetchTime()).thenReturn(30);
+        StsClient stsClient = mock(StsClient.class);
+        assertThrows(IllegalArgumentException.class,
+                () -> AwsUtils.buildAssumedRole(appCtx, roleConfiguration(LINK, "secret"), stsClient));
+        verify(stsClient).close();
+    }
+
+    @Test
+    public void testRefusedRefreshKeepsTheUnexpiredCredentials() throws Exception {
+        // inside the prefetch time, so every lookup refreshes them
+        stsLifetime = Duration.ofSeconds(75);
+        assertEquals("ASIA1", resolve(roleConfiguration(LINK, "secret")).accessKeyId());
+        stsDenying = true;
+        // the sdk holds the refusal for a few seconds and would fail every client of the link with it
+        for (int i = 0; i < 3; i++) {
+            assertEquals("ASIA1", resolve(roleConfiguration(LINK, "secret")).accessKeyId());
+        }
+    }
+
+    @Test
+    public void testRefusedRefreshFailsOnceTheCredentialsExpire() throws Exception {
+        stsLifetime = Duration.ofSeconds(2);
+        AwsCredentials first = resolve(roleConfiguration(LINK, "secret"));
+        stsDenying = true;
+        Thread.sleep(Math.max(0, Duration.between(Instant.now(), first.expirationTime().get()).toMillis()) + 100);
+        assertThrows(RuntimeException.class, () -> resolve(roleConfiguration(LINK, "secret")));
     }
 
     @Test
@@ -359,8 +395,16 @@ public class AwsCredentialsCacheTest {
                             + "<RequestId>r</RequestId></ErrorResponse>");
             return;
         }
+        if (stsDenying) {
+            exchange.getResponseHeaders().add("Content-Type", "text/xml");
+            respond(exchange, 403,
+                    "<ErrorResponse xmlns=\"https://sts.amazonaws.com/doc/2011-06-15/\"><Error>"
+                            + "<Type>Sender</Type><Code>AccessDenied</Code><Message>denied</Message></Error>"
+                            + "<RequestId>r</RequestId></ErrorResponse>");
+            return;
+        }
         int n = assumeRoles.incrementAndGet();
-        String expiration = Instant.now().plus(Duration.ofHours(1)).truncatedTo(ChronoUnit.SECONDS).toString();
+        String expiration = Instant.now().plus(stsLifetime).truncatedTo(ChronoUnit.SECONDS).toString();
         exchange.getResponseHeaders().add("Content-Type", "text/xml");
         respond(exchange, 200,
                 "<AssumeRoleResponse xmlns=\"https://sts.amazonaws.com/doc/2011-06-15/\">"

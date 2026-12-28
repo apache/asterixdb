@@ -89,12 +89,10 @@ public final class S3ExternalFileWriterFactory extends AbstractCloudExternalFile
     public IExternalFileWriter createWriter(IHyracksTaskContext context, IExternalPrinterFactory printerFactory)
             throws HyracksDataException {
         IEvaluatorContext evaluatorContext = new EvaluatorContext(context);
-        IApplicationContext appCtx =
-                (IApplicationContext) context.getJobletContext().getServiceContext().getApplicationContext();
         String bucket = configuration.get(ExternalDataConstants.CONTAINER_NAME_FIELD_NAME);
         IExternalPrinter printer = printerFactory.createPrinter(evaluatorContext);
         IWarningCollector warningCollector = context.getWarningCollector();
-        return new S3ExternalFileWriter(printer, clientLender(appCtx), bucket, staticPath == null, warningCollector,
+        return new S3ExternalFileWriter(printer, jobClient(context), bucket, staticPath == null, warningCollector,
                 pathSourceLocation);
     }
 

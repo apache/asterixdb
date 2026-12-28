@@ -23,6 +23,7 @@ import static org.apache.hyracks.api.util.ExceptionUtils.getMessageOrToString;
 import static org.apache.hyracks.cloud.util.CloudRetryableRequestUtil.runWithNoRetryOnInterruption;
 
 import java.io.IOException;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Random;
@@ -38,8 +39,12 @@ import org.apache.asterix.external.util.ExternalDataConstants;
 import org.apache.asterix.runtime.writer.ExternalFileWriterConfiguration;
 import org.apache.asterix.runtime.writer.IExternalFileWriterFactory;
 import org.apache.hyracks.algebricks.common.exceptions.AlgebricksException;
+import org.apache.hyracks.api.context.IHyracksJobletContext;
+import org.apache.hyracks.api.context.IHyracksTaskContext;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.exceptions.SourceLocation;
+import org.apache.hyracks.api.job.JobId;
+import org.apache.hyracks.api.resources.IDeallocatableRegistry;
 import org.apache.hyracks.cloud.io.request.ICloudReturnableRequest;
 import org.apache.hyracks.data.std.primitive.LongPointable;
 import org.apache.logging.log4j.LogManager;
@@ -53,8 +58,8 @@ abstract class AbstractCloudExternalFileWriterFactory<T extends Throwable> imple
     protected final SourceLocation pathSourceLocation;
     protected final String staticPath;
     protected final int writeBufferSize;
-    private transient ICloudClient cloudClient;
-    private transient int cloudClientBorrowers;
+    // one client per job on this node, closed when the job ends here
+    private transient Map<JobId, ICloudClient> jobClients;
 
     AbstractCloudExternalFileWriterFactory(ExternalFileWriterConfiguration externalConfig) {
         configuration = externalConfig.getConfiguration();
@@ -80,46 +85,47 @@ abstract class AbstractCloudExternalFileWriterFactory<T extends Throwable> imple
     abstract Optional<T> getSdkException(Throwable ex);
 
     /**
-     * @param appCtx application context
-     * @return a lender of this factory's client, which the writers of this factory share
+     * @param context the writer's task
+     * @return the client of the task's job on this node: the job's writers share it, and it is closed when the job
+     * ends here, since it holds connections and shared credentials
      */
-    final ICloudClientLender clientLender(IApplicationContext appCtx) {
-        return new ICloudClientLender() {
-            @Override
-            public ICloudClient borrow() throws HyracksDataException {
-                return borrowClient(appCtx);
-            }
-
-            @Override
-            public void giveBack() {
-                giveBackClient();
-            }
-        };
+    final ICloudClient jobClient(IHyracksTaskContext context) throws HyracksDataException {
+        IHyracksJobletContext joblet = context.getJobletContext();
+        IApplicationContext appCtx = (IApplicationContext) joblet.getServiceContext().getApplicationContext();
+        return jobClient(appCtx, joblet.getJobId(), joblet);
     }
 
-    private synchronized ICloudClient borrowClient(IApplicationContext appCtx) throws HyracksDataException {
-        if (cloudClient == null) {
+    final synchronized ICloudClient jobClient(IApplicationContext appCtx, JobId jobId,
+            IDeallocatableRegistry jobResources) throws HyracksDataException {
+        if (jobClients == null) {
+            jobClients = new HashMap<>();
+        }
+        ICloudClient client = jobClients.get(jobId);
+        if (client == null) {
             try {
-                cloudClient = createCloudClient(appCtx);
+                client = createCloudClient(appCtx);
             } catch (CompilationException e) {
                 throw HyracksDataException.create(e);
             }
+            try {
+                jobResources.registerDeallocatable(() -> closeJobClient(jobId));
+            } catch (Throwable th) {
+                closeClient(client);
+                throw th;
+            }
+            jobClients.put(jobId, client);
         }
-        cloudClientBorrowers++;
-        return cloudClient;
+        return client;
     }
 
-    private void giveBackClient() {
-        ICloudClient lastBorrowed;
+    private void closeJobClient(JobId jobId) {
+        ICloudClient client;
         synchronized (this) {
-            if (--cloudClientBorrowers > 0) {
-                return;
-            }
-            lastBorrowed = cloudClient;
-            cloudClient = null;
+            client = jobClients.remove(jobId);
         }
-        // the client holds shared credentials until closed
-        closeClient(lastBorrowed);
+        if (client != null) {
+            closeClient(client);
+        }
     }
 
     @Override

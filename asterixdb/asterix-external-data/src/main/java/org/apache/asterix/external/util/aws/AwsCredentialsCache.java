@@ -22,6 +22,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
@@ -260,6 +261,7 @@ public final class AwsCredentialsCache {
         private final StsClient stsClient;
         private final StsAssumeRoleCredentialsProvider provider;
         private final String roleArn;
+        private final KeepUnexpiredCredentials sharedCredentials;
         private int holders;
         private long idleSince = System.nanoTime();
         private boolean closed;
@@ -268,6 +270,7 @@ public final class AwsCredentialsCache {
             this.stsClient = stsClient;
             this.provider = provider;
             this.roleArn = roleArn;
+            sharedCredentials = new KeepUnexpiredCredentials(provider, roleArn);
         }
 
         StsClient stsClient() {
@@ -323,7 +326,7 @@ public final class AwsCredentialsCache {
 
         private Lease(AssumedRole role) {
             this.role = role;
-            this.provider = new SharedCredentialsProvider(role.provider);
+            this.provider = new SharedCredentialsProvider(role.sharedCredentials);
         }
 
         public AwsCredentialsProvider provider() {
@@ -342,6 +345,59 @@ public final class AwsCredentialsCache {
      * the shared one open. {@link #invalidate} is forwarded too: the SDK calls it when a service rejects the credentials
      * as expired, so that the provider fetches new ones.
      */
+    /**
+     * The SDK holds a refused refresh (e.g. AccessDenied) for a few seconds and fails every caller with it, while one
+     * provider now serves every client of a link. So a refused refresh keeps serving the credentials it replaces
+     * until they expire, as a provider of its own would have; a client that finds them expired invalidates them.
+     */
+    private static final class KeepUnexpiredCredentials implements AwsCredentialsProvider {
+        private final AwsCredentialsProvider delegate;
+        private final String roleArn;
+        private volatile AwsCredentials lastResolved;
+
+        private KeepUnexpiredCredentials(AwsCredentialsProvider delegate, String roleArn) {
+            this.delegate = delegate;
+            this.roleArn = roleArn;
+        }
+
+        @Override
+        public AwsCredentials resolveCredentials() {
+            try {
+                AwsCredentials credentials = delegate.resolveCredentials();
+                lastResolved = credentials;
+                return credentials;
+            } catch (RuntimeException e) {
+                AwsCredentials last = lastResolved;
+                if (last == null || last.expirationTime().map(Instant.now()::isAfter).orElse(true)) {
+                    throw e;
+                }
+                LOGGER.debug("refreshing credentials of role {} failed, using them until {}",
+                        LogRedactionUtil.userData(roleArn), last.expirationTime().get(), e);
+                return last;
+            }
+        }
+
+        @Override
+        public CompletableFuture<AwsCredentialsIdentity> resolveIdentity(ResolveIdentityRequest request) {
+            try {
+                return CompletableFuture.completedFuture(resolveCredentials());
+            } catch (RuntimeException e) {
+                return CompletableFuture.failedFuture(e);
+            }
+        }
+
+        @Override
+        public CompletableFuture<Void> invalidate(AwsCredentialsIdentity identity) {
+            lastResolved = null;
+            return delegate.invalidate(identity);
+        }
+
+        @Override
+        public String toString() {
+            return "KeepUnexpired(" + delegate + ")";
+        }
+    }
+
     private static final class SharedCredentialsProvider implements AwsCredentialsProvider {
         private final AwsCredentialsProvider delegate;
 

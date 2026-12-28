@@ -89,12 +89,10 @@ public final class AzureExternalFileWriterFactory extends AbstractCloudExternalF
     public IExternalFileWriter createWriter(IHyracksTaskContext context, IExternalPrinterFactory printerFactory)
             throws HyracksDataException {
         IEvaluatorContext evaluatorContext = new EvaluatorContext(context);
-        IApplicationContext appCtx =
-                (IApplicationContext) context.getJobletContext().getServiceContext().getApplicationContext();
         String bucket = configuration.get(ExternalDataConstants.CONTAINER_NAME_FIELD_NAME);
         IExternalPrinter printer = printerFactory.createPrinter(evaluatorContext);
         IWarningCollector warningCollector = context.getWarningCollector();
-        return new AzureExternalFileWriter(printer, clientLender(appCtx), bucket, staticPath == null, warningCollector,
+        return new AzureExternalFileWriter(printer, jobClient(context), bucket, staticPath == null, warningCollector,
                 pathSourceLocation);
     }
 

@@ -22,7 +22,9 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -37,6 +39,8 @@ import org.apache.asterix.runtime.writer.IExternalPrinterFactory;
 import org.apache.hyracks.api.context.IHyracksTaskContext;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.exceptions.IWarningCollector;
+import org.apache.hyracks.api.job.JobId;
+import org.apache.hyracks.api.resources.IDeallocatable;
 import org.apache.hyracks.data.std.api.IValueReference;
 import org.apache.hyracks.data.std.util.ByteArrayAccessibleOutputStream;
 import org.junit.Assert;
@@ -54,9 +58,8 @@ public class AbstractCloudExternalFileWriterTest {
 
     /** A refused directory check is a client error, so it is reported without being retried. */
     @Test
-    public void failedDirectoryCheckIsReportedAsSinkError() throws Exception {
+    public void failedDirectoryCheckIsReportedAsSinkError() {
         S3ExternalFileWriter writer = writer(client(true));
-        writer.open();
         HyracksDataException e = Assert.assertThrows(HyracksDataException.class, () -> writer.validate("dir/"));
         assertSinkError(e);
     }
@@ -71,27 +74,27 @@ public class AbstractCloudExternalFileWriterTest {
         assertSinkError(e);
     }
 
-    /** Writers share their factory's client, and the last one to finish closes it. */
+    /** A job's writers on a node share one client, which stays open until the job ends there. */
     @Test
-    public void lastWriterToFinishClosesTheSharedClient() throws Exception {
-        LendingFactory factory = new LendingFactory();
-        S3ExternalFileWriter first = writer(factory.clientLender(null));
-        S3ExternalFileWriter second = writer(factory.clientLender(null));
-        Assert.assertEquals("a writer holds nothing until it opens", 0, factory.created.get());
-        first.open();
-        second.open();
+    public void jobClientIsSharedByTheJobAndClosedWhenItEnds() throws Exception {
+        TestFactory factory = new TestFactory();
+        JobId job = new JobId(1);
+        List<IDeallocatable> jobResources = new ArrayList<>();
+        ICloudClient client = factory.jobClient(null, job, jobResources::add);
+        // a Parquet sink closes and reopens its writers at every partition, so closing a writer must not close it
+        Assert.assertSame(client, factory.jobClient(null, job, jobResources::add));
         Assert.assertEquals(1, factory.created.get());
+        Assert.assertEquals("closed once, when the job ends", 1, jobResources.size());
 
-        first.close();
-        Assert.assertEquals("a writer still has the client", 0, factory.closed.get());
-        second.abort();
-        second.close();
-        Assert.assertEquals("an aborted writer gives the client back once", 1, factory.closed.get());
+        List<IDeallocatable> otherJobResources = new ArrayList<>();
+        ICloudClient otherJobClient = factory.jobClient(null, new JobId(2), otherJobResources::add);
+        Assert.assertNotSame(client, otherJobClient);
 
-        S3ExternalFileWriter third = writer(factory.clientLender(null));
-        third.open();
-        Assert.assertEquals("a closed client is not lent again", 2, factory.created.get());
-        third.close();
+        jobResources.forEach(IDeallocatable::deallocate);
+        Assert.assertEquals(1, factory.closed.get());
+        Assert.assertSame("another job's client stays open", otherJobClient,
+                factory.jobClient(null, new JobId(2), otherJobResources::add));
+        otherJobResources.forEach(IDeallocatable::deallocate);
         Assert.assertEquals(2, factory.closed.get());
     }
 
@@ -108,20 +111,7 @@ public class AbstractCloudExternalFileWriterTest {
     }
 
     private static S3ExternalFileWriter writer(ICloudClient client) {
-        return writer(new ICloudClientLender() {
-            @Override
-            public ICloudClient borrow() {
-                return client;
-            }
-
-            @Override
-            public void giveBack() {
-            }
-        });
-    }
-
-    private static S3ExternalFileWriter writer(ICloudClientLender lender) {
-        return new S3ExternalFileWriter(new StreamPrinter(), lender, "bucket", true, new NoWarnings(), null);
+        return new S3ExternalFileWriter(new StreamPrinter(), client, "bucket", true, new NoWarnings(), null);
     }
 
     /**
@@ -151,21 +141,21 @@ public class AbstractCloudExternalFileWriterTest {
                 new Class<?>[] { ICloudClient.class }, handler);
     }
 
-    private static final class LendingFactory extends AbstractCloudExternalFileWriterFactory<RuntimeException> {
+    private static final class TestFactory extends AbstractCloudExternalFileWriterFactory<RuntimeException> {
         private static final long serialVersionUID = 1L;
         private final AtomicInteger created = new AtomicInteger();
         private final AtomicInteger closed = new AtomicInteger();
 
-        private LendingFactory() {
+        private TestFactory() {
             super(new ExternalFileWriterConfiguration(Collections.emptyMap(), null, null, false, 64));
         }
 
         @Override
         ICloudClient createCloudClient(IApplicationContext appCtx) {
-            created.incrementAndGet();
+            int id = created.incrementAndGet();
             return (ICloudClient) Proxy.newProxyInstance(ICloudClient.class.getClassLoader(),
                     new Class<?>[] { ICloudClient.class }, (proxy, method, args) -> switch (method.getName()) {
-                        case "getWriteBufferSize" -> 64;
+                        case "toString" -> "client " + id;
                         case "close" -> {
                             closed.incrementAndGet();
                             yield null;

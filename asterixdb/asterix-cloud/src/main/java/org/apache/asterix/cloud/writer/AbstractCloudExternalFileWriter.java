@@ -43,30 +43,27 @@ import com.google.common.base.Utf8;
 abstract class AbstractCloudExternalFileWriter implements IExternalFileWriter {
     private final WrittenBytes writtenBytes = new WrittenBytes();
     private final IExternalPrinter printer;
-    private final ICloudClientLender clientLender;
+    private final ICloudClient cloudClient;
     private final String bucket;
     private final boolean partitionedPath;
     private final IWarningCollector warningCollector;
     private final SourceLocation pathSourceLocation;
-    // borrowed from open to close or abort
-    private ICloudClient cloudClient;
-    private IWriteBufferProvider bufferProvider;
+    private final IWriteBufferProvider bufferProvider;
     private ICloudWriter cloudWriter;
 
-    AbstractCloudExternalFileWriter(IExternalPrinter printer, ICloudClientLender clientLender, String bucket,
+    AbstractCloudExternalFileWriter(IExternalPrinter printer, ICloudClient cloudClient, String bucket,
             boolean partitionedPath, IWarningCollector warningCollector, SourceLocation pathSourceLocation) {
         this.printer = printer;
-        this.clientLender = clientLender;
+        this.cloudClient = cloudClient;
         this.bucket = bucket;
         this.partitionedPath = partitionedPath;
         this.warningCollector = warningCollector;
         this.pathSourceLocation = pathSourceLocation;
+        bufferProvider = new WriterSingleBufferProvider(cloudClient.getWriteBufferSize());
     }
 
     @Override
     public final void open() throws HyracksDataException {
-        cloudClient = clientLender.borrow();
-        bufferProvider = new WriterSingleBufferProvider(cloudClient.getWriteBufferSize());
         printer.open();
     }
 
@@ -133,8 +130,6 @@ abstract class AbstractCloudExternalFileWriter implements IExternalFileWriter {
             printer.close();
         } catch (Exception e) {
             throw toSinkError(e);
-        } finally {
-            giveBackClient();
         }
     }
 
@@ -144,16 +139,6 @@ abstract class AbstractCloudExternalFileWriter implements IExternalFileWriter {
             printer.close();
         } catch (Exception e) {
             throw toSinkError(e);
-        } finally {
-            giveBackClient();
-        }
-    }
-
-    private void giveBackClient() {
-        // an aborted writer is closed too, and gives the client back only once
-        if (cloudClient != null) {
-            cloudClient = null;
-            clientLender.giveBack();
         }
     }
 

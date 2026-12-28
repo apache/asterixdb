@@ -337,36 +337,47 @@ public class AwsUtils {
         stsClientBuilder.credentialsProvider(credentialsToAssumeRole);
         stsClientBuilder.region(getRegion(configuration.get(REGION_FIELD_NAME)));
         stsClientBuilder.overrideConfiguration(clientConfiguration);
-        StsClient stsClient = stsClientBuilder.build();
+        return buildAssumedRole(appCtx, configuration, stsClientBuilder.build());
+    }
 
-        // build refresh role request
-        String roleArn = configuration.get(ROLE_ARN_FIELD_NAME);
-        String sessionName = UUID.randomUUID().toString();
-        LOGGER.debug("Assuming RoleArn ({}) and SessionName ({})", LogRedactionUtil.userData(roleArn), sessionName);
-        AssumeRoleRequest.Builder refreshRequestBuilder = AssumeRoleRequest.builder();
-        refreshRequestBuilder.roleArn(roleArn);
-        refreshRequestBuilder.externalId(configuration.get(EXTERNAL_ID_FIELD_NAME));
-        refreshRequestBuilder.roleSessionName(sessionName);
-        int duration = AwsConstants.ASSUME_ROLE_DURATION_DEFAULT;
-        if (appCtx != null) {
-            duration = appCtx.getExternalProperties().getAwsAssumeRoleDuration();
+    /**
+     * @param stsClient the client the provider assumes the role with; closed if the provider cannot be built
+     */
+    static AwsCredentialsCache.AssumedRole buildAssumedRole(IApplicationContext appCtx,
+            Map<String, String> configuration, StsClient stsClient) {
+        try {
+            // build refresh role request
+            String roleArn = configuration.get(ROLE_ARN_FIELD_NAME);
+            String sessionName = UUID.randomUUID().toString();
+            LOGGER.debug("Assuming RoleArn ({}) and SessionName ({})", LogRedactionUtil.userData(roleArn), sessionName);
+            AssumeRoleRequest.Builder refreshRequestBuilder = AssumeRoleRequest.builder();
+            refreshRequestBuilder.roleArn(roleArn);
+            refreshRequestBuilder.externalId(configuration.get(EXTERNAL_ID_FIELD_NAME));
+            refreshRequestBuilder.roleSessionName(sessionName);
+            int duration = AwsConstants.ASSUME_ROLE_DURATION_DEFAULT;
+            if (appCtx != null) {
+                duration = appCtx.getExternalProperties().getAwsAssumeRoleDuration();
+            }
+            refreshRequestBuilder.durationSeconds(duration);
+
+            // build credentials provider
+            StsAssumeRoleCredentialsProvider.Builder builder = StsAssumeRoleCredentialsProvider.builder();
+            builder.refreshRequest(refreshRequestBuilder.build());
+            builder.stsClient(stsClient);
+            if (appCtx != null) {
+                int staleTime = appCtx.getExternalProperties().getAwsAssumeRoleStaleTime();
+                int prefetchTime = appCtx.getExternalProperties().getAwsAssumeRolePrefetchTime();
+                boolean asyncCredentialsUpdate = appCtx.getExternalProperties().getAwsAssumeRoleAsyncRefreshEnabled();
+                builder.staleTime(Duration.ofSeconds(staleTime));
+                builder.prefetchTime(Duration.ofSeconds(prefetchTime));
+                builder.asyncCredentialUpdateEnabled(asyncCredentialsUpdate);
+            }
+
+            return new AwsCredentialsCache.AssumedRole(stsClient, builder.build(), roleArn);
+        } catch (Throwable th) {
+            stsClient.close();
+            throw th;
         }
-        refreshRequestBuilder.durationSeconds(duration);
-
-        // build credentials provider
-        StsAssumeRoleCredentialsProvider.Builder builder = StsAssumeRoleCredentialsProvider.builder();
-        builder.refreshRequest(refreshRequestBuilder.build());
-        builder.stsClient(stsClient);
-        if (appCtx != null) {
-            int staleTime = appCtx.getExternalProperties().getAwsAssumeRoleStaleTime();
-            int prefetchTime = appCtx.getExternalProperties().getAwsAssumeRolePrefetchTime();
-            boolean asyncCredentialsUpdate = appCtx.getExternalProperties().getAwsAssumeRoleAsyncRefreshEnabled();
-            builder.staleTime(Duration.ofSeconds(staleTime));
-            builder.prefetchTime(Duration.ofSeconds(prefetchTime));
-            builder.asyncCredentialUpdateEnabled(asyncCredentialsUpdate);
-        }
-
-        return new AwsCredentialsCache.AssumedRole(stsClient, builder.build(), roleArn);
     }
 
     private static AwsCredentialsProvider getCredentialsToAssumeRole(Map<String, String> configuration)
