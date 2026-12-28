@@ -1,0 +1,85 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+// nestedProjection holds a struct s and a list of structs lines, each with a DECIMAL sub-field (s.d, lines[].dd).
+// np and npDel have no decimal-to-double, so reading a DECIMAL fails: their queries ask only for siblings of
+// the DECIMAL sub-fields and pass only when the reader skips those. npDel is the same rows with an equality delete
+// keyed on s.k, removing id 3. npAll reads the DECIMALs, as the control that requested sub-fields are still read.
+// npKeys has no decimal-to-double and equality deletes keyed on DECIMALs its queries never read (dk, s.kd).
+DROP COLLECTION np IF EXISTS;
+DROP TYPE np IF EXISTS;
+CREATE TYPE np AS open {};
+CREATE EXTERNAL COLLECTION np(np)
+USING S3
+(
+    ("table-format"="iceberg"),
+    ("namespace"="my_namespace"),
+    ("tableName"="nestedProjection"),
+    ("region"="custom-region"),
+    ("serviceEndpoint"="%DOCKER_S3_CONTAINER%"),
+    ("pathStyleAddressing"="true"),
+    ("catalogName"="myNessieCatalog"),
+    ("format"="parquet")
+);
+DROP COLLECTION npDel IF EXISTS;
+DROP TYPE npDel IF EXISTS;
+CREATE TYPE npDel AS open {};
+CREATE EXTERNAL COLLECTION npDel(npDel)
+USING S3
+(
+    ("table-format"="iceberg"),
+    ("namespace"="my_namespace"),
+    ("tableName"="nestedProjectionEqDelete"),
+    ("region"="custom-region"),
+    ("serviceEndpoint"="%DOCKER_S3_CONTAINER%"),
+    ("pathStyleAddressing"="true"),
+    ("catalogName"="myNessieCatalog"),
+    ("format"="parquet")
+);
+DROP COLLECTION npAll IF EXISTS;
+DROP TYPE npAll IF EXISTS;
+CREATE TYPE npAll AS open {};
+CREATE EXTERNAL COLLECTION npAll(npAll)
+USING S3
+(
+    ("table-format"="iceberg"),
+    ("namespace"="my_namespace"),
+    ("tableName"="nestedProjection"),
+    ("region"="custom-region"),
+    ("serviceEndpoint"="%DOCKER_S3_CONTAINER%"),
+    ("pathStyleAddressing"="true"),
+    ("catalogName"="myNessieCatalog"),
+    ("format"="parquet"),
+    ("decimal-to-double"="true")
+);
+DROP COLLECTION npKeys IF EXISTS;
+DROP TYPE npKeys IF EXISTS;
+CREATE TYPE npKeys AS open {};
+CREATE EXTERNAL COLLECTION npKeys(npKeys)
+USING S3
+(
+    ("table-format"="iceberg"),
+    ("namespace"="my_namespace"),
+    ("tableName"="nestedProjectionDecimalKeys"),
+    ("region"="custom-region"),
+    ("serviceEndpoint"="%DOCKER_S3_CONTAINER%"),
+    ("pathStyleAddressing"="true"),
+    ("catalogName"="myNessieCatalog"),
+    ("format"="parquet")
+);

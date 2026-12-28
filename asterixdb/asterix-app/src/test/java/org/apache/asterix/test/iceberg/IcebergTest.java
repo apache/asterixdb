@@ -244,6 +244,16 @@ public class IcebergTest {
     /** Buckets 0..N-1, one row per file, grouped into partitions of PARTITIONED_VARIANT_GROUP_SIZE consecutive buckets. */
     private static final int PARTITIONED_VARIANT_FILE_COUNT = 12;
     private static final int PARTITIONED_VARIANT_GROUP_SIZE = 3;
+    // A struct and a list of structs, each with a DECIMAL sub-field, on collections without decimal-to-double, so any
+    // query that reads a DECIMAL fails: a query that does not ask for one passes only if the reader skips it.
+    private static final TableIdentifier NESTED_PROJECTION_TABLE_ID = TableIdentifier.of(NAMESPACE, "nestedProjection");
+    // The same rows with an equality delete keyed on the struct sub-field s.k, removing id 3.
+    private static final TableIdentifier NESTED_PROJECTION_EQ_DELETE_TABLE_ID =
+            TableIdentifier.of(NAMESPACE, "nestedProjectionEqDelete");
+    // Equality deletes keyed on DECIMAL columns the queries do not read: one top-level, one in a struct ahead of the
+    // sub-field the queries do read.
+    private static final TableIdentifier NESTED_PROJECTION_DECIMAL_KEYS_TABLE_ID =
+            TableIdentifier.of(NAMESPACE, "nestedProjectionDecimalKeys");
     private static final TableIdentifier TWO_VARIANTS_TABLE_ID = TableIdentifier.of(NAMESPACE, "twoVariants");
     private static final int TWO_VARIANTS_FILE_COUNT = 6;
     private static final TableIdentifier RENAMED_VARIANT_TABLE_ID = TableIdentifier.of(NAMESPACE, "renamedVariant");
@@ -344,6 +354,9 @@ public class IcebergTest {
             writeNumericPrecisionTable(catalog);
             writeNoSchemaIdTable(catalog);
             writeNestedVariantInStructTable(catalog);
+            writeNestedProjectionTable(catalog, NESTED_PROJECTION_TABLE_ID, false);
+            writeNestedProjectionTable(catalog, NESTED_PROJECTION_EQ_DELETE_TABLE_ID, true);
+            writeNestedProjectionDecimalKeysTable(catalog);
             writePartitionedVariantTable(catalog);
             writeTwoVariantsTable(catalog);
             writeDottedFieldNameVariantTable(catalog);
@@ -1514,6 +1527,142 @@ public class IcebergTest {
      * Written serialized rather than shredded on purpose: sub-field bounds are irrelevant here because nothing can be
      * pruned on a nested variant either way, and serialized keeps the fixture honest about what is being tested.
      */
+    private static void writeNestedProjectionTable(NessieCatalog catalog, TableIdentifier id, boolean withEqDelete)
+            throws Exception {
+        Schema schema = new Schema(required(1, "id", Types.IntegerType.get()),
+                Types.NestedField.optional(2, "s",
+                        Types.StructType.of(Types.NestedField.optional(3, "a", Types.IntegerType.get()),
+                                Types.NestedField.optional(4, "d", Types.DecimalType.of(10, 2)),
+                                Types.NestedField.optional(5, "k", Types.StringType.get()))),
+                Types.NestedField.optional(6, "lines",
+                        Types.ListType.ofOptional(7,
+                                Types.StructType.of(Types.NestedField.optional(8, "amount", Types.DoubleType.get()),
+                                        Types.NestedField.optional(9, "dd", Types.DecimalType.of(10, 2)),
+                                        Types.NestedField.optional(10, "note", Types.StringType.get())))));
+        Table table = createTable(catalog, id, schema, PartitionSpec.unpartitioned());
+        LOGGER.info("[TABLE] name={} location={}", table.name(), table.location());
+        Types.StructType sType = table.schema().findField("s").type().asStructType();
+        Types.StructType lineType = table.schema().findField("lines").type().asListType().elementType().asStructType();
+        List<Record> rows = new ArrayList<>();
+        for (int i = 1; i <= 4; i++) {
+            Record s = GenericRecord.create(sType);
+            s.setField("a", i * 10);
+            s.setField("d", new BigDecimal(i + ".25"));
+            s.setField("k", "k" + i);
+            List<Record> lines = new ArrayList<>();
+            for (int j = 1; j <= 2; j++) {
+                Record line = GenericRecord.create(lineType);
+                line.setField("amount", i + j / 4.0);
+                line.setField("dd", new BigDecimal(i + "." + j + "5"));
+                line.setField("note", "n" + i + j);
+                lines.add(line);
+            }
+            Record row = GenericRecord.create(table.schema());
+            row.setField("id", i);
+            row.setField("s", s);
+            row.setField("lines", lines);
+            rows.add(row);
+        }
+        // Without deletes, one row per file, so the rows spread over the partitions. With the delete, all rows in one
+        // file: the file's bounds on s.k then cannot exclude the delete, so it must be applied row by row, and a delete
+        // whose key the reader cannot find shows up as rows lost or kept beside id 3.
+        List<List<Record>> files = new ArrayList<>();
+        if (withEqDelete) {
+            files.add(rows);
+        } else {
+            rows.forEach(row -> files.add(List.of(row)));
+        }
+        AppendFiles append = table.newAppend();
+        for (int f = 0; f < files.size(); f++) {
+            String path = table.location() + "/data/nested_projection_" + f + ".parquet";
+            OutputFile out = table.io().newOutputFile(path);
+            try (FileAppender<Record> writer =
+                    Parquet.write(out).forTable(table).createWriterFunc(GenericParquetWriter::create).build()) {
+                files.get(f).forEach(writer::add);
+            }
+            Metrics metrics = ParquetUtil.fileMetrics(table.io().newInputFile(path), MetricsConfig.forTable(table));
+            append.appendFile(DataFiles.builder(table.spec()).withPath(path).withFormat(FileFormat.PARQUET)
+                    .withFileSizeInBytes(out.toInputFile().getLength()).withMetrics(metrics).build());
+        }
+        append.commit();
+        if (withEqDelete) {
+            Schema deleteRowSchema = table.schema().select("s.k");
+            OutputFile delOut = table.io().newOutputFile(table.location() + "/deletes/delete-s-k.parquet");
+            EqualityDeleteWriter<Record> delWriter = Parquet.writeDeletes(delOut).forTable(table)
+                    .rowSchema(deleteRowSchema).withSpec(table.spec())
+                    .equalityFieldIds(Collections.singletonList(table.schema().findField("s.k").fieldId()))
+                    .createWriterFunc(GenericParquetWriter::create).buildEqualityWriter();
+            try (delWriter) {
+                Record key = GenericRecord.create(deleteRowSchema.findField("s").type().asStructType());
+                key.setField("k", "k3");
+                Record d = GenericRecord.create(deleteRowSchema);
+                d.setField("s", key);
+                delWriter.write(d);
+            }
+            table.newRowDelta().addDeletes(delWriter.toDeleteFile()).commit();
+        }
+        LOGGER.info("[WRITE] {} committed, equality delete on s.k: {}", id, withEqDelete);
+    }
+
+    /**
+     * id, name, a DECIMAL dk and s{kd DECIMAL, a}, all in one data file, with one equality delete on dk = 3.25 and
+     * another on s.kd = 2.50, removing ids 3 and 2. The reader needs both keys while the parser must convert neither,
+     * and kd sits ahead of a, so a parser reading s by position would take kd for a.
+     */
+    private static void writeNestedProjectionDecimalKeysTable(NessieCatalog catalog) throws Exception {
+        Schema schema = new Schema(required(1, "id", Types.IntegerType.get()),
+                Types.NestedField.optional(2, "name", Types.StringType.get()),
+                Types.NestedField.optional(3, "dk", Types.DecimalType.of(10, 2)),
+                Types.NestedField.optional(4, "s",
+                        Types.StructType.of(Types.NestedField.optional(5, "kd", Types.DecimalType.of(10, 2)),
+                                Types.NestedField.optional(6, "a", Types.IntegerType.get()))));
+        Table table = createTable(catalog, NESTED_PROJECTION_DECIMAL_KEYS_TABLE_ID, schema,
+                PartitionSpec.unpartitioned());
+        Types.StructType sType = table.schema().findField("s").type().asStructType();
+        String path = table.location() + "/data/nested_projection_decimal_keys.parquet";
+        OutputFile out = table.io().newOutputFile(path);
+        try (FileAppender<Record> writer =
+                Parquet.write(out).forTable(table).createWriterFunc(GenericParquetWriter::create).build()) {
+            for (int i = 1; i <= 4; i++) {
+                Record s = GenericRecord.create(sType);
+                s.setField("kd", new BigDecimal(i + ".50"));
+                s.setField("a", i * 10);
+                Record row = GenericRecord.create(table.schema());
+                row.setField("id", i);
+                row.setField("name", "n" + i);
+                row.setField("dk", new BigDecimal(i + ".25"));
+                row.setField("s", s);
+                writer.add(row);
+            }
+        }
+        Metrics metrics = ParquetUtil.fileMetrics(table.io().newInputFile(path), MetricsConfig.forTable(table));
+        table.newAppend().appendFile(DataFiles.builder(table.spec()).withPath(path).withFormat(FileFormat.PARQUET)
+                .withFileSizeInBytes(out.toInputFile().getLength()).withMetrics(metrics).build()).commit();
+        RowDelta deletes = table.newRowDelta();
+        for (String key : List.of("dk", "s.kd")) {
+            Schema deleteRowSchema = table.schema().select(key);
+            OutputFile delOut = table.io().newOutputFile(table.location() + "/deletes/delete-" + key + ".parquet");
+            EqualityDeleteWriter<Record> delWriter = Parquet.writeDeletes(delOut).forTable(table)
+                    .rowSchema(deleteRowSchema).withSpec(table.spec())
+                    .equalityFieldIds(Collections.singletonList(table.schema().findField(key).fieldId()))
+                    .createWriterFunc(GenericParquetWriter::create).buildEqualityWriter();
+            try (delWriter) {
+                Record d = GenericRecord.create(deleteRowSchema);
+                if (key.equals("dk")) {
+                    d.setField("dk", new BigDecimal("3.25"));
+                } else {
+                    Record k = GenericRecord.create(deleteRowSchema.findField("s").type().asStructType());
+                    k.setField("kd", new BigDecimal("2.50"));
+                    d.setField("s", k);
+                }
+                delWriter.write(d);
+            }
+            deletes.addDeletes(delWriter.toDeleteFile());
+        }
+        deletes.commit();
+        LOGGER.info("[WRITE] {} committed, equality deletes on dk and s.kd", NESTED_PROJECTION_DECIMAL_KEYS_TABLE_ID);
+    }
+
     private static void writeNestedVariantInStructTable(NessieCatalog catalog) throws Exception {
         Schema schema = new Schema(required(1, "id", Types.IntegerType.get()),
                 Types.NestedField.optional(2, "st",
