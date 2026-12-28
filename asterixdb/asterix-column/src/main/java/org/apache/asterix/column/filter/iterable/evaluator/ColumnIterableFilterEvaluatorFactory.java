@@ -33,8 +33,9 @@ import org.apache.hyracks.api.exceptions.HyracksDataException;
 
 /**
  * The pushed-down filter, as the conjuncts of its top-level AND (a single one if it has none). A conjunct reading a
- * path that crosses a collapsed node's map is dropped for the component: its value may sit in a map entry, which no
- * filter reader sees. The others still filter, so one such conjunct does not disable the filter as a whole.
+ * path whose value the filter readers cannot supply is dropped for the component: the value may sit in a collapsed
+ * node's map, or be an array or an object. The others still filter, so one such conjunct does not disable the filter
+ * as a whole.
  */
 public class ColumnIterableFilterEvaluatorFactory implements IColumnIterableFilterEvaluatorFactory {
     private static final long serialVersionUID = 171140626152211362L;
@@ -49,16 +50,16 @@ public class ColumnIterableFilterEvaluatorFactory implements IColumnIterableFilt
         FilterAccessorProvider filterAccessorProvider = context.getFilterAccessorProvider();
         List<IScalarEvaluator> conjuncts = new ArrayList<>(conjunctFactories.length);
         for (IScalarEvaluatorFactory conjunctFactory : conjunctFactories) {
-            filterAccessorProvider.clearPathCrossesCollapsedMap();
+            filterAccessorProvider.clearPathUnfilterable();
             // Readers are populated by createScalarEvaluator()
             IScalarEvaluator conjunct = conjunctFactory.createScalarEvaluator(context);
-            if (!filterAccessorProvider.pathCrossesCollapsedMap()) {
+            if (!filterAccessorProvider.isPathUnfilterable()) {
                 conjuncts.add(conjunct);
             }
         }
         List<IColumnValuesReader> readers = filterAccessorProvider.getFilterColumnReaders();
         if (conjuncts.isEmpty()) {
-            // Every conjunct may hold a value in a map entry: filter nothing, as if no filter had been pushed down.
+            // No conjunct can be evaluated here: filter nothing, as if no filter had been pushed down.
             readers.clear();
             return TrueColumnFilterEvaluator.INSTANCE;
         }

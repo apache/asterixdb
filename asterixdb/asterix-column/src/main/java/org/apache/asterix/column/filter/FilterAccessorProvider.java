@@ -45,6 +45,8 @@ import org.apache.asterix.column.values.IColumnValuesReader;
 import org.apache.asterix.column.values.IColumnValuesReaderFactory;
 import org.apache.asterix.om.types.ARecordType;
 import org.apache.asterix.om.types.ATypeTag;
+import org.apache.asterix.om.types.AbstractCollectionType;
+import org.apache.asterix.om.types.IAType;
 import org.apache.hyracks.algebricks.runtime.base.IScalarEvaluator;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.storage.am.lsm.btree.column.impls.btree.ColumnBTreeReadLeafFrame;
@@ -61,11 +63,12 @@ public class FilterAccessorProvider {
     private final List<IColumnValuesReader> filterColumnReaders;
     private final IValueGetterFactory valueGetterFactory;
     /**
-     * Set once a filtered path crosses a collapsed node's map. The value may then sit in a map entry, which no filter
-     * reader sees, so no row of this component may be filtered out on it. Filters only skip: the query still
-     * evaluates its predicate on whatever the scan returns.
+     * Set once the filter readers cannot supply the value at a filtered path, so no row of this component may be
+     * filtered out on it: either the path crosses a collapsed node's map, whose entries no filter reader sees, or it
+     * ends at an array or an object, of which a filter reader sees one item or field at a time and never the whole.
+     * Filters only skip: the query still evaluates its predicate on whatever the scan returns.
      */
-    private boolean pathCrossesCollapsedMap;
+    private boolean pathUnfilterable;
 
     public FilterAccessorProvider(ObjectSchemaNode root, SchemaClipperVisitor clipperVisitor,
             IColumnValuesReaderFactory readerFactory, IValueGetterFactory valueGetterFactory) {
@@ -115,9 +118,17 @@ public class FilterAccessorProvider {
         return accessor;
     }
 
-    public IScalarEvaluator createColumnAccessEvaluator(ARecordType path) throws HyracksDataException {
-        List<IColumnValuesReader> readers = createReaders(path);
+    /**
+     * @param path               the path to read
+     * @param safeOnNestedValues whether the filter may run even where the path holds arrays or objects, which are not
+     *                           read whole: true if none can satisfy it, as when the value is only compared with a
+     *                           non-nested constant, so whatever is read in their place is harmless
+     */
+    public IScalarEvaluator createColumnAccessEvaluator(ARecordType path, boolean safeOnNestedValues)
+            throws HyracksDataException {
+        List<IColumnValuesReader> readers = createReaders(path, safeOnNestedValues);
         if (readers.isEmpty()) {
+            pathUnfilterable = true;
             return MissingEvaluator.INSTANCE;
         } else if (readers.size() == 1) {
             IColumnValuesReader reader = readers.get(0);
@@ -136,16 +147,16 @@ public class FilterAccessorProvider {
     }
 
     /**
-     * Whether a filtered path crossed a collapsed node's map since {@link #clearPathCrossesCollapsedMap()}, so this
+     * Whether the value at a filtered path could not be read since {@link #clearPathUnfilterable()}, so this
      * component's rows must not be filtered on the expressions built since.
      */
-    public boolean pathCrossesCollapsedMap() {
-        return pathCrossesCollapsedMap;
+    public boolean isPathUnfilterable() {
+        return pathUnfilterable;
     }
 
-    /** Starts watching for a path crossing a collapsed node's map afresh: before building one conjunct of a filter. */
-    public void clearPathCrossesCollapsedMap() {
-        pathCrossesCollapsedMap = false;
+    /** Forgets the unfilterable paths met so far: call before building each conjunct of a filter. */
+    public void clearPathUnfilterable() {
+        pathUnfilterable = false;
     }
 
     public void initializeFilterReaders() {
@@ -226,20 +237,51 @@ public class FilterAccessorProvider {
         return false;
     }
 
-    private List<IColumnValuesReader> createReaders(ARecordType path) throws HyracksDataException {
+    /**
+     * Whether the value at the path may be an array or an object. The path extractor would go on to the first column
+     * below it, and in a union it would skip the nested types, taking a row holding one for a row holding nothing.
+     */
+    private static boolean endsAtNestedValue(IAType path, AbstractSchemaNode node) {
+        if (path instanceof ARecordType recordType && node instanceof ObjectSchemaNode object) {
+            // a path has a single field at each level
+            IAType fieldType = recordType.getFieldTypes()[0];
+            for (AbstractSchemaNode child : object.getChildren()) {
+                if (endsAtNestedValue(fieldType, child)) {
+                    return true;
+                }
+            }
+            return false;
+        } else if (path instanceof AbstractCollectionType collectionType
+                && node instanceof AbstractCollectionSchemaNode collection) {
+            return collection.getItemNode() != null
+                    && endsAtNestedValue(collectionType.getItemType(), collection.getItemNode());
+        } else if (node instanceof UnionSchemaNode union) {
+            return union.getChildren().values().stream().anyMatch(AbstractSchemaNode::isNested);
+        }
+        return node.isNested();
+    }
+
+    private boolean isUnfilterable(ARecordType path, ObjectSchemaNode clippedPath, boolean safeOnNestedValues) {
+        return crossesCollapsedMap(clippedPath) || !safeOnNestedValues && endsAtNestedValue(path, clippedPath);
+    }
+
+    /**
+     * @return the path's readers, or none when the path must not be filtered on, which includes a path holding only
+     *         arrays and objects: those have no column of their own to read
+     */
+    private List<IColumnValuesReader> createReaders(ARecordType path, boolean safeOnNestedValues)
+            throws HyracksDataException {
         List<IColumnValuesReader> readers = Collections.emptyList();
         if (!cachedNodes.containsKey(path)) {
             ObjectSchemaNode dataPath = (ObjectSchemaNode) path.accept(clipperVisitor, root);
-            if (crossesCollapsedMap(dataPath)) {
-                pathCrossesCollapsedMap = true;
+            if (isUnfilterable(path, dataPath, safeOnNestedValues)) {
                 return Collections.emptyList();
             }
             readers = pathExtractorVisitor.getOrCreateReaders(dataPath, filterColumnReaders);
             if (readers.isEmpty() && metaRoot != null) {
                 //Try meta
                 ObjectSchemaNode metaPath = (ObjectSchemaNode) path.accept(clipperVisitor, metaRoot);
-                if (crossesCollapsedMap(metaPath)) {
-                    pathCrossesCollapsedMap = true;
+                if (isUnfilterable(path, metaPath, safeOnNestedValues)) {
                     return Collections.emptyList();
                 }
                 readers = pathExtractorVisitor.getOrCreateReaders(metaPath, filterColumnReaders);
