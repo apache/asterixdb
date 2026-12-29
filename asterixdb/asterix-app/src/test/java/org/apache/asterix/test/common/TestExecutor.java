@@ -383,7 +383,8 @@ public class TestExecutor {
                         prettifyJsonResult ? TestHelper.asPrettyJson(rawReaderActual) : rawReaderActual)) {
             if (ComparisonEnum.BINARY.equals(compare)) {
                 if (!IOUtils.contentEquals(new FileInputStream(actualFile), new FileInputStream(expectedFile))) {
-                    throw new Exception("Result for " + scriptFile + ": actual file did not match expected result");
+                    throw ComparisonException.differentResult(
+                            "Result for " + scriptFile + ": actual file did not match expected result");
                 }
                 return;
             } else if (actualFile.toString().endsWith(".regex")) {
@@ -619,8 +620,8 @@ public class TestExecutor {
             if (match && !negate || negate && !match) {
                 continue;
             }
-            throw new Exception("Result for " + canonicalize(scriptFile) + ": expected pattern '" + expression
-                    + "' not found in result: " + actual);
+            throw ComparisonException.differentResult("Result for " + canonicalize(scriptFile) + ": expected pattern '"
+                    + expression + "' not found in result: " + actual);
         }
     }
 
@@ -648,7 +649,7 @@ public class TestExecutor {
                 }
                 endOfMatch = matcher.end();
             }
-            throw new Exception(
+            throw ComparisonException.differentResult(
                     "Result for " + canonicalize(scriptFile) + ": actual file did not match expected result");
         }
     }
