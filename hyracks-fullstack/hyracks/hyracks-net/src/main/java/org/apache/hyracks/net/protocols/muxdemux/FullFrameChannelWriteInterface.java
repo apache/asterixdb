@@ -41,7 +41,7 @@ public class FullFrameChannelWriteInterface extends AbstractChannelWriteInterfac
         if (currentWriteBuffer == null) {
             currentWriteBuffer = wiFullQueue.poll();
         }
-        if (!ecodeSent && ecode.get() == REMOTE_ERROR_CODE) {
+        if (isPendingErrorWrite()) {
             writerState.getCommand().setChannelId(channelId);
             writerState.getCommand().setCommandType(MuxDemuxCommand.CommandType.ERROR);
             writerState.getCommand().setData(ecode.get());
@@ -70,6 +70,9 @@ public class FullFrameChannelWriteInterface extends AbstractChannelWriteInterfac
             writerState.reset(null, 0, null);
             eosSent = true;
             ccb.reportLocalEOS();
+            adjustChannelWritability();
+        } else if (ecode.get() == REMOTE_ERROR_CODE && !ecodeSent) {
+            // the error was dropped: the peer's close was acked after the channel was marked
             adjustChannelWritability();
         }
     }

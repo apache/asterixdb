@@ -23,6 +23,7 @@ import java.nio.ByteBuffer;
 import org.apache.hyracks.api.comm.IFrameWriter;
 import org.apache.hyracks.api.context.IHyracksTaskContext;
 import org.apache.hyracks.api.dataflow.TaskAttemptId;
+import org.apache.hyracks.api.exceptions.ErrorCode;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.partitions.IPartition;
 import org.apache.hyracks.api.partitions.PartitionId;
@@ -40,6 +41,8 @@ public class PipelinedPartition implements IFrameWriter, IPartition {
     private IFrameWriter delegate;
 
     private volatile boolean pendingConnection = true;
+
+    private boolean deallocated;
 
     public PipelinedPartition(IHyracksTaskContext ctx, PartitionManager manager, PartitionId pid, TaskAttemptId taId) {
         this.ctx = ctx;
@@ -59,8 +62,11 @@ public class PipelinedPartition implements IFrameWriter, IPartition {
     }
 
     @Override
-    public void deallocate() {
-        // do nothing
+    public synchronized void deallocate() {
+        // only a partition still waiting for its consumer is deallocated by the manager, and the consumer's request is
+        // no longer coming
+        deallocated = true;
+        notifyAll();
     }
 
     @Override
@@ -86,6 +92,9 @@ public class PipelinedPartition implements IFrameWriter, IPartition {
         if (pendingConnection) {
             synchronized (this) {
                 while (delegate == null) {
+                    if (deallocated) {
+                        throw HyracksDataException.create(ErrorCode.TASK_ABORTED, taId);
+                    }
                     try {
                         wait();
                     } catch (InterruptedException e) {
@@ -109,7 +118,11 @@ public class PipelinedPartition implements IFrameWriter, IPartition {
     @Override
     public void close() throws HyracksDataException {
         if (!pendingConnection) {
-            delegate.close();
+            try {
+                delegate.close();
+            } finally {
+                manager.unbind(pid, delegate);
+            }
         }
     }
 
