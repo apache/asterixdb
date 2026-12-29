@@ -18,12 +18,17 @@
  */
 package org.apache.asterix.optimizer.rules.pushdown.processor;
 
+import static org.apache.asterix.metadata.utils.PushdownUtil.ARRAY_FUNCTIONS;
+import static org.apache.asterix.metadata.utils.PushdownUtil.isAnd;
+import static org.apache.asterix.metadata.utils.PushdownUtil.isOr;
 import static org.apache.asterix.metadata.utils.PushdownUtil.isProhibitedFilterFunction;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.apache.asterix.common.config.DatasetConfig;
 import org.apache.asterix.metadata.entities.Dataset;
@@ -37,7 +42,7 @@ import org.apache.asterix.optimizer.rules.pushdown.descriptor.UseDescriptor;
 import org.apache.asterix.optimizer.rules.pushdown.schema.AnyExpectedSchemaNode;
 import org.apache.asterix.optimizer.rules.pushdown.schema.ExpectedSchemaNodeType;
 import org.apache.asterix.optimizer.rules.pushdown.schema.IExpectedSchemaNode;
-import org.apache.asterix.optimizer.rules.pushdown.visitor.ArrayPathCheckerVisitor;
+import org.apache.asterix.optimizer.rules.pushdown.visitor.ArrayIterationAnnotation;
 import org.apache.asterix.optimizer.rules.pushdown.visitor.ColumnFilterPathBuilderVisitor;
 import org.apache.asterix.optimizer.rules.pushdown.visitor.ExpressionToExpectedSchemaNodeVisitor;
 import org.apache.commons.lang3.mutable.Mutable;
@@ -46,6 +51,7 @@ import org.apache.hyracks.algebricks.common.exceptions.AlgebricksException;
 import org.apache.hyracks.algebricks.core.algebra.base.ILogicalExpression;
 import org.apache.hyracks.algebricks.core.algebra.base.ILogicalOperator;
 import org.apache.hyracks.algebricks.core.algebra.base.IOptimizationContext;
+import org.apache.hyracks.algebricks.core.algebra.base.LogicalExpressionTag;
 import org.apache.hyracks.algebricks.core.algebra.base.LogicalOperatorTag;
 import org.apache.hyracks.algebricks.core.algebra.expressions.AbstractFunctionCallExpression;
 import org.apache.hyracks.algebricks.core.algebra.expressions.ScalarFunctionCallExpression;
@@ -61,14 +67,15 @@ public class ColumnFilterPushdownProcessor extends AbstractFilterPushdownProcess
     protected final ExpressionToExpectedSchemaNodeVisitor exprToNodeVisitor;
     protected final ColumnFilterPathBuilderVisitor pathBuilderVisitor;
     protected final Map<ILogicalExpression, ARecordType> paths;
-    protected final ArrayPathCheckerVisitor checkerVisitor;
+    // The array iterations read by the conjuncts pushed so far to the current scan
+    private final Set<Object> pushedIterations;
 
     public ColumnFilterPushdownProcessor(PushdownContext pushdownContext, IOptimizationContext context) {
         super(pushdownContext, context);
         exprToNodeVisitor = new ExpressionToExpectedSchemaNodeVisitor();
         pathBuilderVisitor = new ColumnFilterPathBuilderVisitor();
         paths = new HashMap<>();
-        checkerVisitor = new ArrayPathCheckerVisitor();
+        pushedIterations = new HashSet<>();
     }
 
     @Override
@@ -151,17 +158,14 @@ public class ColumnFilterPushdownProcessor extends AbstractFilterPushdownProcess
     @Override
     protected boolean pushdownFilter(ScanDefineDescriptor scanDescriptor) throws AlgebricksException {
         paths.clear();
-        checkerVisitor.beforeVisit();
+        pushedIterations.clear();
         return super.pushdownFilter(scanDescriptor);
     }
 
     @Override
     protected void putFilterInformation(ScanDefineDescriptor scanDefineDescriptor, ILogicalExpression inlinedExpr)
             throws AlgebricksException {
-        if (checkerVisitor.containsMultipleArrayPaths(paths.values())) {
-            // Cannot pushdown a filter with multiple unnest
-            // TODO allow rewindable column readers for filters
-            // TODO this is a bit conservative (maybe too conservative) as we can push part of expression down
+        if (!retainPushableConjuncts(inlinedExpr)) {
             return;
         }
 
@@ -179,6 +183,77 @@ public class ColumnFilterPushdownProcessor extends AbstractFilterPushdownProcess
     @Override
     protected IExpectedSchemaNode getPathNode(AbstractFunctionCallExpression expression) throws AlgebricksException {
         return expression.accept(exprToNodeVisitor, null);
+    }
+
+    /**
+     * Keeps the conjuncts that can be pushed along with those already pushed to the scan. The filter's readers advance
+     * together, one item at a time, and the whole filter is evaluated on each step. So, conditions on two iterations
+     * (e.g., SOME v IN a ... AND SOME w IN a ..., or an array and an array nested in it) hold on different steps, and
+     * ANDing them would drop rows that satisfy the query.
+     *
+     * @param inlinedExpr filter expression. The conjuncts that cannot be pushed are removed from it
+     * @return true if there is something left to push, false otherwise
+     */
+    protected final boolean retainPushableConjuncts(ILogicalExpression inlinedExpr) {
+        if (!isAnd(inlinedExpr)) {
+            return recordIfPushable(inlinedExpr);
+        }
+        List<Mutable<ILogicalExpression>> conjuncts = ((AbstractFunctionCallExpression) inlinedExpr).getArguments();
+        conjuncts.removeIf(conjunct -> !recordIfPushable(conjunct.getValue()));
+        return !conjuncts.isEmpty();
+    }
+
+    private boolean recordIfPushable(ILogicalExpression conjunct) {
+        Set<Object> iterations = new HashSet<>();
+        collectIterations(conjunct, iterations);
+        if (iterations.isEmpty()) {
+            return true;
+        }
+        boolean pushable = pushedIterations.isEmpty() ? canEvaluatePerItem(conjunct)
+                : pushedIterations.size() == 1 && pushedIterations.equals(iterations);
+        if (pushable) {
+            pushedIterations.addAll(iterations);
+        }
+        return pushable;
+    }
+
+    /**
+     * Checks that evaluating the expression one item at a time cannot miss a match. This is the case if the expression
+     * reads at most one iteration. An OR may read several iterations, as one argument that holds is enough, but each of
+     * its arguments must pass this check on its own. For example, with v and w being two iterations:
+     * - v = 1 OR w = 2 passes, as each argument reads one iteration
+     * - (v = 1 AND w = 2) OR v = 3 does not, as v = 1 and w = 2 may hold only on different steps
+     *
+     * @return true if the expression can be evaluated one item at a time, false otherwise
+     */
+    private static boolean canEvaluatePerItem(ILogicalExpression expression) {
+        if (isOr(expression)) {
+            for (Mutable<ILogicalExpression> arg : ((AbstractFunctionCallExpression) expression).getArguments()) {
+                if (!canEvaluatePerItem(arg.getValue())) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        Set<Object> iterations = new HashSet<>();
+        collectIterations(expression, iterations);
+        return iterations.size() <= 1;
+    }
+
+    private static void collectIterations(ILogicalExpression expression, Set<Object> iterations) {
+        if (expression.getExpressionTag() != LogicalExpressionTag.FUNCTION_CALL) {
+            return;
+        }
+        AbstractFunctionCallExpression funcExpr = (AbstractFunctionCallExpression) expression;
+        if (ARRAY_FUNCTIONS.contains(funcExpr.getFunctionIdentifier())) {
+            // Only the innermost array of a path matters, as it determines the values the path's reader steps over
+            ArrayIterationAnnotation iteration = funcExpr.getAnnotation(ArrayIterationAnnotation.class);
+            iterations.add(iteration != null ? iteration.getVariable() : funcExpr);
+            return;
+        }
+        for (Mutable<ILogicalExpression> arg : funcExpr.getArguments()) {
+            collectIterations(arg.getValue(), iterations);
+        }
     }
 
     protected final AbstractFunctionCallExpression andExpression(ILogicalExpression filterExpr,
