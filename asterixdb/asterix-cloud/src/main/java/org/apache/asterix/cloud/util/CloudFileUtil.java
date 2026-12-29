@@ -23,9 +23,12 @@ import java.util.Iterator;
 import java.util.Set;
 
 import org.apache.asterix.cloud.clients.CloudFile;
+import org.apache.asterix.cloud.clients.ICloudClient;
 import org.apache.asterix.common.utils.StorageConstants;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.io.FileReference;
+import org.apache.hyracks.api.util.IoUtil;
+import org.apache.hyracks.cloud.util.CloudRetryableRequestUtil;
 import org.apache.hyracks.control.nc.io.IOManager;
 import org.apache.hyracks.storage.am.lsm.common.impls.AbstractLSMIndexFileManager;
 import org.apache.logging.log4j.LogManager;
@@ -42,6 +45,25 @@ public class CloudFileUtil {
     public static final FilenameFilter DATA_FILTER = ((dir, name) -> !METADATA_FILTER.accept(dir, name));
 
     private CloudFileUtil() {
+    }
+
+    /**
+     * Deletes each local file in {@code dir} that is not in the cloud. For files written and deleted in the cloud
+     * before locally, such a file is one whose deletion was interrupted.
+     */
+    public static void deleteLocalOnlyFiles(IOManager localIoManager, ICloudClient cloudClient, String bucket,
+            FileReference dir) throws HyracksDataException {
+        // Listing locally first makes a file missing from the cloud listing one that was deleted from the cloud,
+        // never one written in between
+        Set<FileReference> localFiles = localIoManager.list(dir);
+        Set<CloudFile> cloudFiles = CloudRetryableRequestUtil
+                .run(() -> cloudClient.listObjects(bucket, dir.getRelativePath(), IoUtil.NO_OP_FILTER));
+        for (FileReference file : localFiles) {
+            if (!cloudFiles.contains(CloudFile.of(file.getRelativePath()))) {
+                LOGGER.warn("Deleting {}, which is not in the cloud", file);
+                localIoManager.delete(file);
+            }
+        }
     }
 
     public static void cleanDirectoryFiles(IOManager ioManager, Set<CloudFile> cloudFiles, FileReference partitionPath)
