@@ -535,8 +535,8 @@
         <expected-error>ASX1192: Filters are not supported with columnar storage format</expected-error>
         <expected-error>ASX1193: Unknown storage format 'col'</expected-error>
         <expected-error>ASX1194: Index type 'RTREE' is not supported with columnar storage format</expected-error>
-        <expected-error>ASX1194: Index type 'LENGTH_PARTITIONED_NGRAM_INVIX' is not supported with columnar storage format</expected-error>
-        <expected-error>ASX1194: Index type 'LENGTH_PARTITIONED_WORD_INVIX' is not supported with columnar storage format</expected-error>
+        <expected-error>ASX1194: Index type 'NGRAM' is not supported with columnar storage format</expected-error>
+        <expected-error>ASX1194: Index type 'KEYWORD' is not supported with columnar storage format</expected-error>
         <source-location>false</source-location>
       </compilation-unit>
     </test-case>

@@ -58,7 +58,7 @@
         <compilation-unit name="external-collection">
           <output-dir compare="Clean-JSON">external-collection</output-dir>
           <source-location>false</source-location>
-          <expected-error>Retrieving storage size is not applicable to type: EXTERNAL.</expected-error>
+          <expected-error>Retrieving storage size is not applicable to type: external dataset.</expected-error>
         </compilation-unit>
       </test-case>
       <test-case FilePath="storage-size/datasource-function">

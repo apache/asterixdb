@@ -39,6 +39,7 @@ import org.apache.asterix.common.exceptions.RuntimeDataException;
 import org.apache.asterix.common.metadata.DataverseName;
 import org.apache.asterix.common.metadata.MetadataConstants;
 import org.apache.asterix.common.metadata.MetadataUtil;
+import org.apache.asterix.common.utils.IdentifierUtil;
 import org.apache.asterix.messaging.CCMessageBroker;
 import org.apache.asterix.metadata.MetadataManager;
 import org.apache.asterix.metadata.MetadataTransactionContext;
@@ -78,8 +79,10 @@ public class StorageUtil {
                         MetadataUtil.dataverseName(database, dataverse, metadataProvider.isUsingDatabase()));
             }
 
+            // a view is not found by the lookup above, so what is not internal is external
             if (dataset.getDatasetType() != DatasetConfig.DatasetType.INTERNAL) {
-                throw new CompilationException(ErrorCode.STORAGE_SIZE_NOT_APPLICABLE_TO_TYPE, dataset.getDatasetType());
+                throw new CompilationException(ErrorCode.STORAGE_SIZE_NOT_APPLICABLE_TO_TYPE,
+                        "external " + IdentifierUtil.dataset());
             }
 
             if (index != null) {
@@ -131,6 +134,7 @@ public class StorageUtil {
                         MetadataUtil.dataverseName(database, dataverse, metadataProvider.isUsingDatabase()));
             }
 
+            // a view is not found by the lookup above, so what is not internal is external
             if (dataset.getDatasetType() != DatasetConfig.DatasetType.INTERNAL) {
                 throw new CompilationException(ErrorCode.ESTIMATED_COLUMN_COUNT_NOT_APPLICABLE_TO_TYPE,
                         "collection type: " + dataset.getDatasetType());

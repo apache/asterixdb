@@ -17510,9 +17510,23 @@
         <expected-error>ASX1192: Filters are not supported with columnar storage format</expected-error>
         <expected-error>ASX1193: Unknown storage format 'col'</expected-error>
         <expected-error>ASX1194: Index type 'RTREE' is not supported with columnar storage format</expected-error>
-        <expected-error>ASX1194: Index type 'LENGTH_PARTITIONED_NGRAM_INVIX' is not supported with columnar storage format</expected-error>
-        <expected-error>ASX1194: Index type 'LENGTH_PARTITIONED_WORD_INVIX' is not supported with columnar storage format</expected-error>
+        <expected-error>ASX1194: Index type 'NGRAM' is not supported with columnar storage format</expected-error>
+        <expected-error>ASX1194: Index type 'KEYWORD' is not supported with columnar storage format</expected-error>
         <source-location>false</source-location>
+      </compilation-unit>
+    </test-case>
+    <test-case FilePath="column">
+      <compilation-unit name="unsupported-fulltext-index">
+        <output-dir compare="Text">unsupported-fulltext-index</output-dir>
+        <expected-error>ASX1194: Index type 'FULLTEXT' is not supported with columnar storage format (in line 34, at column 1)</expected-error>
+      </compilation-unit>
+    </test-case>
+  </test-group>
+  <test-group name="copy-to">
+    <test-case FilePath="copy-to/negative">
+      <compilation-unit name="partition-by-after-order-by">
+        <output-dir compare="Text">partition-by-after-order-by</output-dir>
+        <expected-error>HYR0128: Unsupported COPY TO specification: PARTITION BY expressions repeated in ORDER BY must come before its other expressions (in line 27, at column 1)</expected-error>
       </compilation-unit>
     </test-case>
   </test-group>

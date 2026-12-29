@@ -214,8 +214,21 @@ public abstract class SecondaryIndexOperationsHelper implements ISecondaryIndexO
     private static void ensureNotColumnar(Dataset dataset, DatasetConfig.IndexType indexType, SourceLocation sourceLoc)
             throws AlgebricksException {
         if (dataset.getDatasetFormatInfo().getFormat() == DatasetConfig.DatasetFormat.COLUMN) {
-            throw CompilationException.create(ErrorCode.UNSUPPORTED_INDEX_IN_COLUMNAR_FORMAT, indexType, sourceLoc);
+            throw new CompilationException(ErrorCode.UNSUPPORTED_INDEX_IN_COLUMNAR_FORMAT, sourceLoc,
+                    toStatementIndexType(indexType));
         }
+    }
+
+    /**
+     * @return the index type as it is written in a CREATE INDEX statement
+     */
+    private static String toStatementIndexType(DatasetConfig.IndexType indexType) {
+        return switch (indexType) {
+            case LENGTH_PARTITIONED_WORD_INVIX -> "KEYWORD";
+            case SINGLE_PARTITION_WORD_INVIX -> "FULLTEXT";
+            case LENGTH_PARTITIONED_NGRAM_INVIX, SINGLE_PARTITION_NGRAM_INVIX -> "NGRAM";
+            default -> indexType.name();
+        };
     }
 
     @Override
