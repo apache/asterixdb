@@ -48,17 +48,16 @@ abstract class AbstractLazyAccessor implements ILazyAccessor {
         if (!STORAGE_ROOT_DIR_NAME.equals(IoUtil.getFileNameFromPath(fileReference.getAbsolutePath()))) {
             File localFile = fileReference.getFile();
 
-            Set<String> paths;
             if (localFile.exists() && localFile.isFile()) {
                 // If file reference exists, and it is a file, then list is not required
-                paths = Collections.singleton(fileReference.getRelativePath());
+                deletedFiles = Collections.singleton(fileReference);
             } else {
                 // List and delete
                 deletedFiles = doList(fileReference, IoUtil.NO_OP_FILTER);
-                paths = deletedFiles.stream().map(FileReference::getRelativePath).collect(Collectors.toSet());
             }
 
-            cloudClient.deleteObjects(bucket, paths);
+            cloudClient.deleteObjects(bucket,
+                    deletedFiles.stream().map(FileReference::getRelativePath).collect(Collectors.toSet()));
         }
         return deletedFiles;
     }
