@@ -26,20 +26,26 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 import org.apache.asterix.active.ActivityState;
 import org.apache.asterix.active.EntityId;
+import org.apache.asterix.active.IRetryPolicyFactory;
 import org.apache.asterix.active.NoRetryPolicyFactory;
+import org.apache.asterix.app.active.ActiveEntityEventsListener;
 import org.apache.asterix.app.active.ActiveNotificationHandler;
+import org.apache.asterix.app.active.RecoveryTask;
 import org.apache.asterix.app.cc.CcApplicationContext;
 import org.apache.asterix.common.api.IClusterManagementWork.ClusterState;
 import org.apache.asterix.common.api.IMetadataLockManager;
 import org.apache.asterix.common.cluster.IClusterStateManager;
 import org.apache.asterix.common.config.ActiveProperties;
 import org.apache.asterix.common.context.IStorageComponentProvider;
+import org.apache.asterix.common.dataflow.ICcApplicationContext;
 import org.apache.asterix.common.exceptions.ErrorCode;
 import org.apache.asterix.common.metadata.DataverseName;
 import org.apache.asterix.common.metadata.IMetadataLockUtil;
@@ -58,6 +64,7 @@ import org.apache.asterix.test.active.TestEventsListener.Behavior;
 import org.apache.asterix.test.base.TestMethodTracer;
 import org.apache.asterix.translator.IStatementExecutor;
 import org.apache.hyracks.algebricks.common.constraints.AlgebricksAbsolutePartitionConstraint;
+import org.apache.hyracks.algebricks.common.exceptions.AlgebricksException;
 import org.apache.hyracks.api.client.IHyracksClientConnection;
 import org.apache.hyracks.api.control.CcId;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
@@ -1557,6 +1564,114 @@ public class ActiveEventsListenerTest {
         assertSuccess(resumption);
         addDataset.sync();
         assertSuccess(addDataset);
+    }
+
+    /**
+     * An extension can serialize its statements on a lock of its own, which it holds from before an entity is suspended
+     * until after it is resumed, whereas the metadata locks are released before the entity is resumed. A recovery task
+     * which does not take that lock can run in between, find the entity suspended, and end, leaving it failed for good.
+     */
+    @Test(timeout = 60000)
+    public void testRecoveryAfterFailedResumeHonorsExtensionLocks() throws Exception {
+        ReentrantReadWriteLock statementLock = new ReentrantReadWriteLock(true);
+        EntityId id = new EntityId(Feed.EXTENSION_NAME, dataverseName, "extensionEntity");
+        TestEventsListener extListener = new TestEventsListener(clusterController, nodeControllers, jobIdFactory, id,
+                new ArrayList<>(allDatasets), statementExecutor, appCtx, hcc, locations, l -> failure -> false) {
+            @Override
+            protected RecoveryTask createRecoveryTask() {
+                return new StatementLockingRecoveryTask(appCtx, this, retryPolicyFactory, statementLock);
+            }
+        };
+        extListener.onStart(Behavior.SUCCEED);
+        Action start = users[0].startActivity(extListener);
+        start.sync();
+        assertSuccess(start);
+        extListener.onStop(Behavior.SUCCEED);
+
+        // fail to resume, then hold the ensuing recovery in its first attempt
+        extListener.allowStep();
+        suspendAndResume(extListener, statementLock, Behavior.STEP_FAIL_COMPILE);
+        awaitState(extListener, ActivityState.RECOVERING);
+
+        Future<?> statement = executor.submit(() -> suspendAndResume(extListener, statementLock, Behavior.SUCCEED));
+        // the statement must be waiting for the recovery, before that is let go
+        while (!statementLock.hasQueuedThreads() && !statementLock.isWriteLocked()) {
+            Thread.sleep(1);
+        }
+        Thread.sleep(50);
+        extListener.allowStep();
+        statement.get();
+        awaitState(extListener, ActivityState.RUNNING);
+    }
+
+    private static Void suspendAndResume(TestEventsListener entity, ReentrantReadWriteLock statementLock,
+            Behavior onStart) throws Exception {
+        MetadataProvider mdProvider = MetadataProvider.create(appCtx, null);
+        statementLock.writeLock().lock();
+        try {
+            try {
+                lockManager.acquireActiveEntityWriteLock(mdProvider.getLocks(), entity.getEntityId().getDataverseName(),
+                        entity.getEntityId().getEntityName());
+                entity.suspend(mdProvider);
+                entity.onStart(onStart);
+            } finally {
+                mdProvider.getLocks().reset();
+            }
+            // leave ample time for a recovery task which only waits for the metadata locks
+            Thread.sleep(200);
+            try {
+                entity.resume(mdProvider);
+            } finally {
+                mdProvider.getLocks().reset();
+            }
+        } finally {
+            statementLock.writeLock().unlock();
+        }
+        return null;
+    }
+
+    private static void awaitState(TestEventsListener entity, ActivityState expected) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (entity.getState() != expected && System.nanoTime() < deadline) {
+            Thread.sleep(1);
+        }
+        Assert.assertEquals(expected, entity.getState());
+    }
+
+    private static class StatementLockingRecoveryTask extends RecoveryTask {
+        private final ReentrantReadWriteLock statementLock;
+
+        StatementLockingRecoveryTask(ICcApplicationContext appCtx, ActiveEntityEventsListener listener,
+                IRetryPolicyFactory retryPolicyFactory, ReentrantReadWriteLock statementLock) {
+            super(appCtx, listener, retryPolicyFactory);
+            this.statementLock = statementLock;
+        }
+
+        @Override
+        protected void acquireRecoveryLocks(IMetadataLockManager lockManager, IMetadataLockUtil lockUtil)
+                throws AlgebricksException {
+            statementLock.writeLock().lock();
+            super.acquireRecoveryLocks(lockManager, lockUtil);
+        }
+
+        @Override
+        protected void releaseRecoveryLocks(MetadataProvider metadataProvider) {
+            super.releaseRecoveryLocks(metadataProvider);
+            statementLock.writeLock().unlock();
+        }
+
+        @Override
+        protected void acquirePostRecoveryLocks(IMetadataLockManager lockManager, IMetadataLockUtil lockUtil)
+                throws AlgebricksException {
+            statementLock.writeLock().lock();
+            super.acquirePostRecoveryLocks(lockManager, lockUtil);
+        }
+
+        @Override
+        protected void releasePostRecoveryLocks() {
+            super.releasePostRecoveryLocks();
+            statementLock.writeLock().unlock();
+        }
     }
 
     private void assertFailure(Action action, IError errorCode) throws Exception {
