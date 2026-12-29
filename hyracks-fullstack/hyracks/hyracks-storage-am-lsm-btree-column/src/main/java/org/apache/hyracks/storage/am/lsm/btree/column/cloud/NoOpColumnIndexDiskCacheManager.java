@@ -45,6 +45,11 @@ public final class NoOpColumnIndexDiskCacheManager implements IColumnIndexDiskCa
     }
 
     @Override
+    public void schemaReset() {
+        // NoOp
+    }
+
+    @Override
     public IColumnWriteContext createWriteContext(int numberOfColumns, LSMIOOperationType operationType) {
         return DefaultColumnWriteContext.INSTANCE;
     }

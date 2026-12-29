@@ -112,18 +112,46 @@ public class LSMColumnBTree extends LSMBTree {
         diskCacheManager.activate(columnMetadata.getNumberOfColumns(), diskComponents, diskBufferCache);
     }
 
-    /**
-     * Once a component delete has removed every disk component, no remaining data has a value in any column the
-     * schema still holds, so the schema starts over as it does when activating an index without disk components.
-     * Otherwise the next flush would persist every column ever flushed, and each later component would pay for them.
-     * <p>
-     * Called under the operation tracker's lock. A bulk load also writes with this schema but is not tracked by the
-     * index, so loads and component deletes must not run on the same index at once.
-     */
+    /** Called under the operation tracker's lock. */
     @Override
     public void subsumeMergedComponents(ILSMDiskComponent newComponent, List<ILSMComponent> mergedComponents)
             throws HyracksDataException {
         super.subsumeMergedComponents(newComponent, mergedComponents);
+        resetSchemaIfNoDiskComponents();
+    }
+
+    @Override
+    public synchronized void clear() throws HyracksDataException {
+        super.clear();
+        synchronized (getOperationTracker()) {
+            resetSchemaIfNoDiskComponents();
+        }
+    }
+
+    @Override
+    public void abort() throws HyracksDataException {
+        boolean flushedColumns;
+        synchronized (getOperationTracker()) {
+            flushedColumns = hasUncommittedDiskComponents();
+        }
+        super.abort();
+        // every atomic statement aborts what the last one left before it starts, which is mostly nothing
+        if (flushedColumns) {
+            synchronized (getOperationTracker()) {
+                resetSchemaIfNoDiskComponents();
+            }
+        }
+    }
+
+    /**
+     * Once no disk component is left, no remaining data has a value in any column the schema still holds, so the
+     * schema starts over as it does when activating an index without disk components. Otherwise the next flush would
+     * persist every column ever flushed, and each later component would pay for them.
+     * <p>
+     * Callers hold the operation tracker's lock. A bulk load also writes with this schema but is not tracked by the
+     * index, so a load must not run on an index at the same time as a component delete, a clear or an abort.
+     */
+    private void resetSchemaIfNoDiskComponents() throws HyracksDataException {
         if (!diskComponents.isEmpty()) {
             return;
         }
@@ -135,14 +163,13 @@ public class LSMColumnBTree extends LSMBTree {
         // an atomic index's uncommitted components. A flush scheduled but not started would take the new schema, but its
         // state cannot be told apart from one already writing.
         if (isFlushing() || hasUncommittedDiskComponents()) {
-            LOGGER.info(
-                    "keeping the {} columns of {} after deleting all its disk components: a flush or an uncommitted "
-                            + "component still uses them",
-                    columns, this);
+            LOGGER.info("keeping the {} columns of {}, which has no disk components left: a flush or an uncommitted "
+                    + "component still uses them", columns, this);
             return;
         }
         columnMetadata = columnManager.activate();
-        LOGGER.info("reset the schema of {} after deleting all its disk components, dropping {} columns", this,
+        diskCacheManager.schemaReset();
+        LOGGER.info("reset the schema of {}, which has no disk components left, dropping its {} columns", this,
                 columns);
     }
 
