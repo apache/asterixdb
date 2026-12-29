@@ -78,6 +78,7 @@ public abstract class AbstractLSMIndexFileManager implements ILSMIndexFileManage
      */
     public static final String LAF_SUFFIX = ".dic";
     public static final long UNINITIALIZED_COMPONENT_SEQ = -1;
+    protected static final String MISSING = "MISSING";
     public static final FilenameFilter COMPONENT_FILES_FILTER = (dir, name) -> !name.startsWith(".");
     protected static FilenameFilter BLOOM_FILTER_FILTER =
             (dir, name) -> !name.startsWith(".") && name.endsWith(BLOOM_FILTER_SUFFIX);
@@ -145,24 +146,38 @@ public abstract class AbstractLSMIndexFileManager implements ILSMIndexFileManage
                 allFiles.add(IndexComponentFileReference.of(fileRef));
                 continue;
             }
-            TreeIndexState idxState = isValidTreeIndex(treeFactory.createIndexInstance(fileRef));
+            ITreeIndex treeIndex = treeFactory.createIndexInstance(fileRef);
+            TreeIndexState idxState = isValidTreeIndex(treeIndex);
             if (idxState == TreeIndexState.VALID) {
                 allFiles.add(IndexComponentFileReference.of(fileRef));
-            } else if (idxState == TreeIndexState.INVALID) {
+                continue;
+            }
+            // the next attempt to open the index must read the file again, not the pages this one left cached
+            treeIndex.purge();
+            ensureNotPersisted(fileRef, idxState.name());
+            if (idxState == TreeIndexState.INVALID) {
                 bufferCache.deleteFile(fileRef);
             }
         }
     }
 
-    protected void validateFiles(Set<String> groundTruth, List<IndexComponentFileReference> validFiles,
-            FilenameFilter filter, TreeIndexFactory<? extends ITreeIndex> treeFactory, IBufferCache bufferCache)
-            throws HyracksDataException {
+    /**
+     * @param groundTruth       the sequences of the valid components
+     * @param groundTruthSuffix the suffix of the files that {@code groundTruth} was gathered from, the last ones of a
+     *                          component to be persisted
+     */
+    protected void validateFiles(Set<String> groundTruth, String groundTruthSuffix,
+            List<IndexComponentFileReference> validFiles, FilenameFilter filter,
+            TreeIndexFactory<? extends ITreeIndex> treeFactory, IBufferCache bufferCache) throws HyracksDataException {
         ArrayList<IndexComponentFileReference> tmpAllInvListsFiles = new ArrayList<>();
         cleanupAndGetValidFilesInternal(filter, treeFactory, tmpAllInvListsFiles, bufferCache);
         for (IndexComponentFileReference cmpFileName : tmpAllInvListsFiles) {
             if (groundTruth.contains(cmpFileName.getSequence())) {
                 validFiles.add(cmpFileName);
             } else {
+                ensureNotPersisted(
+                        getCompressedFileReferenceIfAny(cmpFileName.getSequence() + DELIMITER + groundTruthSuffix),
+                        MISSING);
                 delete(bufferCache, cmpFileName.getFileRef());
             }
         }
@@ -288,6 +303,26 @@ public abstract class AbstractLSMIndexFileManager implements ILSMIndexFileManage
         bufferCache.deleteFile(fileRef);
     }
 
+    /**
+     * To be called before deleting any file of a component because this node cannot use its local copy. Deleting a file
+     * deletes its persisted copy too, so a component that is persisted must fail the open instead.
+     *
+     * @param treeRef the last file of the component to be persisted
+     * @param reason  why the local copy cannot be used
+     */
+    protected void ensureNotPersisted(FileReference treeRef, String reason) throws HyracksDataException {
+        if (isPersisted(treeRef)) {
+            throw HyracksDataException.create(ErrorCode.UNUSABLE_LOCAL_COPY, treeRef, reason);
+        }
+    }
+
+    private boolean isPersisted(FileReference treeRef) throws HyracksDataException {
+        // a look-aside file is persisted before its tree and deleted before it, so a tree that is persisted without one
+        // is what an interrupted delete left
+        return ioManager.isPersisted(treeRef) && (!treeRef.isCompressed()
+                || ioManager.isPersisted(((CompressedFileReference) treeRef).getLAFFileReference()));
+    }
+
     protected String getNextComponentSequence(FilenameFilter filenameFilter) throws HyracksDataException {
         if (lastUsedComponentSeq == UNINITIALIZED_COMPONENT_SEQ) {
             lastUsedComponentSeq = getOnDiskLastUsedComponentSequence(filenameFilter);
@@ -323,6 +358,9 @@ public abstract class AbstractLSMIndexFileManager implements ILSMIndexFileManage
         cleanupAndGetValidFilesInternal(LAF_FILTER, null, allLookAsideFiles, null);
         for (IndexComponentFileReference laf : allLookAsideFiles) {
             if (!groundTruth.contains(laf.getSequence())) {
+                String lafName = laf.getFileName();
+                ensureNotPersisted(baseDir.getChild(lafName.substring(0, lafName.length() - LAF_SUFFIX.length())),
+                        MISSING);
                 delete(bufferCache, laf.getFileRef());
             }
         }

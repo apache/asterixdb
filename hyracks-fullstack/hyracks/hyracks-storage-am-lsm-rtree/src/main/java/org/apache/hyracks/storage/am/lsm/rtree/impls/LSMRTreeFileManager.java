@@ -82,8 +82,10 @@ public class LSMRTreeFileManager extends AbstractLSMIndexFileManager {
         for (IndexComponentFileReference cmpFileName : allBTreeFiles) {
             btreeFilesSet.add(cmpFileName.getSequence());
         }
-        validateFiles(btreeFilesSet, allRTreeFiles, rtreeFilter, rtreeFactory, btreeFactory.getBufferCache());
-        validateFiles(btreeFilesSet, allBloomFilterFiles, BLOOM_FILTER_FILTER, null, btreeFactory.getBufferCache());
+        validateFiles(btreeFilesSet, BTREE_SUFFIX, allRTreeFiles, rtreeFilter, rtreeFactory,
+                btreeFactory.getBufferCache());
+        validateFiles(btreeFilesSet, BTREE_SUFFIX, allBloomFilterFiles, BLOOM_FILTER_FILTER, null,
+                btreeFactory.getBufferCache());
 
         // Sanity check.
         if (allRTreeFiles.size() != allBTreeFiles.size() || allBTreeFiles.size() != allBloomFilterFiles.size()) {
@@ -134,9 +136,9 @@ public class LSMRTreeFileManager extends AbstractLSMIndexFileManager {
             } else if (currentRTree.isWithin(lastRTree) && currentBTree.isWithin(lastBTree)
                     && currentBloomFilter.isWithin(lastBloomFilter)) {
                 // Invalid files are completely contained in last sequence.
-                delete(treeFactory.getBufferCache(), currentRTree.getFileRef());
-                delete(treeFactory.getBufferCache(), currentBTree.getFileRef());
-                delete(treeFactory.getBufferCache(), currentBloomFilter.getFileRef());
+                delete(btreeFactory.getBufferCache(), currentRTree.getFileRef());
+                delete(btreeFactory.getBufferCache(), currentBTree.getFileRef());
+                delete(btreeFactory.getBufferCache(), currentBloomFilter.getFileRef());
             } else {
                 // This scenario should not be possible.
                 throw HyracksDataException.create(ErrorCode.FOUND_OVERLAPPING_LSM_FILES, baseDir);

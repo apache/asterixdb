@@ -456,6 +456,15 @@ public abstract class AbstractCloudIOManager extends IOManager implements IParti
         }
     }
 
+    /**
+     * An object appears in cloud storage only when its upload is finished, so one that exists is complete.
+     */
+    @Override
+    public final boolean isPersisted(FileReference fileRef) throws HyracksDataException {
+        // an existence check is safe to repeat, and the cloud client adds no retry of its own
+        return CloudRetryableRequestUtil.run(() -> cloudClient.exists(bucket, fileRef.getRelativePath()));
+    }
+
     @Override
     public final void create(FileReference fileRef) throws HyracksDataException {
         // We need to delete the local file on create as the cloud storage didn't complete the upload

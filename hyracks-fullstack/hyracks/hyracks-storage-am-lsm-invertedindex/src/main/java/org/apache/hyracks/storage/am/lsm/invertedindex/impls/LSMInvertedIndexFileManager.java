@@ -92,11 +92,12 @@ public class LSMInvertedIndexFileManager extends AbstractLSMIndexFileManager imp
         }
 
         // TODO: do we really need to validate the inverted lists files or is validating the dict. BTrees is enough?
-        validateFiles(deletedKeysBTreeFilesSet, allInvListsFiles, invListFilter, null, btreeFactory.getBufferCache());
-        validateFiles(deletedKeysBTreeFilesSet, allDictBTreeFiles, dictBTreeFilter, btreeFactory,
+        validateFiles(deletedKeysBTreeFilesSet, DELETED_KEYS_BTREE_SUFFIX, allInvListsFiles, invListFilter, null,
                 btreeFactory.getBufferCache());
-        validateFiles(deletedKeysBTreeFilesSet, allBloomFilterFiles, BLOOM_FILTER_FILTER, null,
-                btreeFactory.getBufferCache());
+        validateFiles(deletedKeysBTreeFilesSet, DELETED_KEYS_BTREE_SUFFIX, allDictBTreeFiles, dictBTreeFilter,
+                btreeFactory, btreeFactory.getBufferCache());
+        validateFiles(deletedKeysBTreeFilesSet, DELETED_KEYS_BTREE_SUFFIX, allBloomFilterFiles, BLOOM_FILTER_FILTER,
+                null, btreeFactory.getBufferCache());
 
         // Sanity check.
         if (allDictBTreeFiles.size() != allInvListsFiles.size()

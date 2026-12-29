@@ -21,14 +21,19 @@ package org.apache.hyracks.storage.am.lsm.vector;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import java.io.File;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import org.apache.hyracks.api.compression.ICompressorDecompressorFactory;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.io.FileReference;
+import org.apache.hyracks.control.nc.io.DefaultDeviceResolver;
+import org.apache.hyracks.control.nc.io.IOManager;
 import org.apache.hyracks.storage.am.common.api.ITreeIndex;
 import org.apache.hyracks.storage.am.lsm.common.impls.LSMComponentFileReferences;
 import org.apache.hyracks.storage.am.lsm.common.impls.TreeIndexFactory;
@@ -170,20 +175,66 @@ public class LSMVTreeFileManagerCrashRecoveryTest {
         assertTrue(exists(baseDir, "0_0" + VCT + LAF));
     }
 
+    /**
+     * Where the local files are a cache, one missing locally is no reason to delete the component that is persisted.
+     */
+    @Test
+    public void persistedComponentsAreKeptWhenAFileIsMissingLocally() throws Exception {
+        FileReference baseDir = harness.getFileReference();
+        baseDir.getFile().mkdirs();
+        create(baseDir, "0_0" + VCT);
+        Set<String> persisted = new HashSet<>(Set.of("0_0" + VCT, "0_0" + VCT + LAF, STATIC_STRUCTURE));
+        try (IOManager ioManager = cacheOf(persisted)) {
+            LSMVTreeFileManager fileManager =
+                    fileManager(ioManager, baseDir, new SnappyCompressorDecompressorFactory());
+            // no look-aside file
+            assertThrows(HyracksDataException.class, fileManager::cleanupAndGetValidFiles);
+            assertTrue(exists(baseDir, "0_0" + VCT));
+
+            // no static structure
+            create(baseDir, "0_0" + VCT + LAF);
+            assertThrows(HyracksDataException.class, fileManager::cleanupAndGetValidFiles);
+            assertTrue(exists(baseDir, "0_0" + VCT));
+
+            create(baseDir, STATIC_STRUCTURE);
+            assertEquals(1, fileManager.cleanupAndGetValidFiles().size());
+
+            // an interrupted delete: the look-aside file is gone from both
+            persisted.remove("0_0" + VCT + LAF);
+            assertTrue(baseDir.getChild("0_0" + VCT + LAF).getFile().delete());
+            assertEquals(0, fileManager.cleanupAndGetValidFiles().size());
+            assertFalse(exists(baseDir, "0_0" + VCT));
+        }
+    }
+
+    private IOManager cacheOf(Set<String> persisted) throws HyracksDataException {
+        return new IOManager(harness.getIOManager().getIODevices(), new DefaultDeviceResolver(), 1, 10) {
+            @Override
+            public boolean isPersisted(FileReference fileRef) {
+                return persisted.contains(fileRef.getFile().getName());
+            }
+        };
+    }
+
     private LSMVTreeFileManager compressedFileManager(FileReference baseDir) {
         return fileManager(baseDir, new SnappyCompressorDecompressorFactory());
     }
 
     /** The file manager deletes through the buffer cache, so it needs a factory that carries the real one. */
     private LSMVTreeFileManager fileManager(FileReference baseDir, ICompressorDecompressorFactory compression) {
-        TreeIndexFactory<ITreeIndex> factory = new TreeIndexFactory<>(harness.getIOManager(),
-                harness.getDiskBufferCache(), null, null, null, null, 0) {
-            @Override
-            public ITreeIndex createIndexInstance(FileReference file) {
-                throw new UnsupportedOperationException();
-            }
-        };
-        return new LSMVTreeFileManager(harness.getIOManager(), baseDir, factory, compression);
+        return fileManager(harness.getIOManager(), baseDir, compression);
+    }
+
+    private LSMVTreeFileManager fileManager(IOManager ioManager, FileReference baseDir,
+            ICompressorDecompressorFactory compression) {
+        TreeIndexFactory<ITreeIndex> factory =
+                new TreeIndexFactory<>(ioManager, harness.getDiskBufferCache(), null, null, null, null, 0) {
+                    @Override
+                    public ITreeIndex createIndexInstance(FileReference file) {
+                        throw new UnsupportedOperationException();
+                    }
+                };
+        return new LSMVTreeFileManager(ioManager, baseDir, factory, compression);
     }
 
     private static void create(FileReference baseDir, String name) throws Exception {

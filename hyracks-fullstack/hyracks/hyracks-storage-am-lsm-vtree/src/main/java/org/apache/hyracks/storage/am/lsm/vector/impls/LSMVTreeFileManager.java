@@ -105,6 +105,7 @@ public class LSMVTreeFileManager extends AbstractLSMIndexFileManager {
         if (!validateStaticStructureFile(staticStructureFile)) {
             LOGGER.log(Level.TRACE, "Invalid or missing shared .staticstructure file: {}",
                     staticStructureFile.getAbsolutePath());
+            ensureNotPersisted(staticStructureFile, MISSING);
             for (IndexComponentFileReference vTreeFile : allVTreeFiles) {
                 cleanupOrphanedVTreeFile(vTreeFile.getFileRef());
             }
@@ -197,6 +198,7 @@ public class LSMVTreeFileManager extends AbstractLSMIndexFileManager {
                     && !ioManager.exists(((CompressedFileReference) fileRef).getLAFFileReference())) {
                 // A compressed component without its look-aside file cannot be read: a delete that removed the
                 // LAF but not the data file before a crash (CompressedFileManager.State.INVALID). Finish it.
+                ensureNotPersisted(fileRef, "no look-aside file");
                 LOGGER.log(Level.DEBUG, "Deleting VTree component {} with no look-aside file", fileRef);
                 cleanupOrphanedVTreeFile(fileRef);
                 continue;
