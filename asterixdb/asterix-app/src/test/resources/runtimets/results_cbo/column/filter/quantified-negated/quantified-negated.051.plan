@@ -1,0 +1,37 @@
+distribute result [$$38] [cardinality: 3.0, doc-size: 9.0, op-cost: 0.0, total-cost: 4.75]
+-- DISTRIBUTE_RESULT  |PARTITIONED|
+  exchange [cardinality: 3.0, doc-size: 9.0, op-cost: 0.0, total-cost: 4.75]
+  -- SORT_MERGE_EXCHANGE [$$38(ASC) ]  |PARTITIONED|
+    order (ASC, $$38) [cardinality: 3.0, doc-size: 9.0, op-cost: 1.5, total-cost: 4.75]
+    -- STABLE_SORT [$$38(ASC)]  |PARTITIONED|
+      exchange [cardinality: 3.0, doc-size: 9.0, op-cost: 0.0, total-cost: 3.25]
+      -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+        select (not($$33)) project: [$$38] [cardinality: 3.0, doc-size: 9.0, op-cost: 0.0, total-cost: 3.25]
+        -- STREAM_SELECT  |PARTITIONED|
+          project ([$$38, $$33]) [cardinality: 10.0, doc-size: 9.0, op-cost: 0.0, total-cost: 3.25]
+          -- STREAM_PROJECT  |PARTITIONED|
+            subplan {
+                      aggregate [$$33] <- [non-empty-stream()] [cardinality: 0.0, doc-size: 0.0, op-cost: 0.0, total-cost: 0.0]
+                      -- AGGREGATE  |LOCAL|
+                        select (lt($$v, 0)) [cardinality: 0.0, doc-size: 0.0, op-cost: 0.0, total-cost: 0.0]
+                        -- STREAM_SELECT  |LOCAL|
+                          unnest $$v <- scan-collection($$40) project: [$$v] [cardinality: 0.0, doc-size: 0.0, op-cost: 0.0, total-cost: 0.0]
+                          -- UNNEST  |LOCAL|
+                            project ([$$40]) [cardinality: 0.0, doc-size: 0.0, op-cost: 0.0, total-cost: 0.0]
+                            -- STREAM_PROJECT  |LOCAL|
+                              nested tuple source [cardinality: 0.0, doc-size: 0.0, op-cost: 0.0, total-cost: 0.0]
+                              -- NESTED_TUPLE_SOURCE  |LOCAL|
+                   } [cardinality: 10.0, doc-size: 9.0, op-cost: 0.0, total-cost: 3.25]
+            -- SUBPLAN  |PARTITIONED|
+              select (eq($$t.getField("x"), 1)) project: [$$38, $$40] [cardinality: 10.0, doc-size: 9.0, op-cost: 0.0, total-cost: 3.25]
+              -- STREAM_SELECT  |PARTITIONED|
+                assign [$$40] <- [$$t.getField("c")] [cardinality: 10.0, doc-size: 9.0, op-cost: 0.0, total-cost: 3.25]
+                -- ASSIGN  |PARTITIONED|
+                  exchange [cardinality: 10.0, doc-size: 9.0, op-cost: 0.0, total-cost: 3.25]
+                  -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+                    data-scan []<-[$$38, $$t] <- test.ColumnDataset project ({c:[any],x:any}) filter on: eq($$t.getField("x"), 1) range-filter on: eq($$t.getField("x"), 1) [cardinality: 10.0, doc-size: 9.0, op-cost: 0.0, total-cost: 3.25]
+                    -- DATASOURCE_SCAN  |PARTITIONED|
+                      exchange [cardinality: 0.0, doc-size: 0.0, op-cost: 0.0, total-cost: 0.0]
+                      -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+                        empty-tuple-source [cardinality: 0.0, doc-size: 0.0, op-cost: 0.0, total-cost: 0.0]
+                        -- EMPTY_TUPLE_SOURCE  |PARTITIONED|
