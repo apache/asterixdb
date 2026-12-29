@@ -29,6 +29,7 @@ import org.apache.asterix.om.types.visitor.SimpleStringBuilderForIATypeVisitor;
 import org.apache.asterix.optimizer.rules.pushdown.schema.RootExpectedSchemaNode;
 import org.apache.asterix.optimizer.rules.pushdown.visitor.ExpectedSchemaNodeToIATypeTranslatorVisitor;
 import org.apache.asterix.runtime.projection.FunctionCallInformation;
+import org.apache.asterix.runtime.projection.RangeFilterPathKey;
 import org.apache.hyracks.algebricks.core.algebra.base.ILogicalExpression;
 import org.apache.hyracks.algebricks.core.algebra.base.ILogicalOperator;
 import org.apache.hyracks.algebricks.core.algebra.base.LogicalVariable;
@@ -39,6 +40,7 @@ public class ScanDefineDescriptor extends DefineDescriptor {
     private final List<LogicalVariable> primaryKeyVariables;
     private final LogicalVariable metaRecordVariable;
     private final Map<ILogicalExpression, ARecordType> paths;
+    private final Map<RangeFilterPathKey, ARecordType> rangeFilterPaths;
     private final Map<String, FunctionCallInformation> pathLocations;
     private RootExpectedSchemaNode recordNode;
     private RootExpectedSchemaNode metaNode;
@@ -52,6 +54,7 @@ public class ScanDefineDescriptor extends DefineDescriptor {
         this.metaRecordVariable = metaRecordVariable;
         this.dataset = dataset;
         paths = new HashMap<>();
+        rangeFilterPaths = new HashMap<>();
         pathLocations = new HashMap<>();
 
         recordNode = RootExpectedSchemaNode.ALL_FIELDS_ROOT_NODE;
@@ -99,6 +102,10 @@ public class ScanDefineDescriptor extends DefineDescriptor {
 
     public Map<ILogicalExpression, ARecordType> getFilterPaths() {
         return paths;
+    }
+
+    public Map<RangeFilterPathKey, ARecordType> getRangeFilterPaths() {
+        return rangeFilterPaths;
     }
 
     public Map<String, FunctionCallInformation> getPathLocations() {

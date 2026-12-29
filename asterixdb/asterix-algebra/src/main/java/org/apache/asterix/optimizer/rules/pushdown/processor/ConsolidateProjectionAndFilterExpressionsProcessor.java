@@ -34,6 +34,7 @@ import org.apache.asterix.optimizer.rules.pushdown.descriptor.ScanDefineDescript
 import org.apache.asterix.optimizer.rules.pushdown.schema.RootExpectedSchemaNode;
 import org.apache.asterix.optimizer.rules.pushdown.visitor.ExpectedSchemaMergerVisitor;
 import org.apache.asterix.runtime.projection.FunctionCallInformation;
+import org.apache.asterix.runtime.projection.RangeFilterPathKey;
 import org.apache.commons.lang3.mutable.MutableObject;
 import org.apache.hyracks.algebricks.common.exceptions.AlgebricksException;
 import org.apache.hyracks.algebricks.core.algebra.base.ILogicalExpression;
@@ -84,6 +85,7 @@ public class ConsolidateProjectionAndFilterExpressionsProcessor extends Abstract
             return false;
         }
         Map<ILogicalExpression, ARecordType> paths = new HashMap<>();
+        Map<RangeFilterPathKey, ARecordType> rangeFilterPaths = new HashMap<>();
         Map<String, FunctionCallInformation> sourceInformationMap = new HashMap<>();
         ILogicalExpression rangeFilterExpr = TRUE;
         ILogicalExpression filterExpr = TRUE;
@@ -94,6 +96,7 @@ public class ConsolidateProjectionAndFilterExpressionsProcessor extends Abstract
         for (ScanDefineDescriptor descriptor : scanDefineDescriptors) {
             Map<ILogicalExpression, ARecordType> scanPaths = descriptor.getFilterPaths();
             paths.putAll(scanPaths);
+            rangeFilterPaths.putAll(descriptor.getRangeFilterPaths());
 
             sourceInformationMap.putAll(descriptor.getPathLocations());
 
@@ -111,6 +114,15 @@ public class ConsolidateProjectionAndFilterExpressionsProcessor extends Abstract
             LogicalVariable scanVariable = descriptor.getVariable();
             descriptorPaths.clear();
             cloneAndSubstituteVariable(scanVariable, paths, descriptorPaths);
+
+            Map<RangeFilterPathKey, ARecordType> descriptorRangeFilterPaths = descriptor.getRangeFilterPaths();
+            descriptorRangeFilterPaths.clear();
+            for (Map.Entry<RangeFilterPathKey, ARecordType> path : rangeFilterPaths.entrySet()) {
+                RangeFilterPathKey key = path.getKey();
+                descriptorRangeFilterPaths
+                        .put(new RangeFilterPathKey(cloneAndSubstituteVariable(scanVariable, key.expression()),
+                                key.constantType()), path.getValue());
+            }
 
             Map<String, FunctionCallInformation> decsriptorSourceInformationMap = descriptor.getPathLocations();
             decsriptorSourceInformationMap.putAll(sourceInformationMap);

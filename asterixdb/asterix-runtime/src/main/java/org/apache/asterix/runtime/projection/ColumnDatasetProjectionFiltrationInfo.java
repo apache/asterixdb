@@ -22,6 +22,7 @@ import static org.apache.asterix.om.utils.ProjectionFiltrationTypeUtil.ALL_FIELD
 import static org.apache.asterix.om.utils.ProjectionFiltrationTypeUtil.EMPTY_TYPE;
 
 import java.io.IOException;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 
@@ -35,12 +36,15 @@ import com.fasterxml.jackson.core.JsonGenerator;
 public class ColumnDatasetProjectionFiltrationInfo extends ExternalDatasetProjectionFiltrationInfo {
     private final ARecordType metaProjectedType;
     private final ILogicalExpression rangeFilterExpression;
+    private final Map<RangeFilterPathKey, ARecordType> rangeFilterPaths;
 
     public ColumnDatasetProjectionFiltrationInfo(ARecordType recordRequestedType, ARecordType metaProjectedType,
             Map<String, FunctionCallInformation> sourceInformationMap, Map<ILogicalExpression, ARecordType> filterPaths,
-            ILogicalExpression filterExpression, ILogicalExpression rangeFilterExpression) {
+            ILogicalExpression filterExpression, Map<RangeFilterPathKey, ARecordType> rangeFilterPaths,
+            ILogicalExpression rangeFilterExpression) {
         super(recordRequestedType, sourceInformationMap, filterPaths, filterExpression, false);
         this.metaProjectedType = metaProjectedType;
+        this.rangeFilterPaths = rangeFilterPaths;
         this.rangeFilterExpression = rangeFilterExpression;
     }
 
@@ -48,6 +52,12 @@ public class ColumnDatasetProjectionFiltrationInfo extends ExternalDatasetProjec
         super(other.projectedType, other.functionCallInfoMap, clonePaths(other.filterPaths),
                 cloneExpression(other.filterExpression), false);
         metaProjectedType = other.metaProjectedType;
+        rangeFilterPaths = new HashMap<>(other.rangeFilterPaths.size());
+        for (Map.Entry<RangeFilterPathKey, ARecordType> path : other.rangeFilterPaths.entrySet()) {
+            RangeFilterPathKey key = path.getKey();
+            rangeFilterPaths.put(new RangeFilterPathKey(key.expression().cloneExpression(), key.constantType()),
+                    path.getValue());
+        }
         rangeFilterExpression = cloneExpression(other.rangeFilterExpression);
     }
 
@@ -56,6 +66,14 @@ public class ColumnDatasetProjectionFiltrationInfo extends ExternalDatasetProjec
         super.substituteFilterVariable(oldVar, newVar);
         if (rangeFilterExpression != null) {
             rangeFilterExpression.substituteVar(oldVar, newVar);
+        }
+
+        Map<RangeFilterPathKey, ARecordType> newPaths = new HashMap<>(rangeFilterPaths);
+        // As for the filter paths, re-add to recompute the hashCode of each key
+        rangeFilterPaths.clear();
+        for (Map.Entry<RangeFilterPathKey, ARecordType> path : newPaths.entrySet()) {
+            path.getKey().expression().substituteVar(oldVar, newVar);
+            rangeFilterPaths.put(path.getKey(), path.getValue());
         }
     }
 
@@ -120,6 +138,10 @@ public class ColumnDatasetProjectionFiltrationInfo extends ExternalDatasetProjec
 
     public ARecordType getMetaProjectedType() {
         return metaProjectedType;
+    }
+
+    public Map<RangeFilterPathKey, ARecordType> getRangeFilterPaths() {
+        return rangeFilterPaths;
     }
 
     public ILogicalExpression getRangeFilterExpression() {

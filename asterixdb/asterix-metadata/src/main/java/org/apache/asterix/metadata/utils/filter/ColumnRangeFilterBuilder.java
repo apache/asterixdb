@@ -46,6 +46,7 @@ import org.apache.asterix.om.types.ARecordType;
 import org.apache.asterix.om.types.ATypeTag;
 import org.apache.asterix.om.utils.NonTaggedFormatUtil;
 import org.apache.asterix.runtime.projection.ColumnDatasetProjectionFiltrationInfo;
+import org.apache.asterix.runtime.projection.RangeFilterPathKey;
 import org.apache.commons.lang3.mutable.Mutable;
 import org.apache.hyracks.algebricks.core.algebra.base.ILogicalExpression;
 import org.apache.hyracks.algebricks.core.algebra.expressions.AbstractFunctionCallExpression;
@@ -55,11 +56,11 @@ import org.apache.hyracks.algebricks.core.algebra.functions.FunctionIdentifier;
 
 public class ColumnRangeFilterBuilder {
 
-    private final Map<ILogicalExpression, ARecordType> filterPaths;
+    private final Map<RangeFilterPathKey, ARecordType> filterPaths;
     private final ILogicalExpression filterExpression;
 
     public ColumnRangeFilterBuilder(ColumnDatasetProjectionFiltrationInfo projectionFiltrationInfo) {
-        this.filterPaths = projectionFiltrationInfo.getFilterPaths();
+        this.filterPaths = projectionFiltrationInfo.getRangeFilterPaths();
         this.filterExpression = projectionFiltrationInfo.getRangeFilterExpression();
     }
 
@@ -70,7 +71,7 @@ public class ColumnRangeFilterBuilder {
         return createEvaluator(filterPaths, filterExpression);
     }
 
-    private IColumnRangeFilterEvaluatorFactory createEvaluator(Map<ILogicalExpression, ARecordType> filterPaths,
+    private IColumnRangeFilterEvaluatorFactory createEvaluator(Map<RangeFilterPathKey, ARecordType> filterPaths,
             ILogicalExpression filterExpression) {
         AbstractFunctionCallExpression funcExpr = (AbstractFunctionCallExpression) filterExpression;
 
@@ -83,35 +84,35 @@ public class ColumnRangeFilterBuilder {
     }
 
     private IColumnRangeFilterEvaluatorFactory createBooleanEvaluator(AbstractFunctionCallExpression funcExpr,
-            Map<ILogicalExpression, ARecordType> filterPaths) {
+            Map<RangeFilterPathKey, ARecordType> filterPaths) {
         boolean not = isNot(funcExpr);
         IAObject constVal = not ? ABoolean.FALSE : ABoolean.TRUE;
         ILogicalExpression pathExpr = not ? funcExpr.getArguments().get(0).getValue() : funcExpr;
-        ARecordType path = filterPaths.get(pathExpr);
+        ARecordType path = getPath(filterPaths, pathExpr, constVal);
 
         return createComparator(BuiltinFunctions.EQ, path, constVal, true);
     }
 
     private IColumnRangeFilterEvaluatorFactory createComparator(FunctionIdentifier fid,
-            List<Mutable<ILogicalExpression>> arguments, Map<ILogicalExpression, ARecordType> filterPaths) {
+            List<Mutable<ILogicalExpression>> arguments, Map<RangeFilterPathKey, ARecordType> filterPaths) {
         ILogicalExpression left = arguments.get(0).getValue();
         ILogicalExpression right = arguments.get(1).getValue();
         boolean rightConstant = isConstant(right);
         ARecordType path;
         IAObject constant;
         if (rightConstant) {
-            path = filterPaths.get(left);
             constant = getConstant(right);
+            path = getPath(filterPaths, left, constant);
         } else {
-            path = filterPaths.get(right);
             constant = getConstant(left);
+            path = getPath(filterPaths, right, constant);
         }
 
         return createComparator(fid, path, constant, rightConstant);
     }
 
     private IColumnRangeFilterEvaluatorFactory createEvaluatorsForArgs(AbstractFunctionCallExpression funcExpr,
-            Map<ILogicalExpression, ARecordType> filterPaths) {
+            Map<RangeFilterPathKey, ARecordType> filterPaths) {
         List<Mutable<ILogicalExpression>> args = funcExpr.getArguments();
         //AND/OR have at least two arguments
         return createEvaluatorsForArgs(funcExpr.getFunctionIdentifier(), args, 0, args.size(), filterPaths);
@@ -121,7 +122,7 @@ public class ColumnRangeFilterBuilder {
     // the stack when the job is serialized and again when the filter is evaluated.
     private IColumnRangeFilterEvaluatorFactory createEvaluatorsForArgs(FunctionIdentifier fid,
             List<Mutable<ILogicalExpression>> args, int from, int to,
-            Map<ILogicalExpression, ARecordType> filterPaths) {
+            Map<RangeFilterPathKey, ARecordType> filterPaths) {
         if (to - from == 1) {
             return createEvaluator(filterPaths, args.get(from).getValue());
         }
@@ -219,6 +220,11 @@ public class ColumnRangeFilterBuilder {
         }
         //ComparisonKind.GE
         return new LEColumnFilterEvaluatorFactory(constVal, max);
+    }
+
+    private static ARecordType getPath(Map<RangeFilterPathKey, ARecordType> filterPaths, ILogicalExpression pathExpr,
+            IAObject constant) {
+        return filterPaths.get(new RangeFilterPathKey(pathExpr, constant.getType().getTypeTag()));
     }
 
     private static IAObject getConstant(ILogicalExpression expr) {
