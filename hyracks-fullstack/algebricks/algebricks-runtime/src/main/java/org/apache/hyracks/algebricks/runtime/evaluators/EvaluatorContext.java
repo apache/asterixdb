@@ -25,6 +25,8 @@ import org.apache.hyracks.api.application.IServiceContext;
 import org.apache.hyracks.api.context.IEvaluatorContext;
 import org.apache.hyracks.api.context.IHyracksTaskContext;
 import org.apache.hyracks.api.exceptions.IWarningCollector;
+import org.apache.hyracks.api.job.profiling.IOperatorStats;
+import org.apache.hyracks.api.job.profiling.NoOpOperatorStats;
 
 public class EvaluatorContext implements IEvaluatorContext {
 
@@ -34,22 +36,36 @@ public class EvaluatorContext implements IEvaluatorContext {
 
     private final IWarningCollector warningCollector;
 
+    private IOperatorStats operatorStats;
+
     public EvaluatorContext(IHyracksTaskContext taskContext) {
+        this(taskContext, NoOpOperatorStats.INSTANCE);
+    }
+
+    public EvaluatorContext(IHyracksTaskContext taskContext, IOperatorStats operatorStats) {
         this.taskContext = Objects.requireNonNull(taskContext);
         this.serviceContext = Objects.requireNonNull(taskContext.getJobletContext().getServiceContext());
         this.warningCollector = Objects.requireNonNull(taskContext.getWarningCollector());
+        this.operatorStats = operatorStats != null ? operatorStats : NoOpOperatorStats.INSTANCE;
     }
 
     public EvaluatorContext(IServiceContext serviceContext, IWarningCollector warningCollector) {
         this.taskContext = null;
         this.serviceContext = Objects.requireNonNull(serviceContext);
         this.warningCollector = Objects.requireNonNull(warningCollector);
+        this.operatorStats = NoOpOperatorStats.INSTANCE;
     }
 
     public EvaluatorContext(IHyracksTaskContext taskContext, IWarningCollector warningCollector) {
+        this(taskContext, warningCollector, NoOpOperatorStats.INSTANCE);
+    }
+
+    public EvaluatorContext(IHyracksTaskContext taskContext, IWarningCollector warningCollector,
+            IOperatorStats operatorStats) {
         this.taskContext = Objects.requireNonNull(taskContext);
         this.serviceContext = Objects.requireNonNull(taskContext.getJobletContext().getServiceContext());
         this.warningCollector = Objects.requireNonNull(warningCollector);
+        this.operatorStats = operatorStats != null ? operatorStats : NoOpOperatorStats.INSTANCE;
     }
 
     @Override
@@ -65,5 +81,14 @@ public class EvaluatorContext implements IEvaluatorContext {
     @Override
     public IWarningCollector getWarningCollector() {
         return warningCollector;
+    }
+
+    @Override
+    public IOperatorStats getOperatorStats() {
+        return operatorStats;
+    }
+
+    public void setOperatorStats(IOperatorStats operatorStats) {
+        this.operatorStats = operatorStats != null ? operatorStats : NoOpOperatorStats.INSTANCE;
     }
 }

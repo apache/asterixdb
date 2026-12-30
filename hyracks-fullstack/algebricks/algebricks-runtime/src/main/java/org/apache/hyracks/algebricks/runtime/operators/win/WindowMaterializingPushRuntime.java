@@ -24,9 +24,12 @@ import java.nio.ByteBuffer;
 import org.apache.hyracks.algebricks.runtime.base.IRunningAggregateEvaluatorFactory;
 import org.apache.hyracks.api.comm.IFrame;
 import org.apache.hyracks.api.context.IHyracksTaskContext;
+import org.apache.hyracks.api.dataflow.IIntrospectingOperator;
 import org.apache.hyracks.api.dataflow.value.IBinaryComparatorFactory;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.exceptions.SourceLocation;
+import org.apache.hyracks.api.job.profiling.IOperatorStats;
+import org.apache.hyracks.api.job.profiling.NoOpOperatorStats;
 
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 
@@ -34,7 +37,7 @@ import it.unimi.dsi.fastutil.ints.IntArrayList;
  * Runtime for window operators that performs partition materialization and evaluates running aggregates
  * that require information about number of tuples in the partition.
  */
-class WindowMaterializingPushRuntime extends AbstractWindowPushRuntime {
+class WindowMaterializingPushRuntime extends AbstractWindowPushRuntime implements IIntrospectingOperator {
 
     private final int memSizeInFrames;
 
@@ -48,6 +51,8 @@ class WindowMaterializingPushRuntime extends AbstractWindowPushRuntime {
 
     private IntArrayList chunkEndIdx;
 
+    protected IOperatorStats stats = NoOpOperatorStats.INSTANCE;
+
     WindowMaterializingPushRuntime(int[] partitionColumns, IBinaryComparatorFactory[] partitionComparatorFactories,
             IBinaryComparatorFactory[] orderComparatorFactories, int[] projectionColumns, int[] runningAggOutColumns,
             IRunningAggregateEvaluatorFactory[] runningAggFactories, IHyracksTaskContext ctx, int memSizeInFrames,
@@ -58,11 +63,17 @@ class WindowMaterializingPushRuntime extends AbstractWindowPushRuntime {
     }
 
     @Override
+    public void setOperatorStats(IOperatorStats stats) {
+        this.stats = stats != null ? stats : NoOpOperatorStats.INSTANCE;
+    }
+
+    @Override
     protected void init() throws HyracksDataException {
         super.init();
         String runFilePrefix = getClass().getName();
         partitionWriter = new WindowPartitionWriter(ctx.getTaskContext(), memSizeInFrames - getReservedFrameCount(),
                 runFilePrefix, getPartitionReaderSlotCount(), sourceLoc);
+        partitionWriter.setStats(stats);
         partitionReader = partitionWriter.getReader();
         chunkEndIdx = new IntArrayList(128);
     }

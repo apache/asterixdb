@@ -21,6 +21,7 @@ package org.apache.hyracks.algebricks.runtime.operators.meta;
 import static org.apache.hyracks.dataflow.std.util.ProfilingUtils.profiling;
 
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -41,6 +42,7 @@ import org.apache.hyracks.algebricks.runtime.operators.std.NestedTupleSourceRunt
 import org.apache.hyracks.api.comm.IFrameWriter;
 import org.apache.hyracks.api.context.IHyracksTaskContext;
 import org.apache.hyracks.api.dataflow.EnforceFrameWriter;
+import org.apache.hyracks.api.dataflow.IIntrospectingOperator;
 import org.apache.hyracks.api.dataflow.ITimedWriter;
 import org.apache.hyracks.api.dataflow.ProfiledFrameWriter;
 import org.apache.hyracks.api.dataflow.value.RecordDescriptor;
@@ -48,6 +50,7 @@ import org.apache.hyracks.api.exceptions.ErrorCode;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.job.JobFlag;
 import org.apache.hyracks.api.job.profiling.IOperatorStats;
+import org.apache.hyracks.api.job.profiling.NoOpOperatorStats;
 
 public class PipelineAssembler {
 
@@ -84,6 +87,12 @@ public class PipelineAssembler {
 
     public IFrameWriter assemblePipeline(IFrameWriter writer, IHyracksTaskContext ctx,
             Map<IPushRuntimeFactory, IOperatorStats> microOpStats) throws HyracksDataException {
+        return assemblePipeline(writer, ctx, microOpStats, NoOpOperatorStats.INSTANCE);
+    }
+
+    public IFrameWriter assemblePipeline(IFrameWriter writer, IHyracksTaskContext ctx,
+            Map<IPushRuntimeFactory, IOperatorStats> microOpStats, IOperatorStats defaultStats)
+            throws HyracksDataException {
         // should enforce protocol
         boolean enforce = ctx.getJobFlags().contains(JobFlag.ENFORCE_CONTRACT);
         boolean profile = ctx.getJobFlags().contains(JobFlag.PROFILE_RUNTIME);
@@ -98,7 +107,11 @@ public class PipelineAssembler {
             }
             IPushRuntimeFactory runtimeFactory = runtimeFactories[i];
             IPushRuntime[] newRuntimes = runtimeFactory.createPushRuntime(ctx);
+            IOperatorStats runtimeStats = microOpStats.getOrDefault(runtimeFactory, defaultStats);
             for (int j = 0; j < newRuntimes.length; j++) {
+                if (newRuntimes[j] instanceof IIntrospectingOperator) {
+                    ((IIntrospectingOperator) newRuntimes[j]).setOperatorStats(runtimeStats);
+                }
                 //ETS is wrapped externally, and doesn't need the micro-op wrapper since it isn't a pipeline
                 //we also want to avoid any instances of NoOp stats in the pipeline that snuck in somehow
                 boolean shouldProfile = profile && !(runtimeFactory instanceof EmptyTupleSourceRuntimeFactory)
@@ -147,6 +160,10 @@ public class PipelineAssembler {
         return runtimeMap.get(runtimeFactory);
     }
 
+    public Collection<IPushRuntime[]> getAllPushRuntimes() {
+        return runtimeMap.values();
+    }
+
     public List<IProfiledPushRuntime> getProfiledPushRuntimes() {
         return filterProfiledRt(runtimeMap);
     }
@@ -165,6 +182,13 @@ public class PipelineAssembler {
     public static Pair<IFrameWriter, List<IProfiledPushRuntime>> assemblePipeline(AlgebricksPipeline subplan,
             IFrameWriter writer, IHyracksTaskContext ctx, Map<IPushRuntimeFactory, IPushRuntime> outRuntimeMap,
             Map<IPushRuntimeFactory, IOperatorStats> microOpStats) throws HyracksDataException {
+        return assemblePipeline(subplan, writer, ctx, outRuntimeMap, microOpStats, NoOpOperatorStats.INSTANCE);
+    }
+
+    public static Pair<IFrameWriter, List<IProfiledPushRuntime>> assemblePipeline(AlgebricksPipeline subplan,
+            IFrameWriter writer, IHyracksTaskContext ctx, Map<IPushRuntimeFactory, IPushRuntime> outRuntimeMap,
+            Map<IPushRuntimeFactory, IOperatorStats> microOpStats, IOperatorStats defaultStats)
+            throws HyracksDataException {
         // should enforce protocol
         boolean enforce = ctx.getJobFlags().contains(JobFlag.ENFORCE_CONTRACT);
         boolean profile = profiling(ctx);
@@ -180,6 +204,12 @@ public class PipelineAssembler {
             start = (enforce && !profile) ? EnforceFrameWriter.enforce(start) : start;
             IPushRuntimeFactory runtimeFactory = runtimeFactories[i];
             IPushRuntime[] newRuntimes = runtimeFactory.createPushRuntime(ctx);
+            IOperatorStats runtimeStats = microOpStats.getOrDefault(runtimeFactory, defaultStats);
+            for (int j = 0; j < newRuntimes.length; j++) {
+                if (newRuntimes[j] instanceof IIntrospectingOperator) {
+                    ((IIntrospectingOperator) newRuntimes[j]).setOperatorStats(runtimeStats);
+                }
+            }
             if (profile) {
                 for (int j = 0; j < newRuntimes.length; j++) {
                     //ETS is wrapped externally, and doesn't need the micro-op wrapper since it isn't a pipeline

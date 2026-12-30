@@ -40,6 +40,14 @@ public abstract class AbstractAccumulatingAggregatorDescriptorFactory extends Ab
     }
 
     @Override
+    public IAggregatorDescriptor createAggregator(IHyracksTaskContext ctx, RecordDescriptor inRecordDescriptor,
+            RecordDescriptor outRecordDescriptor, int[] keyFields, int[] keyFieldsInPartialResults, IFrameWriter writer,
+            long memoryBudget, IOperatorStats stats) throws HyracksDataException {
+        return createAggregator(ctx, inRecordDescriptor, outRecordDescriptor, keyFields, keyFieldsInPartialResults,
+                memoryBudget, stats);
+    }
+
+    @Override
     public IProfiledAggregatorDescriptor createProfiledAggregator(IHyracksTaskContext ctx,
             RecordDescriptor inRecordDescriptor, RecordDescriptor outRecordDescriptor, int[] keyFields,
             int[] keyFieldsInPartialResults, IFrameWriter writer, long memoryBudget, IOperatorStats stats)
@@ -52,10 +60,17 @@ public abstract class AbstractAccumulatingAggregatorDescriptorFactory extends Ab
             RecordDescriptor inRecordDescriptor, RecordDescriptor outRecordDescriptor, int[] keyFields,
             final int[] keyFieldsInPartialResults, long memoryBudget) throws HyracksDataException;
 
+    protected IAggregatorDescriptor createAggregator(IHyracksTaskContext ctx, RecordDescriptor inRecordDescriptor,
+            RecordDescriptor outRecordDescriptor, int[] keyFields, final int[] keyFieldsInPartialResults,
+            long memoryBudget, IOperatorStats stats) throws HyracksDataException {
+        return createAggregator(ctx, inRecordDescriptor, outRecordDescriptor, keyFields, keyFieldsInPartialResults,
+                memoryBudget);
+    }
+
     public IProfiledAggregatorDescriptor createProfiledAggregator(IHyracksTaskContext ctx,
             RecordDescriptor inRecordDesc, RecordDescriptor outRecordDescriptor, int[] keys, int[] partialKeys,
             long memoryBudget, IOperatorStats stats) throws HyracksDataException {
         return new NoOpProfiledAggregator(
-                createAggregator(ctx, inRecordDesc, outRecordDescriptor, keys, partialKeys, memoryBudget));
+                createAggregator(ctx, inRecordDesc, outRecordDescriptor, keys, partialKeys, memoryBudget, stats));
     }
 }

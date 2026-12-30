@@ -1,0 +1,3 @@
+/"topK"\s*:\s*"3000"/
+/"name"\s*:\s*"Sort \(Run Generation\)"[^}]*?"bytes-written"\s*:\s*"[^"]+"/
+/"name"\s*:\s*"Sort \(Run Merge\)"[^}]*?"bytes-read"\s*:\s*"[^"]+"/

@@ -243,4 +243,8 @@ public abstract class AbstractExternalSortRunMerger {
     public void setStats(IOperatorStats stats) {
         this.stats = stats != null ? stats : NoOpOperatorStats.INSTANCE;
     }
+
+    protected IOperatorStats getStats() {
+        return stats;
+    }
 }

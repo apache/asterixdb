@@ -30,6 +30,8 @@ import org.apache.hyracks.api.exceptions.ErrorCode;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.io.FileReference;
 import org.apache.hyracks.api.io.WorkspaceFileKind;
+import org.apache.hyracks.api.job.profiling.IOperatorStats;
+import org.apache.hyracks.api.job.profiling.NoOpOperatorStats;
 import org.apache.hyracks.dataflow.common.io.RunFileWriter;
 import org.apache.hyracks.dataflow.std.base.AbstractUnaryInputSinkOperatorNodePushable;
 import org.apache.hyracks.dataflow.std.group.IAggregatorDescriptorFactory;
@@ -64,6 +66,7 @@ public class ExternalGroupBuildOperatorNodePushable extends AbstractUnaryInputSi
     private ExternalHashGroupBy externalGroupBy;
     private ExternalGroupState state;
     private boolean isFailed = false;
+    private IOperatorStats stats = NoOpOperatorStats.INSTANCE;
 
     public ExternalGroupBuildOperatorNodePushable(IHyracksTaskContext ctx, Object stateId, int tableSize, long fileSize,
             int[] gbyFields, int[] fdFields, int framesLimit, IBinaryComparatorFactory[] comparatorFactories,
@@ -144,9 +147,16 @@ public class ExternalGroupBuildOperatorNodePushable extends AbstractUnaryInputSi
     }
 
     @Override
+    public void setOperatorStats(IOperatorStats stats) {
+        this.stats = stats != null ? stats : NoOpOperatorStats.INSTANCE;
+    }
+
+    @Override
     public RunFileWriter getRunFileWriter() throws HyracksDataException {
         FileReference file = ctx.getJobletContext().createManagedWorkspaceFile(
                 ExternalGroupOperatorDescriptor.class.getSimpleName(), WorkspaceFileKind.GROUP);
-        return new RunFileWriter(file, ctx.getIoManager());
+        RunFileWriter writer = new RunFileWriter(file, ctx.getIoManager());
+        writer.setStats(stats);
+        return writer;
     }
 }

@@ -2,3 +2,5 @@
 /"name"\s*:\s*"Hybrid Hash Join: Build"[^}]*?"bytes-written"\s*:\s*"384 KiB"/
 /"name"\s*:\s*"Hybrid Hash Join: Probe & Join"[^}]*?"bytes-written"\s*:\s*"384 KiB"/
 /"name"\s*:\s*"Hybrid Hash Join: Probe & Join"[^}]*?"bytes-read"\s*:\s*"768 KiB"/
+/"operator"\s*:\s*"replicate"[^\[]*\[[^\]]*?"id"\s*:\s*"ANID:0"[^}]*?"bytes-written"\s*:\s*"[^"]+"/
+/"operator"\s*:\s*"replicate"[^\[]*\[[^\]]*?"id"\s*:\s*"ANID:1"[^}]*?"bytes-read"\s*:\s*"[^"]+"/

@@ -21,6 +21,8 @@ package org.apache.hyracks.api.context;
 
 import org.apache.hyracks.api.application.IServiceContext;
 import org.apache.hyracks.api.exceptions.IWarningCollector;
+import org.apache.hyracks.api.job.profiling.IOperatorStats;
+import org.apache.hyracks.api.job.profiling.NoOpOperatorStats;
 
 /**
  * Context for runtime function evaluators
@@ -42,4 +44,11 @@ public interface IEvaluatorContext {
      * Returns a warning collector, never {@code null}
      */
     IWarningCollector getWarningCollector();
+
+    /**
+     * Returns the operator stats for the enclosing operator, never {@code null}.
+     */
+    default IOperatorStats getOperatorStats() {
+        return NoOpOperatorStats.INSTANCE;
+    }
 }

@@ -34,6 +34,7 @@ import org.apache.hyracks.api.job.profiling.IOperatorStats;
 import org.apache.hyracks.api.job.profiling.NoOpOperatorStats;
 import org.apache.hyracks.api.util.CleanupUtils;
 import org.apache.hyracks.api.util.ExceptionUtils;
+import org.apache.hyracks.api.util.HyracksConstants;
 import org.apache.hyracks.dataflow.common.comm.io.ArrayTupleBuilder;
 import org.apache.hyracks.dataflow.common.comm.io.FrameTupleAccessor;
 import org.apache.hyracks.dataflow.common.comm.io.FrameTupleAppender;
@@ -206,6 +207,7 @@ public abstract class IndexSearchOperatorNodePushable extends AbstractUnaryInput
             searchCallbacks[i] = searchCallbackFactory
                     .createSearchOperationCallback(indexHelpers[i].getResource().getId(), ctx, null);
             iaps[i] = new IndexAccessParameters(NoOpOperationCallback.INSTANCE, searchCallbacks[i]);
+            iaps[i].getParameters().put(HyracksConstants.OPERATOR_STATS, stats);
             addAdditionalIndexAccessorParams(iaps[i]);
             indexAccessors[i] = indexes[i].createAccessor(iaps[i]);
             cursors[i] = createCursor(indexes[i], indexAccessors[i]);
@@ -446,7 +448,7 @@ public abstract class IndexSearchOperatorNodePushable extends AbstractUnaryInput
 
     @Override
     public void setOperatorStats(IOperatorStats stats) {
-        this.stats = stats;
+        this.stats = stats != null ? stats : NoOpOperatorStats.INSTANCE;
     }
 
     protected void searchPartition(int tupleCount) throws Exception {

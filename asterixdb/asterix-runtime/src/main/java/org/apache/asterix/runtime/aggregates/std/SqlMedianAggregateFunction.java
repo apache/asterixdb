@@ -73,8 +73,12 @@ public class SqlMedianAggregateFunction extends AbstractLocalMedianAggregateFunc
             FileReference managedFile = taskCtx.createManagedWorkspaceFile(MEDIAN, WorkspaceFileKind.AGGREGATE);
             RunFileWriter runFileWriter = writeMemoryDataToRunFile(managedFile, taskCtx);
             GeneratedRunFileReader deleteOnCloseReader = runFileWriter.createDeleteOnCloseReader();
+            deleteOnCloseReader.setStats(ctx.getOperatorStats());
             readers.add(deleteOnCloseReader);
         } else {
+            for (GeneratedRunFileReader run : runs) {
+                run.setStats(ctx.getOperatorStats());
+            }
             readers.addAll(runs);
         }
 

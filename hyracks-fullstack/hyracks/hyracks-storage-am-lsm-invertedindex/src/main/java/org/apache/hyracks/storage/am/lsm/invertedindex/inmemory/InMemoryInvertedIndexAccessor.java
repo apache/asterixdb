@@ -21,6 +21,7 @@ package org.apache.hyracks.storage.am.lsm.invertedindex.inmemory;
 
 import org.apache.hyracks.api.context.IHyracksTaskContext;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
+import org.apache.hyracks.api.job.profiling.IOperatorStats;
 import org.apache.hyracks.dataflow.common.data.accessors.ITupleReference;
 import org.apache.hyracks.storage.am.btree.api.IBTreeLeafFrame;
 import org.apache.hyracks.storage.am.btree.impls.BTree.BTreeAccessor;
@@ -39,6 +40,7 @@ import org.apache.hyracks.storage.common.ISearchPredicate;
 
 public class InMemoryInvertedIndexAccessor implements IInvertedIndexAccessor {
     protected final IHyracksTaskContext ctx;
+    protected final IOperatorStats stats;
     protected IInvertedIndexSearcher searcher;
     protected IIndexOperationContext opCtx;
     protected InMemoryInvertedIndex index;
@@ -47,7 +49,13 @@ public class InMemoryInvertedIndexAccessor implements IInvertedIndexAccessor {
 
     public InMemoryInvertedIndexAccessor(InMemoryInvertedIndex index, IIndexOperationContext opCtx,
             IHyracksTaskContext ctx) throws HyracksDataException {
+        this(index, opCtx, ctx, null);
+    }
+
+    public InMemoryInvertedIndexAccessor(InMemoryInvertedIndex index, IIndexOperationContext opCtx,
+            IHyracksTaskContext ctx, IOperatorStats stats) throws HyracksDataException {
         this.ctx = ctx;
+        this.stats = stats;
         this.opCtx = opCtx;
         this.index = index;
         // Searcher will be initialized when conducting an actual search.
@@ -121,7 +129,11 @@ public class InMemoryInvertedIndexAccessor implements IInvertedIndexAccessor {
 
     protected IInvertedIndexSearcher createSearcher() throws HyracksDataException {
         if (ctx != null) {
-            return new TOccurrenceSearcher(index, ctx);
+            IInvertedIndexSearcher s = new TOccurrenceSearcher(index, ctx);
+            if (stats != null) {
+                s.setStats(stats);
+            }
+            return s;
         }
         return null;
     }

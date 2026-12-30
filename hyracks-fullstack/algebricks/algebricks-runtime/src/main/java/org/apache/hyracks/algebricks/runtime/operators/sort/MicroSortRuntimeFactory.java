@@ -26,11 +26,14 @@ import org.apache.hyracks.algebricks.runtime.operators.base.AbstractOneInputOneO
 import org.apache.hyracks.algebricks.runtime.operators.base.AbstractOneInputOneOutputRuntimeFactory;
 import org.apache.hyracks.api.comm.IFrameWriter;
 import org.apache.hyracks.api.context.IHyracksTaskContext;
+import org.apache.hyracks.api.dataflow.IIntrospectingOperator;
 import org.apache.hyracks.api.dataflow.value.IBinaryComparator;
 import org.apache.hyracks.api.dataflow.value.IBinaryComparatorFactory;
 import org.apache.hyracks.api.dataflow.value.INormalizedKeyComputer;
 import org.apache.hyracks.api.dataflow.value.INormalizedKeyComputerFactory;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
+import org.apache.hyracks.api.job.profiling.IOperatorStats;
+import org.apache.hyracks.api.job.profiling.NoOpOperatorStats;
 import org.apache.hyracks.api.resources.IDeallocatable;
 import org.apache.hyracks.api.util.CleanupUtils;
 import org.apache.hyracks.dataflow.common.io.GeneratedRunFileReader;
@@ -75,14 +78,21 @@ public class MicroSortRuntimeFactory extends AbstractOneInputOneOutputRuntimeFac
         return pushRuntime;
     }
 
-    private class InMemorySortPushRuntime extends AbstractOneInputOneOutputPushRuntime implements IDeallocatable {
+    private class InMemorySortPushRuntime extends AbstractOneInputOneOutputPushRuntime
+            implements IDeallocatable, IIntrospectingOperator {
         final IHyracksTaskContext ctx;
         ExternalSortRunGenerator runsGenerator = null;
         ExternalSortRunMerger runsMerger = null;
         IFrameWriter wrappingWriter = null;
+        private IOperatorStats stats = NoOpOperatorStats.INSTANCE;
 
         private InMemorySortPushRuntime(IHyracksTaskContext ctx) {
             this.ctx = ctx;
+        }
+
+        @Override
+        public void setOperatorStats(IOperatorStats stats) {
+            this.stats = stats != null ? stats : NoOpOperatorStats.INSTANCE;
         }
 
         @Override
@@ -91,6 +101,7 @@ public class MicroSortRuntimeFactory extends AbstractOneInputOneOutputRuntimeFac
                 runsGenerator = new ExternalSortRunGenerator(ctx, sortFields, keyNormalizerFactories,
                         comparatorFactories, outputRecordDesc, Algorithm.MERGE_SORT, EnumFreeSlotPolicy.LAST_FIT,
                         framesLimit, Integer.MAX_VALUE);
+                runsGenerator.setStats(stats);
             }
             // next writer will be opened later when preparing the merger
             isOpen = true;
@@ -177,6 +188,7 @@ public class MicroSortRuntimeFactory extends AbstractOneInputOneOutputRuntimeFac
                         keyNormalizerFactories == null ? null : keyNormalizerFactories[0].createNormalizedKeyComputer();
                 runsMerger = new ExternalSortRunMerger(ctx, runsGenerator.getRuns(), sortFields, comparators,
                         nmkComputer, outputRecordDesc, framesLimit, Integer.MAX_VALUE);
+                runsMerger.setStats(stats);
             } else {
                 runsMerger.reset(runsGenerator.getRuns());
             }

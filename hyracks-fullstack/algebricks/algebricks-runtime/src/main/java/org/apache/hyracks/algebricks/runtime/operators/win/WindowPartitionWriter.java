@@ -29,6 +29,8 @@ import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.exceptions.SourceLocation;
 import org.apache.hyracks.api.io.FileReference;
 import org.apache.hyracks.api.io.WorkspaceFileKind;
+import org.apache.hyracks.api.job.profiling.IOperatorStats;
+import org.apache.hyracks.api.job.profiling.NoOpOperatorStats;
 import org.apache.hyracks.dataflow.common.comm.util.FrameUtils;
 import org.apache.hyracks.dataflow.common.io.GeneratedRunFileReader;
 import org.apache.hyracks.dataflow.common.io.RunFileWriter;
@@ -53,6 +55,8 @@ final class WindowPartitionWriter {
 
     private final AbstractWindowPartitionReader partitionReader;
 
+    private IOperatorStats stats = NoOpOperatorStats.INSTANCE;
+
     WindowPartitionWriter(IHyracksTaskContext ctx, int memSizeInFrames, String fileNamePrefix,
             int readerPositionStoreSize, SourceLocation sourceLoc) throws HyracksDataException {
         this.ctx = ctx;
@@ -68,6 +72,10 @@ final class WindowPartitionWriter {
         // Allocate one writer frame here. Remaining frames will be allocated lazily while writing
         allocateFrames(writerFrames, 1);
         writerFirstFrameId = writerLastFrameId = -1;
+    }
+
+    void setStats(IOperatorStats stats) {
+        this.stats = stats != null ? stats : NoOpOperatorStats.INSTANCE;
     }
 
     void close() throws HyracksDataException {
@@ -106,6 +114,7 @@ final class WindowPartitionWriter {
             if (fileWriter == null) {
                 FileReference file = ctx.createManagedWorkspaceFile(fileNamePrefix, WorkspaceFileKind.WINDOW);
                 fileWriter = new RunFileWriter(file, ctx.getIoManager());
+                fileWriter.setStats(stats);
                 fileWriter.open();
             }
             int pos = frameBuffer.position();
@@ -180,6 +189,7 @@ final class WindowPartitionWriter {
                 throw new IllegalStateException();
             }
             fileReader = fileWriter.createReader();
+            fileReader.setStats(stats);
             fileReader.open();
         }
 

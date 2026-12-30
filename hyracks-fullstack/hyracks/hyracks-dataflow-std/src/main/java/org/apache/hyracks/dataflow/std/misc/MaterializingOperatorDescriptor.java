@@ -29,6 +29,8 @@ import org.apache.hyracks.api.dataflow.value.IRecordDescriptorProvider;
 import org.apache.hyracks.api.dataflow.value.RecordDescriptor;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.job.IOperatorDescriptorRegistry;
+import org.apache.hyracks.api.job.profiling.IOperatorStats;
+import org.apache.hyracks.api.job.profiling.NoOpOperatorStats;
 import org.apache.hyracks.dataflow.std.base.AbstractActivityNode;
 import org.apache.hyracks.dataflow.std.base.AbstractOperatorDescriptor;
 import org.apache.hyracks.dataflow.std.base.AbstractUnaryInputSinkOperatorNodePushable;
@@ -92,12 +94,18 @@ public class MaterializingOperatorDescriptor extends AbstractOperatorDescriptor 
             return new AbstractUnaryInputUnaryOutputOperatorNodePushable() {
                 private MaterializerTaskState state;
                 private boolean failed = false;
+                private IOperatorStats stats = NoOpOperatorStats.INSTANCE;
+
+                @Override
+                public void setOperatorStats(IOperatorStats stats) {
+                    this.stats = stats != null ? stats : NoOpOperatorStats.INSTANCE;
+                }
 
                 @Override
                 public void open() throws HyracksDataException {
                     state = new MaterializerTaskState(ctx.getJobletContext().getJobId(),
                             new TaskId(getActivityId(), partition));
-                    state.open(ctx);
+                    state.open(ctx, stats);
                 }
 
                 @Override
@@ -113,7 +121,7 @@ public class MaterializingOperatorDescriptor extends AbstractOperatorDescriptor 
                 @Override
                 public void close() throws HyracksDataException {
                     state.close();
-                    state.writeOut(writer, ctx.allocateVSizeFrame(), failed);
+                    state.writeOut(writer, ctx.allocateVSizeFrame(), failed, stats);
                 }
             };
         }
@@ -131,12 +139,18 @@ public class MaterializingOperatorDescriptor extends AbstractOperatorDescriptor 
                 IRecordDescriptorProvider recordDescProvider, final int partition, int nPartitions) {
             return new AbstractUnaryInputSinkOperatorNodePushable() {
                 private MaterializerTaskState state;
+                private IOperatorStats stats = NoOpOperatorStats.INSTANCE;
+
+                @Override
+                public void setOperatorStats(IOperatorStats stats) {
+                    this.stats = stats != null ? stats : NoOpOperatorStats.INSTANCE;
+                }
 
                 @Override
                 public void open() throws HyracksDataException {
                     state = new MaterializerTaskState(ctx.getJobletContext().getJobId(),
                             new TaskId(getActivityId(), partition));
-                    state.open(ctx);
+                    state.open(ctx, stats);
                 }
 
                 @Override
@@ -168,11 +182,18 @@ public class MaterializingOperatorDescriptor extends AbstractOperatorDescriptor 
         public IOperatorNodePushable createPushRuntime(final IHyracksTaskContext ctx,
                 IRecordDescriptorProvider recordDescProvider, final int partition, int nPartitions) {
             return new AbstractUnaryOutputSourceOperatorNodePushable() {
+                private IOperatorStats stats = NoOpOperatorStats.INSTANCE;
+
+                @Override
+                public void setOperatorStats(IOperatorStats stats) {
+                    this.stats = stats != null ? stats : NoOpOperatorStats.INSTANCE;
+                }
+
                 @Override
                 public void initialize() throws HyracksDataException {
                     MaterializerTaskState state = (MaterializerTaskState) ctx.getStateObject(
                             new TaskId(new ActivityId(getOperatorId(), MATERIALIZER_ACTIVITY_ID), partition));
-                    state.writeOut(writer, ctx.allocateVSizeFrame(), false);
+                    state.writeOut(writer, ctx.allocateVSizeFrame(), false, stats);
                 }
 
                 @Override

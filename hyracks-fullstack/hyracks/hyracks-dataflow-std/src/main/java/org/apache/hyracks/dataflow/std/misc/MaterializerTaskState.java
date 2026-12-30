@@ -32,6 +32,8 @@ import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.io.FileReference;
 import org.apache.hyracks.api.io.WorkspaceFileKind;
 import org.apache.hyracks.api.job.JobId;
+import org.apache.hyracks.api.job.profiling.IOperatorStats;
+import org.apache.hyracks.api.job.profiling.NoOpOperatorStats;
 import org.apache.hyracks.dataflow.common.io.GeneratedRunFileReader;
 import org.apache.hyracks.dataflow.common.io.RunFileReader;
 import org.apache.hyracks.dataflow.common.io.RunFileWriter;
@@ -65,9 +67,14 @@ public class MaterializerTaskState extends AbstractStateObject {
     }
 
     public void open(IHyracksTaskContext ctx) throws HyracksDataException {
+        open(ctx, NoOpOperatorStats.INSTANCE);
+    }
+
+    public void open(IHyracksTaskContext ctx, IOperatorStats stats) throws HyracksDataException {
         FileReference file = ctx.getJobletContext()
                 .createManagedWorkspaceFile(MaterializerTaskState.class.getSimpleName(), WorkspaceFileKind.MATERIALIZE);
         out = new RunFileWriter(file, ctx.getIoManager());
+        out.setStats(stats);
         out.open();
     }
 
@@ -82,9 +89,15 @@ public class MaterializerTaskState extends AbstractStateObject {
     }
 
     public void writeOut(IFrameWriter writer, IFrame frame, boolean failed) throws HyracksDataException {
+        writeOut(writer, frame, failed, NoOpOperatorStats.INSTANCE);
+    }
+
+    public void writeOut(IFrameWriter writer, IFrame frame, boolean failed, IOperatorStats stats)
+            throws HyracksDataException {
         RunFileReader in = null;
         if (out != null) {
             in = out.createReader();
+            in.setStats(stats);
         }
         writer.open();
         try {

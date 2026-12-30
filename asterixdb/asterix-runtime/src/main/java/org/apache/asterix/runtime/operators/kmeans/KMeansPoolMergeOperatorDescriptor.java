@@ -34,6 +34,8 @@ import org.apache.hyracks.api.dataflow.value.IRecordDescriptorProvider;
 import org.apache.hyracks.api.dataflow.value.RecordDescriptor;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.job.IOperatorDescriptorRegistry;
+import org.apache.hyracks.api.job.profiling.IOperatorStats;
+import org.apache.hyracks.api.job.profiling.NoOpOperatorStats;
 import org.apache.hyracks.data.std.primitive.IntegerPointable;
 import org.apache.hyracks.dataflow.common.comm.io.ArrayTupleBuilder;
 import org.apache.hyracks.dataflow.common.comm.io.FrameTupleAccessor;
@@ -99,6 +101,12 @@ public class KMeansPoolMergeOperatorDescriptor extends AbstractSingleActivityOpe
             private final ArrayTupleBuilder sortTb = new ArrayTupleBuilder(5);
             private FrameTupleAppender appender;
             private ArrayTupleBuilder tb;
+            private IOperatorStats stats = NoOpOperatorStats.INSTANCE;
+
+            @Override
+            public void setOperatorStats(IOperatorStats stats) {
+                this.stats = stats != null ? stats : NoOpOperatorStats.INSTANCE;
+            }
 
             @Override
             public void open() throws HyracksDataException {
@@ -172,6 +180,7 @@ public class KMeansPoolMergeOperatorDescriptor extends AbstractSingleActivityOpe
                 if (drawSort == null) {
                     drawSort = new ExternalSortRunGenerator(ctx, KMeansLoopIO.DRAW_SORT_FIELDS, null,
                             KMeansLoopIO.DRAW_SORT_COMPARATORS, inRecDesc, Algorithm.MERGE_SORT, framesLimit);
+                    drawSort.setStats(stats);
                     drawSort.open();
                     sortFrame = new VSizeFrame(ctx);
                     sortAppender = new FrameTupleAppender(sortFrame);
@@ -192,6 +201,7 @@ public class KMeansPoolMergeOperatorDescriptor extends AbstractSingleActivityOpe
                 }
                 AbstractExternalSortRunMerger merger = new ExternalSortRunMerger(ctx, runs,
                         KMeansLoopIO.DRAW_SORT_FIELDS, cmps, null, inRecDesc, framesLimit, Integer.MAX_VALUE);
+                merger.setStats(stats);
                 final FrameTupleAccessor acc = new FrameTupleAccessor(inRecDesc);
                 final FrameTupleReference t = new FrameTupleReference();
                 IFrameWriter out = new IFrameWriter() {

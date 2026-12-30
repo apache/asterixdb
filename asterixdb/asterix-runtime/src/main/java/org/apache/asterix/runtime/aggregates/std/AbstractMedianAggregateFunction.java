@@ -195,6 +195,7 @@ public abstract class AbstractMedianAggregateFunction extends AbstractAggregateF
         RunMergingFrameReader merger = createRunsMergingFrameReader();
         FileReference managedFile = jobletCtx.createManagedWorkspaceFile(MEDIAN, WorkspaceFileKind.AGGREGATE);
         RunFileWriter runFileWriter = new RunFileWriter(managedFile, taskCtx.getIoManager());
+        runFileWriter.setStats(ctx.getOperatorStats());
         merger.open();
         runFileWriter.open();
         try {

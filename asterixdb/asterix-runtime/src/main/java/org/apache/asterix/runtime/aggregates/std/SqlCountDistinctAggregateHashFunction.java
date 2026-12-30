@@ -131,6 +131,7 @@ public class SqlCountDistinctAggregateHashFunction extends AbstractAggregateFunc
     private long distinctCount;
 
     // ---- sort-spill (bounded path) ----
+    private final IEvaluatorContext evalCtx;
     private final IHyracksTaskContext taskCtx;
     private final int numFrames; // frame budget from compiler.aggregate.distinct.hash.memory (0 => unbounded)
     private final long memoryCapBytes; // in-memory table size at which a group switches to spilling
@@ -149,6 +150,7 @@ public class SqlCountDistinctAggregateHashFunction extends AbstractAggregateFunc
     public SqlCountDistinctAggregateHashFunction(IScalarEvaluatorFactory[] args, IEvaluatorContext context,
             SourceLocation sourceLoc, IAType itemType, int numFrames) throws HyracksDataException {
         super(sourceLoc);
+        this.evalCtx = context;
         this.taskCtx = context.getTaskContext();
         this.numFrames = numFrames;
         eval = args[0].createScalarEvaluator(context);
@@ -367,6 +369,7 @@ public class SqlCountDistinctAggregateHashFunction extends AbstractAggregateFunc
         runsGenerator = new ExternalSortRunGenerator(taskCtx, new int[] { 0 }, keyNormalizerFactories,
                 new IBinaryComparatorFactory[] { comparatorFactory }, valueRecordDesc, Algorithm.MERGE_SORT,
                 EnumFreeSlotPolicy.LAST_FIT, numFrames);
+        runsGenerator.setStats(evalCtx.getOperatorStats());
     }
 
     private void appendToRuns(IPointable value) throws HyracksDataException {
@@ -414,6 +417,7 @@ public class SqlCountDistinctAggregateHashFunction extends AbstractAggregateFunc
                             new IBinaryComparator[] { comparatorFactory.createBinaryComparator() },
                             nkComputerFactory != null ? nkComputerFactory.createNormalizedKeyComputer() : null,
                             valueRecordDesc, numFrames, Integer.MAX_VALUE);
+                    runsMerger.setStats(evalCtx.getOperatorStats());
                 } else {
                     runsMerger.reset(runs);
                 }

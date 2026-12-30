@@ -33,12 +33,19 @@ public interface IAggregatorDescriptorFactory extends Serializable {
             RecordDescriptor outRecordDescriptor, int[] keyFields, final int[] keyFieldsInPartialResults,
             IFrameWriter writer, long memoryBudget) throws HyracksDataException;
 
+    default IAggregatorDescriptor createAggregator(IHyracksTaskContext ctx, RecordDescriptor inRecordDescriptor,
+            RecordDescriptor outRecordDescriptor, int[] keyFields, final int[] keyFieldsInPartialResults,
+            IFrameWriter writer, long memoryBudget, IOperatorStats stats) throws HyracksDataException {
+        return createAggregator(ctx, inRecordDescriptor, outRecordDescriptor, keyFields, keyFieldsInPartialResults,
+                writer, memoryBudget);
+    }
+
     default IProfiledAggregatorDescriptor createProfiledAggregator(IHyracksTaskContext ctx,
             RecordDescriptor inRecordDescriptor, RecordDescriptor outRecordDescriptor, int[] keyFields,
             final int[] keyFieldsInPartialResults, IFrameWriter writer, long memoryBudget, IOperatorStats stats)
             throws HyracksDataException {
         return new NoOpProfiledAggregator(createAggregator(ctx, inRecordDescriptor, outRecordDescriptor, keyFields,
-                keyFieldsInPartialResults, writer, memoryBudget));
+                keyFieldsInPartialResults, writer, memoryBudget, stats));
     }
 
     final class NoOpProfiledAggregator implements IProfiledAggregatorDescriptor {

@@ -76,7 +76,7 @@ abstract class AbstractWindowNestedPlansPushRuntime extends WindowMaterializingP
     }
 
     final IWindowAggregatorDescriptor nestedAggCreate() throws HyracksDataException {
-        return nestedAggFactory.createAggregator(ctx.getTaskContext(), null, null, null, null, -1);
+        return nestedAggFactory.createAggregator(ctx.getTaskContext(), null, null, null, null, -1, stats);
     }
 
     /**

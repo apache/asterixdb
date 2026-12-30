@@ -1,0 +1,3 @@
+/"physical-operator"\s*:\s*"EXTERNAL_GROUP_BY\[/
+/"id"\s*:\s*"ANID:0"[^}]*?"bytes-written"\s*:\s*"[^"]+"/
+/"id"\s*:\s*"ANID:1"[^}]*?"bytes-read"\s*:\s*"[^"]+"/

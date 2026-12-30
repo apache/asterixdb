@@ -28,6 +28,8 @@ import org.apache.hyracks.api.context.IHyracksTaskContext;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.io.FileReference;
 import org.apache.hyracks.api.io.WorkspaceFileKind;
+import org.apache.hyracks.api.job.profiling.IOperatorStats;
+import org.apache.hyracks.api.job.profiling.NoOpOperatorStats;
 import org.apache.hyracks.dataflow.common.comm.io.FrameTupleAppender;
 import org.apache.hyracks.dataflow.common.io.RunFileReader;
 import org.apache.hyracks.dataflow.common.io.RunFileWriter;
@@ -51,6 +53,7 @@ public class RunFileStream {
 
     private boolean reading = false;
     private boolean writing = false;
+    private IOperatorStats stats = NoOpOperatorStats.INSTANCE;
 
     /**
      * The RunFileSream uses two frames to buffer read and write operations.
@@ -69,6 +72,16 @@ public class RunFileStream {
         runFileBuffer = ctx.allocateVSizeFrame();
         runFileAppender = new FrameTupleAppender(ctx.allocateVSizeFrame());
 
+    }
+
+    public void setStats(IOperatorStats stats) {
+        this.stats = stats != null ? stats : NoOpOperatorStats.INSTANCE;
+        if (runFileWriter != null) {
+            runFileWriter.setStats(this.stats);
+        }
+        if (runFileReader != null) {
+            runFileReader.setStats(this.stats);
+        }
     }
 
     public long getFileCount() {
@@ -96,6 +109,7 @@ public class RunFileStream {
         }
 
         runFileWriter = new RunFileWriter(runfile, ctx.getIoManager());
+        runFileWriter.setStats(stats);
         runFileWriter.open();
         totalTupleCount = 0;
     }
@@ -134,6 +148,7 @@ public class RunFileStream {
         reading = true;
         // Create reader
         runFileReader = runFileWriter.createReader();
+        runFileReader.setStats(stats);
         runFileReader.open();
         runFileReader.seek(startOffset);
         previousReadPointer = 0;

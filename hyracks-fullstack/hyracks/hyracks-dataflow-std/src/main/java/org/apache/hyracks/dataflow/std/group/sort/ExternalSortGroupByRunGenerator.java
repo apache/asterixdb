@@ -94,6 +94,6 @@ public class ExternalSortGroupByRunGenerator extends AbstractExternalSortRunGene
             comparators[i] = comparatorFactories[i].createBinaryComparator();
         }
         return new PreclusteredGroupWriter(ctx, groupFields, comparators, aggregatorFactory, this.inRecordDesc,
-                this.outRecordDesc, writer, true);
+                this.outRecordDesc, writer, true, getStats());
     }
 }

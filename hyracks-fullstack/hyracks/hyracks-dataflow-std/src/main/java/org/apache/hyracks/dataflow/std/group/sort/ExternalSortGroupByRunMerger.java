@@ -91,7 +91,7 @@ public class ExternalSortGroupByRunMerger extends AbstractExternalSortRunMerger 
     public IFrameWriter prepareSkipMergingFinalResultWriter(IFrameWriter nextWriter) throws HyracksDataException {
         IAggregatorDescriptorFactory aggregatorFactory = localSide ? partialAggregatorFactory : mergeAggregatorFactory;
         return new PreclusteredGroupWriter(ctx, groupFields, groupByComparators, aggregatorFactory, inputRecordDesc,
-                outRecordDesc, nextWriter, false);
+                outRecordDesc, nextWriter, false, getStats());
     }
 
     @Override
@@ -106,13 +106,13 @@ public class ExternalSortGroupByRunMerger extends AbstractExternalSortRunMerger 
             throws HyracksDataException {
         IAggregatorDescriptorFactory aggregatorFactory = localSide ? mergeAggregatorFactory : partialAggregatorFactory;
         return new PreclusteredGroupWriter(ctx, mergeGroupFields, groupByComparators, aggregatorFactory,
-                partialAggRecordDesc, partialAggRecordDesc, mergeFileWriter, true);
+                partialAggRecordDesc, partialAggRecordDesc, mergeFileWriter, true, getStats());
     }
 
     @Override
     public IFrameWriter prepareFinalMergeResultWriter(IFrameWriter nextWriter) throws HyracksDataException {
         return new PreclusteredGroupWriter(ctx, mergeGroupFields, groupByComparators, mergeAggregatorFactory,
-                partialAggRecordDesc, outRecordDesc, nextWriter, false);
+                partialAggRecordDesc, outRecordDesc, nextWriter, false, getStats());
     }
 
     @Override

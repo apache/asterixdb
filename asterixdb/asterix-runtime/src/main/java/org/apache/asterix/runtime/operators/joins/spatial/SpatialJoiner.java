@@ -33,6 +33,7 @@ import org.apache.hyracks.api.comm.IFrameWriter;
 import org.apache.hyracks.api.context.IHyracksTaskContext;
 import org.apache.hyracks.api.dataflow.value.RecordDescriptor;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
+import org.apache.hyracks.api.job.profiling.IOperatorStats;
 import org.apache.hyracks.dataflow.common.comm.io.FrameTupleAppender;
 import org.apache.hyracks.dataflow.common.comm.util.FrameUtils;
 import org.apache.hyracks.dataflow.std.buffermanager.DeallocatableFramePool;
@@ -101,6 +102,10 @@ public class SpatialJoiner {
 
         // Result
         this.resultAppender = new FrameTupleAppender(ctx.allocateVSizeFrame());
+    }
+
+    public void setStats(IOperatorStats stats) {
+        runFileStream.setStats(stats);
     }
 
     public void processBuildFrame(ByteBuffer buffer) throws HyracksDataException {

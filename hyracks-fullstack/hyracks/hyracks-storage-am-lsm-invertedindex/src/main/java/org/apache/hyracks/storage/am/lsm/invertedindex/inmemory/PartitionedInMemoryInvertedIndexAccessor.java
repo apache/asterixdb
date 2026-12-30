@@ -21,6 +21,7 @@ package org.apache.hyracks.storage.am.lsm.invertedindex.inmemory;
 
 import org.apache.hyracks.api.context.IHyracksTaskContext;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
+import org.apache.hyracks.api.job.profiling.IOperatorStats;
 import org.apache.hyracks.api.util.HyracksConstants;
 import org.apache.hyracks.storage.am.common.api.IIndexOperationContext;
 import org.apache.hyracks.storage.am.lsm.invertedindex.api.IInvertedIndexSearcher;
@@ -31,10 +32,16 @@ public class PartitionedInMemoryInvertedIndexAccessor extends InMemoryInvertedIn
 
     public PartitionedInMemoryInvertedIndexAccessor(InMemoryInvertedIndex index, IIndexOperationContext opCtx,
             IIndexAccessParameters iap) throws HyracksDataException {
-        super(index, opCtx, (IHyracksTaskContext) iap.getParameters().get(HyracksConstants.HYRACKS_TASK_CONTEXT));
+        super(index, opCtx, (IHyracksTaskContext) iap.getParameters().get(HyracksConstants.HYRACKS_TASK_CONTEXT),
+                (IOperatorStats) iap.getParameters().get(HyracksConstants.OPERATOR_STATS));
     }
 
+    @Override
     protected IInvertedIndexSearcher createSearcher() throws HyracksDataException {
-        return new PartitionedTOccurrenceSearcher(index, ctx);
+        IInvertedIndexSearcher s = new PartitionedTOccurrenceSearcher(index, ctx);
+        if (stats != null) {
+            s.setStats(stats);
+        }
+        return s;
     }
 }

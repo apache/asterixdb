@@ -29,6 +29,7 @@ import java.util.Set;
 import org.apache.hyracks.api.context.IHyracksTaskContext;
 import org.apache.hyracks.api.exceptions.ErrorCode;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
+import org.apache.hyracks.api.job.profiling.IOperatorStats;
 import org.apache.hyracks.api.util.CleanupUtils;
 import org.apache.hyracks.api.util.HyracksConstants;
 import org.apache.hyracks.dataflow.common.data.accessors.ITupleReference;
@@ -207,6 +208,10 @@ public class LSMVTreeTopKSearchCursor extends EnforcedIndexCursor implements IVe
         // Create spillable top-K buffer (follows inverted index pattern: pass ctx via IAP)
         IHyracksTaskContext ctx = (IHyracksTaskContext) iap.getParameters().get(HyracksConstants.HYRACKS_TASK_CONTEXT);
         this.topKBuffer = new SpillableTopKBuffer(candidateLimit, ctx);
+        IOperatorStats opStats = (IOperatorStats) iap.getParameters().get(HyracksConstants.OPERATOR_STATS);
+        if (opStats != null) {
+            this.topKBuffer.setStats(opStats);
+        }
 
         // Initialize cluster tracking arrays
         clusterExhausted = new boolean[numComponents];
