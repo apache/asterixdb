@@ -55,4 +55,20 @@ public interface IFrameOperationCallback extends Closeable {
      * Called when the task has opened for initialization.
      */
     void open() throws HyracksDataException;
+
+    /**
+     * Called when the operator is closing, on each of its callbacks before any of them is
+     * {@link #close() closed}. Callbacks are closed one after another, so work that one starts in
+     * {@code close()} cannot overlap with the same work for the next. A callback whose close
+     * waits for something that can proceed concurrently with that of its siblings (e.g. a flush)
+     * should start it here and wait for it in {@code close()}.
+     * <p>
+     * This is not guaranteed to be called, nor to complete on every callback, before
+     * {@code close()}, which must not depend on it.
+     *
+     * @throws HyracksDataException
+     */
+    default void beforeClose() throws HyracksDataException {
+        // nothing to prepare by default
+    }
 }
