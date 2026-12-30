@@ -44,20 +44,26 @@ public class ExpressionValueAccessPushdownVisitor {
 
     public boolean transform(ILogicalExpression expr, LogicalVariable producedVar, IVariableTypeEnvironment typeEnv)
             throws AlgebricksException {
+        // Without a variable to track its later uses, the operator consumes the value whole
+        return transform(expr, producedVar, producedVar == null, typeEnv);
+    }
+
+    private boolean transform(ILogicalExpression expr, LogicalVariable producedVar, boolean consumedWhole,
+            IVariableTypeEnvironment typeEnv) throws AlgebricksException {
         if (skipPushdown(expr)) {
             return false;
         }
 
         final AbstractFunctionCallExpression funcExpr = (AbstractFunctionCallExpression) expr;
 
-        if (isSuccessfullyPushedDown(funcExpr, producedVar, typeEnv)) {
+        if (isSuccessfullyPushedDown(funcExpr, producedVar, consumedWhole, typeEnv)) {
             //We successfully pushed down the value access function
             pushArrayIndexes(funcExpr, typeEnv);
             return true;
         }
 
         //Check nested arguments if contains any pushable value access
-        return pushValueAccessExpressionArg(funcExpr.getArguments(), producedVar, typeEnv);
+        return pushValueAccessExpressionArg(funcExpr, typeEnv);
     }
 
     /**
@@ -118,29 +124,31 @@ public class ExpressionValueAccessPushdownVisitor {
             AbstractFunctionCallExpression funcExpr = (AbstractFunctionCallExpression) expr;
             List<Mutable<ILogicalExpression>> args = funcExpr.getArguments();
             if (BuiltinFunctions.GET_ITEM.equals(funcExpr.getFunctionIdentifier())) {
-                transform(args.get(1).getValue(), null, typeEnv);
+                transform(args.get(1).getValue(), null, true, typeEnv);
             }
             expr = args.get(0).getValue();
         }
     }
 
-    private boolean pushValueAccessExpressionArg(List<Mutable<ILogicalExpression>> exprList,
-            LogicalVariable producedVar, IVariableTypeEnvironment typeEnv) throws AlgebricksException {
+    private boolean pushValueAccessExpressionArg(AbstractFunctionCallExpression funcExpr,
+            IVariableTypeEnvironment typeEnv) throws AlgebricksException {
         boolean changed = false;
-        for (Mutable<ILogicalExpression> exprRef : exprList) {
+        // A type check (eg: is-missing(p)) does not need the whole value, as with a variable argument
+        boolean consumedWhole = !YIELDABLE_FUNCTIONS.contains(funcExpr.getFunctionIdentifier());
+        for (Mutable<ILogicalExpression> exprRef : funcExpr.getArguments()) {
             /*
              * We need to set the produced variable as null here as the produced variable will not correspond to the
              * nested expression.
              */
-            changed |= transform(exprRef.getValue(), null, typeEnv);
+            changed |= transform(exprRef.getValue(), null, consumedWhole, typeEnv);
         }
         return changed;
     }
 
     private boolean isSuccessfullyPushedDown(AbstractFunctionCallExpression funcExpr, LogicalVariable producedVar,
-            IVariableTypeEnvironment typeEnv) throws AlgebricksException {
+            boolean consumedWhole, IVariableTypeEnvironment typeEnv) throws AlgebricksException {
         return SUPPORTED_FUNCTIONS.contains(funcExpr.getFunctionIdentifier())
-                && builder.setSchemaFromExpression(funcExpr, producedVar, typeEnv);
+                && builder.setSchemaFromExpression(funcExpr, producedVar, consumedWhole, typeEnv);
     }
 
     private void unregisterVariableIfNeeded(LogicalVariable variable) {
