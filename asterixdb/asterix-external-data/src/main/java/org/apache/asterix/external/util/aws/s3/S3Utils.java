@@ -122,6 +122,7 @@ import software.amazon.awssdk.services.s3.model.ListObjectsRequest;
 import software.amazon.awssdk.services.s3.model.ListObjectsResponse;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Response;
+import software.amazon.awssdk.services.s3.model.NoSuchBucketException;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 import software.amazon.awssdk.services.s3.model.S3Object;
 import software.amazon.awssdk.services.s3.model.S3Response;
@@ -403,10 +404,10 @@ public class S3Utils {
                     throw ex;
                 }
             } catch (SdkException ex2) {
-                throw new CompilationException(ErrorCode.EXTERNAL_SOURCE_ERROR, ex2, getMessageOrToString(ex));
+                throw listingFailure(container, ex2, ex);
             }
         } catch (SdkException ex) {
-            throw new CompilationException(ErrorCode.EXTERNAL_SOURCE_ERROR, ex, getMessageOrToString(ex));
+            throw listingFailure(container, ex, ex);
         } finally {
             AwsUtils.closeClients(awsClients);
         }
@@ -430,6 +431,19 @@ public class S3Utils {
                 throw new CompilationException(ErrorCode.EXTERNAL_SOURCE_ERROR, e);
             }
         }
+    }
+
+    /**
+     * @param container the container that was listed
+     * @param cause     the failure of the last listing attempted
+     * @param reported  the failure to describe to the user, which is the one of the first listing attempted
+     * @return the exception to report for a failed listing; a container that does not exist has its own error
+     */
+    static CompilationException listingFailure(String container, SdkException cause, SdkException reported) {
+        if (cause instanceof NoSuchBucketException) {
+            return new CompilationException(ErrorCode.EXTERNAL_SOURCE_CONTAINER_NOT_FOUND, cause, container);
+        }
+        return new CompilationException(ErrorCode.EXTERNAL_SOURCE_ERROR, cause, getMessageOrToString(reported));
     }
 
     /**
@@ -486,10 +500,10 @@ public class S3Utils {
                     throw ex;
                 }
             } catch (SdkException ex2) {
-                throw new CompilationException(ErrorCode.EXTERNAL_SOURCE_ERROR, ex2, getMessageOrToString(ex));
+                throw listingFailure(container, ex2, ex);
             }
         } catch (SdkException ex) {
-            throw new CompilationException(ErrorCode.EXTERNAL_SOURCE_ERROR, ex, getMessageOrToString(ex));
+            throw listingFailure(container, ex, ex);
         } finally {
             AwsUtils.closeClients(awsClients);
         }
