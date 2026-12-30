@@ -16114,6 +16114,11 @@
   </test-group>
   <test-group name="window">
     <test-case FilePath="window">
+      <compilation-unit name="array_agg_running_01">
+        <output-dir compare="Text">array_agg_running_01</output-dir>
+      </compilation-unit>
+    </test-case>
+    <test-case FilePath="window">
       <compilation-unit name="cume_dist_01">
         <output-dir compare="Text">cume_dist_01</output-dir>
       </compilation-unit>
