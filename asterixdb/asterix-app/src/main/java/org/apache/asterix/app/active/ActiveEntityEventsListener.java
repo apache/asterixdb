@@ -641,7 +641,7 @@ public abstract class ActiveEntityEventsListener implements IActiveEntityControl
                 return;
             }
             setState(ActivityState.RESUMING);
-            rt = new RecoveryTask(appCtx, this, retryPolicyFactory);
+            rt = createRecoveryTask();
             try {
                 rt.resumeOrRecover(metadataProvider);
             } catch (Exception e) {
