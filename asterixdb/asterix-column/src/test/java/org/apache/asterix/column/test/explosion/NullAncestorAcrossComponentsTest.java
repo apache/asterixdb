@@ -46,8 +46,8 @@ import com.fasterxml.jackson.databind.node.TextNode;
  * A projection through a null object reads null when the null sits on a page written before a requested column
  * existed, in an older component or earlier in the same flush, and after that component is merged with a newer one:
  * shapes of the object's history that its first column has to survive. Each case is judged by row semantics of the
- * documents written, not by an exact projected record, since a projection may read more of an object than it was asked
- * for. Records are read with missing values marked, so an array item read as missing does not pass for a null one.
+ * documents written, and may return no field it was not asked for, as that column is read only for its nulls. Records
+ * are read with missing values marked, so an array item read as missing does not pass for a null one.
  */
 public class NullAncestorAcrossComponentsTest {
     private static final ObjectMapper MAPPER = new ObjectMapper();
@@ -234,6 +234,16 @@ public class NullAncestorAcrossComponentsTest {
         assertTrue("a.x must read x and f's original type, not all of f's types: " + columns, columns <= 2);
         int lacking = ColumnFlushHarness.projectedColumns(component, rec("ALL", "a", rec("a", "nosuch", ANY)), null);
         assertTrue("a field a lacks must read only f's original type: " + lacking, lacking <= 1);
+        int asArray = ColumnFlushHarness.projectedColumns(component, rec("ALL", "a", arr(ANY)), null);
+        assertTrue("an index into a must read only f's original type: " + asArray, asArray <= 1);
+    }
+
+    @Test
+    public void aFirstChildThatIsAnObjectHoldingAnArray() throws Exception {
+        check(root("a", arr(rec("i", "x", ANY))),
+                List.of(List
+                        .of("{\"id\": 1, \"a\": [{\"o\": {\"p\": [1, 2]}, \"x\": 5}, null, {\"o\": null, \"x\": 6}, "
+                                + "{\"o\": {\"p\": []}}, {\"o\": {\"p\": [3]}, \"x\": null}]}")));
     }
 
     @Test
@@ -271,9 +281,29 @@ public class NullAncestorAcrossComponentsTest {
                 lsm.insert(records);
                 lsm.flush();
             }
-            assertEquals("before merge", expected, project(lsm.scanMarkingMissing(requested), requested));
+            assertRead("before merge", expected, lsm.scanMarkingMissing(requested), requested);
             lsm.mergeAll();
-            assertEquals("after merge", expected, project(lsm.scanMarkingMissing(requested), requested));
+            assertRead("after merge", expected, lsm.scanMarkingMissing(requested), requested);
+        }
+    }
+
+    private static void assertRead(String when, List<String> expected, List<String> read, ARecordType requested)
+            throws Exception {
+        assertEquals(when, expected, project(read, requested));
+        for (String record : read) {
+            assertOnlyRequested(when + ": " + record, MAPPER.readTree(record), requested);
+        }
+    }
+
+    private static void assertOnlyRequested(String message, JsonNode value, IAType requested) {
+        if (requested instanceof ARecordType recordType && value.isObject()) {
+            value.fieldNames().forEachRemaining(name -> {
+                int field = recordType.getFieldIndex(name);
+                assertTrue(name + " was not asked for, " + message, field >= 0);
+                assertOnlyRequested(message, value.get(name), recordType.getFieldTypes()[field]);
+            });
+        } else if (requested instanceof AbstractCollectionType collectionType && value.isArray()) {
+            value.forEach(item -> assertOnlyRequested(message, item, collectionType.getItemType()));
         }
     }
 

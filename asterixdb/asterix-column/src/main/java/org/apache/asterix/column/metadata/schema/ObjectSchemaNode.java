@@ -86,6 +86,12 @@ public final class ObjectSchemaNode extends AbstractSchemaNestedNode {
      * its map values had already collapsed. Not serialized; only used while the subtree is built.
      */
     private ObjectSchemaNode template;
+    /**
+     * Query-side only, like {@link MapSchemaNode#getRequestedKeys()}: the child a clipper added just to show whether
+     * this object is null, which the query did not ask for. Its column is read, but the assembler leaves it out of the
+     * record, unless the dataset's type declares the field.
+     */
+    private AbstractSchemaNode nullWitness;
 
     public ObjectSchemaNode() {
         fieldNameIndexToChildIndexMap = new Int2IntOpenHashMap();
@@ -154,6 +160,16 @@ public final class ObjectSchemaNode extends AbstractSchemaNestedNode {
         }
 
         return newChild;
+    }
+
+    /** Adds a child to a clipped node that is read only to show whether this object is null. */
+    public void addNullWitness(int fieldNameIndex, AbstractSchemaNode child) {
+        addChild(fieldNameIndex, child);
+        nullWitness = child;
+    }
+
+    public boolean isNullWitness(AbstractSchemaNode child) {
+        return child == nullWitness;
     }
 
     public boolean isMapified() {
