@@ -55,10 +55,13 @@ public class FixedSizeElementInvertedListBuilder extends AbstractInvertedListBui
             return false;
         }
 
+        int fieldOffset = 0;
         for (int i = 0; i < numElementFields; i++) {
             int field = numTokenFields + i;
-            System.arraycopy(tuple.getFieldData(field), tuple.getFieldStart(field), targetBuf, pos,
-                    tuple.getFieldLength(field));
+            int fieldLength = tuple.getFieldLength(field);
+            System.arraycopy(tuple.getFieldData(field), tuple.getFieldStart(field), targetBuf, pos + fieldOffset,
+                    fieldLength);
+            fieldOffset += fieldLength;
         }
 
         listSize++;

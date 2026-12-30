@@ -304,6 +304,9 @@ class SQLPPParser extends ScopeChecker implements IParser {
     private static final String TIMESTAMP = "TIMESTAMP";
     private static final String VECTOR = "VECTOR";
     private static final String VTREE = "VTREE";
+    private static final String SPARSE = "SPARSE";
+    private static final String SPARSE_VECTOR = "SPARSE_VECTOR";
+    private static final String SPARSE_VECTOR_MARKER = "$$SPARSE_VECTOR_MARKER$$";
 
 
     private static final String INT_TYPE_NAME = "int";
@@ -744,6 +747,25 @@ class SQLPPParser extends ScopeChecker implements IParser {
 
     private boolean laIdentifier(String image) {
       return laIdentifier(1, image);
+    }
+
+    private static boolean hasIndexedTypeMarker(List<CreateIndexStatement.IndexedElement> elements, String marker) {
+      for (CreateIndexStatement.IndexedElement element : elements) {
+        List<Pair<List<String>, IndexedTypeExpression>> projectList = element.getProjectList();
+        if (projectList == null) {
+          continue;
+        }
+        for (Pair<List<String>, IndexedTypeExpression> project : projectList) {
+          IndexedTypeExpression typeExpr = project.getRight();
+          if (typeExpr != null && typeExpr.getType() instanceof TypeReferenceExpression) {
+            Pair<Namespace, Identifier> ident = ((TypeReferenceExpression) typeExpr.getType()).getIdent();
+            if (ident != null && ident.getRight() != null && marker.equals(ident.getRight().getValue())) {
+              return true;
+            }
+          }
+        }
+      }
+      return false;
     }
 
     private boolean laTimeTravelKeyword() {
@@ -1715,25 +1737,55 @@ CreateIndexStatement IndexSpecification(Token startStmtToken) throws ParseExcept
       // reach the vector-index diagnostics below. Detecting only the single-element case let
       // `(embedding VECTOR, year)` fall through to a regular index, where the marker was resolved as a
       // type name and surfaced as "Cannot find datatype with name $$VECTOR_MARKER$$".
-      boolean hasVectorField = false;
-      for (CreateIndexStatement.IndexedElement field : indexedElementList) {
-        List<Pair<List<String>, IndexedTypeExpression>> projectList = field.getProjectList();
-        if (projectList == null) {
-          continue;
+      boolean hasVectorField = hasIndexedTypeMarker(indexedElementList, "$$VECTOR_MARKER$$");
+      boolean hasSparseVectorField = hasIndexedTypeMarker(indexedElementList, SPARSE_VECTOR_MARKER);
+      boolean explicitSparse = indexParams != null && indexParams.type == IndexType.SPARSE_VECTOR;
+
+      if (hasSparseVectorField && indexParams != null && !explicitSparse) {
+        throw new SqlppParseException(getSourceLocation(startStmtToken),
+          "SPARSE_VECTOR field annotation is not supported for TYPE " + indexParams.type
+            + ". Expected syntax: CREATE INDEX ... (field SPARSE_VECTOR) [TYPE SPARSE] WITH {...}");
+      }
+      if (explicitSparse && !hasSparseVectorField) {
+        throw new SqlppParseException(getSourceLocation(startStmtToken),
+          "TYPE SPARSE requires SPARSE_VECTOR field annotation. Expected syntax: CREATE INDEX ... "
+            + "(field SPARSE_VECTOR) [TYPE SPARSE] WITH {...}");
+      }
+      if (hasSparseVectorField) {
+        if (indexedElementList.size() != 1 || hasUnnest || hasVectorField
+            || indexedElementList.get(0).getProjectList().size() != 1) {
+          throw new SqlppParseException(getSourceLocation(startStmtToken),
+            "A sparse vector index requires exactly one field");
         }
-        for (Pair<List<String>, IndexedTypeExpression> project : projectList) {
-          IndexedTypeExpression typeExpr = project.getRight();
-          if (typeExpr == null) {
-            continue;
-          }
-          TypeExpression innerType = typeExpr.getType();
-          if (innerType instanceof TypeReferenceExpression) {
-            Pair<Namespace, Identifier> ident = ((TypeReferenceExpression) innerType).getIdent();
-            if (ident != null && ident.getRight() != null &&
-                "$$VECTOR_MARKER$$".equals(ident.getRight().getValue())) {
-              hasVectorField = true;
-            }
-          }
+        if (enforced) {
+          throw new SqlppParseException(getSourceLocation(startStmtToken),
+            "ENFORCED is not supported for a sparse vector index");
+        }
+        if (castConfigDefaultNull != null) {
+          throw new SqlppParseException(getSourceLocation(startStmtToken),
+            "CAST (...) is not supported for a sparse vector index");
+        }
+        if (excludeUnknown != null) {
+          throw new SqlppParseException(getSourceLocation(startStmtToken),
+            "INCLUDE/EXCLUDE UNKNOWN KEY is not supported for a sparse vector index");
+        }
+        if (!nonVectorFieldsList.isEmpty()) {
+          throw new SqlppParseException(getSourceLocation(startStmtToken),
+            "INCLUDE clause is not supported for a sparse vector index");
+        }
+        // Without the annotation, the type of the field is resolved from the dataset type.
+        CreateIndexStatement.IndexedElement annotated = indexedElementList.get(0);
+        CreateIndexStatement.IndexedElement sparseField = new CreateIndexStatement.IndexedElement(
+          annotated.getSourceIndicator(), null, Collections.singletonList(
+            Pair.<List<String>, IndexedTypeExpression> of(annotated.getProjectList().get(0).getLeft(), null)));
+        sparseField.setSourceLocation(annotated.getSourceLocation());
+        try {
+          CreateIndexStatement stmt = new CreateIndexStatement(nameComponents.getLeft(), nameComponents.getRight(),
+            new Identifier(indexName), IndexType.SPARSE_VECTOR, Collections.singletonList(sparseField), false, -1,
+            null, ifNotExists, null, null, null, Collections.emptyList(), withRecord);
+          return addSourceLocation(stmt, startStmtToken);
+        } catch (CompilationException e) {
+          throw new SqlppParseException(getSourceLocation(startStmtToken), e.getMessage());
         }
       }
 
@@ -1827,7 +1879,7 @@ CreateIndexStatement IndexSpecification(Token startStmtToken) throws ParseExcept
       // scheme; any other type would silently discard it.
       if (withRecord != null && indexType != IndexType.BTREE && indexType != IndexType.ARRAY) {
         throw new SqlppParseException(getSourceLocation(startStmtToken),
-          "WITH clause is only supported for BTREE, ARRAY and VTREE indexes");
+          "WITH clause is only supported for BTREE, ARRAY, VTREE and SPARSE indexes");
       }
       try{
           CreateIndexStatement stmt = new CreateIndexStatement(nameComponents.getLeft(), nameComponents.getRight(),
@@ -1943,14 +1995,20 @@ Pair<List<String>, IndexedTypeExpression> IndexedField() throws ParseException:
   Triple<List<String>, Token, Token> path = null;
   IndexedTypeExpression type = null;
   boolean isVectorType = false;
+  boolean isSparseVectorType = false;
 }
 {
   path = MultipartIdentifier()
   (
     <COLON> type = IndexedTypeExpr(true)
     | LOOKAHEAD({laIdentifier(VECTOR)}) <IDENTIFIER> { isVectorType = true; }
+    | LOOKAHEAD({laIdentifier(SPARSE_VECTOR)}) <IDENTIFIER> { isSparseVectorType = true; }
   )?
   {
+    if (isSparseVectorType) {
+      type = new IndexedTypeExpression(new TypeReferenceExpression(
+          Pair.<Namespace, Identifier> of(null, new Identifier(SPARSE_VECTOR_MARKER))), false);
+    }
     // For VECTOR type annotation, create a special marker TypeExpression
     // This allows IndexSpecification to distinguish between:
     // - "embedding" (no annotation) → type = null
@@ -2044,6 +2102,10 @@ IndexParams IndexType() throws ParseException:
   | LOOKAHEAD({laIdentifier(VTREE)}) <IDENTIFIER>
     {
       type = IndexType.VTREE;
+    }
+  | LOOKAHEAD({laIdentifier(SPARSE)}) <IDENTIFIER>
+    {
+      type = IndexType.SPARSE_VECTOR;
     }
   )
     {

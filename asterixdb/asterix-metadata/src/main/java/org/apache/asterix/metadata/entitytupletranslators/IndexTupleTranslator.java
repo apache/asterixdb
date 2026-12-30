@@ -70,6 +70,7 @@ import org.apache.asterix.om.types.ATypeTag;
 import org.apache.asterix.om.types.BuiltinType;
 import org.apache.asterix.om.types.IAType;
 import org.apache.asterix.om.utils.RecordUtil;
+import org.apache.asterix.om.vector.SparseVectorIndexParameters;
 import org.apache.asterix.om.vector.VectorIndexParameters;
 import org.apache.asterix.runtime.compression.CompressionManager;
 import org.apache.commons.lang3.tuple.Pair;
@@ -179,6 +180,7 @@ public class IndexTupleTranslator extends AbstractTupleTranslator<Index> {
             case VALUE:
             case TEXT:
             case VTREE:
+            case SPARSE_VECTOR:
                 // Read the key names from the SearchKeyName field
                 IACursor fieldNameCursor =
                         ((AOrderedList) indexRecord.getValueByPos(indexEntity.searchKeyIndex())).getCursor();
@@ -392,7 +394,8 @@ public class IndexTupleTranslator extends AbstractTupleTranslator<Index> {
                         Triple<IAType, Boolean, Boolean> projectTypeResult =
                                 KeyFieldTypeUtil.getKeyProjectType((ARecordType) inputTypePrime, projectPath, null);
                         if (projectTypeResult == null) {
-                            if (indexType != IndexType.BTREE && indexType != IndexType.VTREE) {
+                            if (indexType != IndexType.BTREE && indexType != IndexType.VTREE
+                                    && indexType != IndexType.SPARSE_VECTOR) {
                                 throw new AsterixException(ErrorCode.METADATA_ERROR, projectPath.toString());
                             }
                             projectTypePrime = BuiltinType.ANY;
@@ -516,6 +519,13 @@ public class IndexTupleTranslator extends AbstractTupleTranslator<Index> {
                 }
                 indexDetails = new Index.TextIndexDetails(keyFieldNames, keyFieldSourceIndicator, keyFieldTypes,
                         isOverridingKeyTypes, gramLength, fullTextConfig);
+                break;
+            case SPARSE_VECTOR:
+                keyFieldNames =
+                        searchElements.stream().map(Pair::getRight).map(List::getFirst).collect(Collectors.toList());
+                keyFieldTypes = searchKeyType.stream().map(List::getFirst).collect(Collectors.toList());
+                indexDetails = new Index.SparseVectorIndexDetails(keyFieldNames, keyFieldSourceIndicator, keyFieldTypes,
+                        isOverridingKeyTypes, SparseVectorIndexParameters.readFields(indexRecord));
                 break;
             case ARRAY:
                 List<Index.ArrayIndexElement> elementList = new ArrayList<>(searchElementCount);
@@ -681,7 +691,8 @@ public class IndexTupleTranslator extends AbstractTupleTranslator<Index> {
                 searchKey = ((Index.ValueIndexDetails) index.getIndexDetails()).getKeyFieldNames();
                 break;
             case TEXT:
-                searchKey = ((Index.TextIndexDetails) index.getIndexDetails()).getKeyFieldNames();
+            case SPARSE_VECTOR:
+                searchKey = ((Index.IKeyFieldsIndexDetails) index.getIndexDetails()).getKeyFieldNames();
                 break;
             case ARRAY:
                 // If we have a complex index, we persist all of the names in the complex SK name array instead.
@@ -760,6 +771,9 @@ public class IndexTupleTranslator extends AbstractTupleTranslator<Index> {
                 Index.VectorIndexDetails vectorIndexDetails = (Index.VectorIndexDetails) index.getIndexDetails();
                 writeWithProperties(vectorIndexDetails);
                 writeIncludeFields(vectorIndexDetails);
+                break;
+            case SPARSE_VECTOR:
+                ((Index.SparseVectorIndexDetails) index.getIndexDetails()).getParameters().writeFields(recordBuilder);
                 break;
         }
         writeSearchKeyType(index);
@@ -955,7 +969,8 @@ public class IndexTupleTranslator extends AbstractTupleTranslator<Index> {
                 }
                 break;
             case TEXT:
-                for (IAType type : ((Index.TextIndexDetails) index.getIndexDetails()).getKeyFieldTypes()) {
+            case SPARSE_VECTOR:
+                for (IAType type : ((Index.IKeyFieldsIndexDetails) index.getIndexDetails()).getKeyFieldTypes()) {
                     itemValue.reset();
                     aString.setValue(type.getTypeName());
                     stringSerde.serialize(aString, itemValue.getDataOutput());
@@ -1004,7 +1019,9 @@ public class IndexTupleTranslator extends AbstractTupleTranslator<Index> {
                 keySourceIndicator = ((Index.ValueIndexDetails) index.getIndexDetails()).getKeyFieldSourceIndicators();
                 break;
             case TEXT:
-                keySourceIndicator = ((Index.TextIndexDetails) index.getIndexDetails()).getKeyFieldSourceIndicators();
+            case SPARSE_VECTOR:
+                keySourceIndicator =
+                        ((Index.IKeyFieldsIndexDetails) index.getIndexDetails()).getKeyFieldSourceIndicators();
                 break;
             case ARRAY:
                 keySourceIndicator = ((Index.ArrayIndexDetails) index.getIndexDetails()).getElementList().stream()

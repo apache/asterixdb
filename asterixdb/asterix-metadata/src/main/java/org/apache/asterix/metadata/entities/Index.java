@@ -19,6 +19,7 @@
 
 package org.apache.asterix.metadata.entities;
 
+import java.io.Serial;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -36,11 +37,14 @@ import org.apache.asterix.metadata.MetadataCache;
 import org.apache.asterix.metadata.api.IMetadataEntity;
 import org.apache.asterix.metadata.utils.Creator;
 import org.apache.asterix.metadata.utils.IndexUtil;
+import org.apache.asterix.om.typecomputer.impl.TypeComputeUtils;
 import org.apache.asterix.om.types.ARecordType;
 import org.apache.asterix.om.types.AUnionType;
 import org.apache.asterix.om.types.IAType;
 import org.apache.asterix.om.utils.NonTaggedFormatUtil;
 import org.apache.asterix.om.utils.ProjectionFiltrationTypeUtil;
+import org.apache.asterix.om.utils.RecordUtil;
+import org.apache.asterix.om.vector.SparseVectorIndexParameters;
 import org.apache.asterix.om.vector.VectorIndexParameters;
 import org.apache.asterix.runtime.compression.CompressionManager;
 import org.apache.commons.lang3.tuple.MutablePair;
@@ -333,6 +337,7 @@ public class Index implements IMetadataEntity<Index>, Comparable<Index> {
             case LENGTH_PARTITIONED_WORD_INVIX:
             case SINGLE_PARTITION_NGRAM_INVIX:
             case SINGLE_PARTITION_WORD_INVIX:
+            case SPARSE_VECTOR:
                 return ResourceType.LSM_INVERTED_INDEX;
             default:
                 throw new CompilationException(ErrorCode.COMPILATION_UNKNOWN_INDEX_TYPE, indexType);
@@ -350,7 +355,8 @@ public class Index implements IMetadataEntity<Index>, Comparable<Index> {
         TEXT,
         ARRAY,
         SAMPLE,
-        VTREE;
+        VTREE,
+        SPARSE_VECTOR;
 
         public static IndexCategory of(IndexType indexType) {
             switch (indexType) {
@@ -368,6 +374,8 @@ public class Index implements IMetadataEntity<Index>, Comparable<Index> {
                     return SAMPLE;
                 case VTREE:
                     return VTREE;
+                case SPARSE_VECTOR:
+                    return SPARSE_VECTOR;
                 default:
                     throw new IllegalArgumentException(String.valueOf(indexType));
             }
@@ -376,6 +384,15 @@ public class Index implements IMetadataEntity<Index>, Comparable<Index> {
 
     public interface IIndexDetails extends Serializable {
         boolean isOverridingKeyFieldTypes();
+    }
+
+    public interface IKeyFieldsIndexDetails extends IIndexDetails {
+
+        List<List<String>> getKeyFieldNames();
+
+        List<Integer> getKeyFieldSourceIndicators();
+
+        List<IAType> getKeyFieldTypes();
     }
 
     static abstract class AbstractIndexDetails implements IIndexDetails {
@@ -539,7 +556,7 @@ public class Index implements IMetadataEntity<Index>, Comparable<Index> {
         }
     }
 
-    public static final class TextIndexDetails extends AbstractIndexDetails {
+    public static final class TextIndexDetails extends AbstractIndexDetails implements IKeyFieldsIndexDetails {
 
         private static final long serialVersionUID = 1L;
 
@@ -597,6 +614,63 @@ public class Index implements IMetadataEntity<Index>, Comparable<Index> {
 
         public String getFullTextConfigName() {
             return fullTextConfigName;
+        }
+    }
+
+    public static final class SparseVectorIndexDetails extends AbstractIndexDetails implements IKeyFieldsIndexDetails {
+
+        @Serial
+        private static final long serialVersionUID = 1L;
+
+        private final List<List<String>> keyFieldNames;
+        private final List<Integer> keyFieldSourceIndicators;
+        private final List<IAType> keyFieldTypes;
+        private final boolean overrideKeyFieldTypes;
+        private final SparseVectorIndexParameters parameters;
+
+        public SparseVectorIndexDetails(List<List<String>> keyFieldNames, List<Integer> keyFieldSourceIndicators,
+                List<IAType> keyFieldTypes, boolean overrideKeyFieldTypes, SparseVectorIndexParameters parameters) {
+            this.keyFieldNames = keyFieldNames;
+            this.keyFieldSourceIndicators = keyFieldSourceIndicators;
+            this.keyFieldTypes = keyFieldTypes;
+            this.overrideKeyFieldTypes = overrideKeyFieldTypes;
+            this.parameters = Objects.requireNonNull(parameters);
+        }
+
+        public SparseVectorIndexParameters getParameters() {
+            return parameters;
+        }
+
+        @Override
+        IndexCategory getIndexCategory() {
+            return IndexCategory.SPARSE_VECTOR;
+        }
+
+        public List<List<String>> getKeyFieldNames() {
+            return keyFieldNames;
+        }
+
+        public List<Integer> getKeyFieldSourceIndicators() {
+            return keyFieldSourceIndicators;
+        }
+
+        public List<IAType> getKeyFieldTypes() {
+            return keyFieldTypes;
+        }
+
+        @Override
+        public boolean isOverridingKeyFieldTypes() {
+            return overrideKeyFieldTypes;
+        }
+
+        /** @return the type of the indexed field, or a fully open type if it is not declared */
+        public ARecordType getVectorRecordType(ARecordType recordType, ARecordType metaType)
+                throws AlgebricksException {
+            ARecordType sourceType =
+                    keyFieldSourceIndicators.getFirst() == META_RECORD_INDICATOR ? metaType : recordType;
+            IAType fieldType = sourceType == null ? null : sourceType.getSubFieldType(keyFieldNames.getFirst());
+            ARecordType vectorType = fieldType == null ? null : TypeComputeUtils.extractRecordType(fieldType);
+            return vectorType != null ? vectorType : RecordUtil.FULLY_OPEN_RECORD_TYPE;
         }
     }
 

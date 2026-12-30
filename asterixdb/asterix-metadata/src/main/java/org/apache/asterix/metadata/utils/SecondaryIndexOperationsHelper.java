@@ -188,6 +188,7 @@ public abstract class SecondaryIndexOperationsHelper implements ISecondaryIndexO
             case SINGLE_PARTITION_NGRAM_INVIX:
             case LENGTH_PARTITIONED_WORD_INVIX:
             case LENGTH_PARTITIONED_NGRAM_INVIX:
+            case SPARSE_VECTOR:
                 ensureNotColumnar(dataset, indexType, sourceLoc);
                 indexOperationsHelper =
                         new SecondaryInvertedIndexOperationsHelper(dataset, index, metadataProvider, sourceLoc);

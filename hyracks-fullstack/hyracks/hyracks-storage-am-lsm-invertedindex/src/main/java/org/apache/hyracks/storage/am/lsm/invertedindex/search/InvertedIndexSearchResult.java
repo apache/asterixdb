@@ -84,11 +84,19 @@ public class InvertedIndexSearchResult {
     // Used for variable-size element in the inverted list
     protected ITreeIndexTupleWriter tupleWriter;
     protected byte[] tempBytes;
+    private final boolean fixedSizeElements;
+    private final int fixedElementSize;
 
     public InvertedIndexSearchResult(ITypeTraits[] invListFields, IHyracksTaskContext ctx,
             ISimpleFrameBufferManager bufferManager, ITypeTraits nullTypeTraits, INullIntrospector nullIntrospector)
             throws HyracksDataException {
         this.invListFields = invListFields;
+        this.fixedSizeElements = InvertedIndexUtils.checkTypeTraitsAllFixed(invListFields);
+        int elementSize = 0;
+        for (ITypeTraits field : invListFields) {
+            elementSize += fixedSizeElements ? field.getFixedLength() : 0;
+        }
+        this.fixedElementSize = elementSize;
         this.tupleWriter = new TypeAwareTupleWriter(invListFields, nullTypeTraits, nullIntrospector);
         initTypeTraits(invListFields);
         this.ctx = ctx;
@@ -175,29 +183,27 @@ public class InvertedIndexSearchResult {
     }
 
     protected int getNumBytesRequired(ITupleReference invListElement) {
-        if (invListFields[0].isFixedLength()) {
-            return invListElement.getFieldLength(0);
-        } else {
-            return tupleWriter.bytesRequired(invListElement, 0, 1);
+        if (fixedSizeElements) {
+            return fixedElementSize;
         }
+        return tupleWriter.bytesRequired(invListElement, 0, invListFields.length);
     }
 
     protected boolean appendInvertedListElement(ITupleReference invListElement) throws HyracksDataException {
-        int numBytesRequired = getNumBytesRequired(invListElement);
-
-        // Appends inverted-list element.
-        if (invListFields[0].isFixedLength()) {
-            if (!appender.append(invListElement.getFieldData(0), invListElement.getFieldStart(0),
-                    invListElement.getFieldLength(0))) {
-                throw HyracksDataException.create(ErrorCode.CANNOT_ADD_ELEMENT_TO_INVERTED_INDEX_SEARCH_RESULT);
+        if (fixedSizeElements) {
+            for (int i = 0; i < invListFields.length; i++) {
+                if (!appender.append(invListElement.getFieldData(i), invListElement.getFieldStart(i),
+                        invListElement.getFieldLength(i))) {
+                    throw HyracksDataException.create(ErrorCode.CANNOT_ADD_ELEMENT_TO_INVERTED_INDEX_SEARCH_RESULT);
+                }
             }
         } else {
-            tupleWriter.writeTupleFields(invListElement, 0, 1, tempBytes, 0);
-            if (!appender.append(tempBytes, 0, numBytesRequired)) {
+            // The reader expects all fields in a single tuple.
+            int numBytes = tupleWriter.writeTupleFields(invListElement, 0, invListFields.length, tempBytes, 0);
+            if (!appender.append(tempBytes, 0, numBytes)) {
                 throw HyracksDataException.create(ErrorCode.CANNOT_ADD_ELEMENT_TO_INVERTED_INDEX_SEARCH_RESULT);
             }
         }
-
         return true;
     }
 

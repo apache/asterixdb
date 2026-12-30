@@ -27,6 +27,7 @@ import org.apache.asterix.common.annotations.AnnSearchPreferenceAnnotation;
 import org.apache.asterix.common.exceptions.CompilationException;
 import org.apache.asterix.common.exceptions.ErrorCode;
 import org.apache.asterix.common.functions.FunctionSignature;
+import org.apache.asterix.common.vector.VectorSimilarityMetric;
 import org.apache.asterix.lang.common.base.Expression;
 import org.apache.asterix.lang.common.base.ILangExpression;
 import org.apache.asterix.lang.common.base.Literal;
@@ -38,8 +39,8 @@ import org.apache.asterix.lang.sqlpp.visitor.base.AbstractSqlppSimpleExpressionV
 import org.apache.asterix.om.functions.BuiltinFunctions;
 
 /**
- * Rewrites {@code vector_distance(vec1, vec2, metric)} into the corresponding 2-arg vector builtin when
- * {@code metric} is a compile-time string literal.
+ * Rewrites {@code vector_distance(vec1, vec2, metric)} and {@code sparse_vector_similarity(vec1, vec2, metric)} into
+ * the corresponding 2-arg vector builtin when {@code metric} is a compile-time string literal.
  */
 public final class SqlppVectorDistanceRewriteVisitor extends AbstractSqlppSimpleExpressionVisitor {
 
@@ -52,6 +53,9 @@ public final class SqlppVectorDistanceRewriteVisitor extends AbstractSqlppSimple
         callExpr.setExprList(rewrittenArgs);
         if (isVectorDistanceCall(callExpr)) {
             return rewriteVectorDistance(callExpr);
+        }
+        if (isSparseVectorSimilarityCall(callExpr)) {
+            return rewriteSparseVectorSimilarity(callExpr);
         }
         if (isAnnDistanceCall(callExpr)) {
             return rewriteAnnDistance(callExpr);
@@ -87,6 +91,28 @@ public final class SqlppVectorDistanceRewriteVisitor extends AbstractSqlppSimple
         targetArgs.add(args.get(1));
         CallExpr rewritten = new CallExpr(FunctionSignature.newAsterix(builtinName.get(), 2), targetArgs,
                 callExpr.getAggregateFilterExpr());
+        rewritten.setSourceLocation(callExpr.getSourceLocation());
+        return rewritten;
+    }
+
+    private static boolean isSparseVectorSimilarityCall(CallExpr callExpr) {
+        FunctionSignature fs = callExpr.getFunctionSignature();
+        return fs != null && BuiltinFunctions.SPARSE_VECTOR_SIMILARITY.equals(fs.createFunctionIdentifier());
+    }
+
+    private static CallExpr rewriteSparseVectorSimilarity(CallExpr callExpr) throws CompilationException {
+        List<Expression> args = callExpr.getExprList();
+        String metric = ExpressionUtils.getStringLiteral(args.get(2));
+        if (metric == null) {
+            throw new CompilationException(ErrorCode.COMPILATION_ERROR, args.get(2).getSourceLocation(),
+                    "sparse_vector_similarity metric must be a compile-time string literal");
+        }
+        if (VectorSimilarityMetric.fromAlias(metric) != VectorSimilarityMetric.DOT) {
+            throw new CompilationException(ErrorCode.COMPILATION_ERROR, args.get(2).getSourceLocation(),
+                    "unknown sparse_vector_similarity metric '" + metric + "'; supported metrics: DOT");
+        }
+        CallExpr rewritten = new CallExpr(new FunctionSignature(BuiltinFunctions.SPARSE_VECTOR_DOT_PRODUCT),
+                new ArrayList<>(args.subList(0, 2)), callExpr.getAggregateFilterExpr());
         rewritten.setSourceLocation(callExpr.getSourceLocation());
         return rewritten;
     }

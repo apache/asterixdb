@@ -1,0 +1,66 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+drop dataverse sve if exists;
+create dataverse sve;
+use sve;
+create dataset Disk primary key (id: int);
+insert into Disk([
+  {"id": 1, "s_vector": {"indices": [1, 2, 1, 1], "values": [1e16, 0.5, 1.0, -1e16]}},
+  -- Rounding: a plain sum of the weights is less than 2.6.
+  {"id": 11, "s_vector": {"indices": [11, 12, 13], "values": [0.3, 0.4, 1.9]}},
+  -- Overflow: id 21 scores NULL and id 22 scores INF.
+  {"id": 21, "s_vector": {"indices": [21, 22], "values": [1e308, -1e308]}},
+  {"id": 22, "s_vector": {"indices": [21], "values": [1e308]}},
+  {"id": 23, "s_vector": {"indices": [21], "values": [1.0]}},
+  -- Negative weights: id 31 scores 0.
+  {"id": 31, "s_vector": {"indices": [31, 32, 33], "values": [3.0, -1.0, -2.0]}},
+  {"id": 32, "s_vector": {"indices": [31], "values": [5.0]}},
+  {"id": 33, "s_vector": {"indices": [32], "values": [4.0]}}
+]);
+-- Ranking: id 501 scores 1 if its terms are summed in dimension order, and 506 scores 0.5.
+insert into Disk({"id": 501, "s_vector": {"indices": [51, 52, 53, 54, 55, 56, 57, 58, 59],
+  "values": [power(2.0, 120.0), power(2.0, 60.0), -power(2.0, 120.0), power(2.0, 120.0), -power(2.0, 60.0),
+    -power(2.0, 120.0), power(2.0, 120.0), 1.0, -power(2.0, 120.0)]}});
+insert into Disk (from range(2, 128) i select value
+  {"id": 500 + i, "s_vector": {"indices": [i * 7 % 9 + 51], "values": [case when i = 6 then 0.5 else 0.001 end]}});
+create index ix on Disk(s_vector SPARSE_VECTOR) with {"similarity": "dot"};
+
+-- Bulk load into an existing index. The weights of dimension 1 are not in key order.
+create dataset Loaded primary key (id: int);
+create index ix on Loaded(s_vector SPARSE_VECTOR) with {"similarity": "dot"};
+load dataset Loaded using localfs (("path"="asterix_nc1://data/sparse-vector/load-docs.adm"),("format"="adm"));
+
+-- Variable-length keys.
+create dataset ByString primary key (id: string);
+insert into ByString([{"id": "zz", "s_vector": {"indices": [1, 2], "values": [1.0, 1.0]}},
+  {"id": "a", "s_vector": {"indices": [1], "values": [3.0]}},
+  {"id": "mmm", "s_vector": {"indices": [2], "values": [0.5]}}]);
+create index ix on ByString(s_vector SPARSE_VECTOR) with {"similarity": "dot"};
+
+-- The top 10 records are updated or deleted.
+create dataset Churn primary key (id: int);
+insert into Churn (from range(1, 100) i select value {"id": i, "s_vector": {"indices": [1], "values": [double(i)]}});
+create index ix on Churn(s_vector SPARSE_VECTOR) with {"similarity": "dot"};
+upsert into Churn (from range(96, 100) i select value {"id": i, "s_vector": {"indices": [1], "values": [0.001]}});
+delete from Churn c where c.id >= 91 and c.id <= 95;
+
+create dataset Malformed primary key (id: int);
+create index ix on Malformed(s_vector SPARSE_VECTOR) with {"similarity": "dot"};
+insert into Malformed({"id": 3, "s_vector": {"indices": [1], "values": [1.0]}});

@@ -20,6 +20,8 @@ package org.apache.asterix.om.types;
 
 import static org.apache.asterix.om.types.ATypeTag.VALUE_TYPE_MAPPING;
 
+import java.io.Serial;
+
 import org.apache.asterix.om.base.IAObject;
 import org.apache.hyracks.api.io.IJsonSerializable;
 import org.apache.hyracks.api.io.IPersistedResourceRegistry;
@@ -1043,6 +1045,45 @@ public abstract class BuiltinType implements IAType {
         }
     };
 
+    public static final BuiltinType BIGINTWITHOUTTYPEINFO = new BuiltinType() {
+
+        @Serial
+        private static final long serialVersionUID = 6589495129392471798L;
+
+        @Override
+        public ATypeTag getTypeTag() {
+            return ATypeTag.BIGINTWITHOUTTYPEINFO;
+        }
+
+        @Override
+        public String getTypeName() {
+            return "bigintwithouttypeinfo";
+        }
+
+        @Override
+        public String getDisplayName() {
+            return "BIGINTWITHOUTTYPEINFO";
+        }
+
+        @Override
+        public String getConstructor() {
+            return null;
+        }
+
+        @Override
+        public JsonNode toJson(IPersistedResourceRegistry registry) {
+            return convertToJson(registry, getTypeTag().serialize(), serialVersionUID);
+        }
+
+        @Override
+        public ObjectNode toJSON() {
+            ObjectMapper om = new ObjectMapper();
+            ObjectNode type = om.createObjectNode();
+            type.put("type", "BIGINTWITHOUTTYPEINFO");
+            return type;
+        }
+    };
+
     public abstract String getConstructor();
 
     @Override
@@ -1163,6 +1204,8 @@ public abstract class BuiltinType implements IAType {
                 return ANY;
             case SHORTWITHOUTTYPEINFO:
                 return SHORTWITHOUTTYPEINFO;
+            case BIGINTWITHOUTTYPEINFO:
+                return BIGINTWITHOUTTYPEINFO;
             default:
                 throw new UnsupportedOperationException(typeTag.toString());
         }

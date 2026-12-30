@@ -131,6 +131,11 @@ public interface IAccessMethod extends Comparable<IAccessMethod> {
     public boolean exprIsOptimizable(Index index, IOptimizableFuncExpr optFuncExpr, boolean checkApplicableOnly)
             throws AlgebricksException;
 
+    default boolean exprIsOptimizable(Index index, IOptimizableFuncExpr optFuncExpr, boolean checkApplicableOnly,
+            IOptimizationContext context) throws AlgebricksException {
+        return exprIsOptimizable(index, optFuncExpr, checkApplicableOnly);
+    }
+
     public AbstractExpressionAnnotationWithIndexNames getSecondaryIndexAnnotation(IOptimizableFuncExpr optFuncExpr);
 
     public String getName();

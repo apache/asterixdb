@@ -295,7 +295,9 @@ public abstract class AbstractIntroduceAccessMethodRule implements IAlgebraicRew
                         // 1) the full-text ftcontains() function
                         // 2) functions that take keyword as an argument, e.g. edit_distance_check() when the threshold is 1
                         || (chosenAccessMethod == InvertedIndexAccessMethod.INSTANCE && isKeywordIndexChosen
-                                && isSameFullTextConfigInIndexAndQuery(analysisCtx, chosenIndex.getIndexDetails()))) {
+                                && isSameFullTextConfigInIndexAndQuery(analysisCtx, chosenIndex.getIndexDetails()))
+                        || (chosenAccessMethod == InvertedIndexAccessMethod.INSTANCE
+                                && indexType == IndexType.SPARSE_VECTOR)) {
                     // For Btrees and Rtrees we need to keep all the indexes to be able to find the covering ones.
                     // therefore we add them without needing to check their index type.
                     if ((chosenAccessMethod == RTreeAccessMethod.INSTANCE && indexType == IndexType.RTREE)
@@ -367,8 +369,8 @@ public abstract class AbstractIntroduceAccessMethodRule implements IAlgebraicRew
                 keyFieldNames = valueIndexDetails.getKeyFieldNames();
                 break;
             case TEXT:
-                Index.TextIndexDetails textIndexDetails = (Index.TextIndexDetails) index.getIndexDetails();
-                keyFieldNames = textIndexDetails.getKeyFieldNames();
+            case SPARSE_VECTOR:
+                keyFieldNames = ((Index.IKeyFieldsIndexDetails) index.getIndexDetails()).getKeyFieldNames();
                 break;
             default:
                 throw new CompilationException(ErrorCode.COMPILATION_UNKNOWN_INDEX_TYPE, String.valueOf(indexType));
@@ -395,8 +397,8 @@ public abstract class AbstractIntroduceAccessMethodRule implements IAlgebraicRew
                 keyFieldTypes = valueIndexDetails.getKeyFieldTypes();
                 break;
             case TEXT:
-                Index.TextIndexDetails textIndexDetails = (Index.TextIndexDetails) index.getIndexDetails();
-                keyFieldTypes = textIndexDetails.getKeyFieldTypes();
+            case SPARSE_VECTOR:
+                keyFieldTypes = ((Index.IKeyFieldsIndexDetails) index.getIndexDetails()).getKeyFieldTypes();
                 break;
             default:
                 throw new CompilationException(ErrorCode.COMPILATION_UNKNOWN_INDEX_TYPE, String.valueOf(indexType));
@@ -450,7 +452,7 @@ public abstract class AbstractIntroduceAccessMethodRule implements IAlgebraicRew
                     final IOptimizableFuncExpr optFuncExpr = analysisCtx.getMatchedFuncExpr(exprAndVarIdx.getLeft());
                     // If expr is not optimizable by concrete index then remove
                     // expr and continue.
-                    if (!accessMethod.exprIsOptimizable(index, optFuncExpr, checkApplicableOnly)) {
+                    if (!accessMethod.exprIsOptimizable(index, optFuncExpr, checkApplicableOnly, context)) {
                         exprsAndVarIter.remove();
                         continue;
                     }
@@ -1055,11 +1057,13 @@ public abstract class AbstractIntroduceAccessMethodRule implements IAlgebraicRew
                     hasCastDefaultNull = valueIndexDetails.getCastDefaultNull().getOrElse(false);
                     break;
                 case TEXT:
-                    Index.TextIndexDetails textIndexDetails = (Index.TextIndexDetails) index.getIndexDetails();
-                    keyFieldNames = textIndexDetails.getKeyFieldNames();
-                    keyFieldTypes = textIndexDetails.getKeyFieldTypes();
-                    keySources = textIndexDetails.getKeyFieldSourceIndicators();
-                    isOverridingKeyFieldTypes = textIndexDetails.isOverridingKeyFieldTypes();
+                case SPARSE_VECTOR:
+                    Index.IKeyFieldsIndexDetails keyFieldsIndexDetails =
+                            (Index.IKeyFieldsIndexDetails) index.getIndexDetails();
+                    keyFieldNames = keyFieldsIndexDetails.getKeyFieldNames();
+                    keyFieldTypes = keyFieldsIndexDetails.getKeyFieldTypes();
+                    keySources = keyFieldsIndexDetails.getKeyFieldSourceIndicators();
+                    isOverridingKeyFieldTypes = keyFieldsIndexDetails.isOverridingKeyFieldTypes();
                     break;
                 case VTREE:
                     Index.VectorIndexDetails vectorIndexDetails = (Index.VectorIndexDetails) index.getIndexDetails();

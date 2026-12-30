@@ -111,6 +111,7 @@ import org.apache.asterix.optimizer.rules.am.IntroduceJoinAccessMethodRule;
 import org.apache.asterix.optimizer.rules.am.IntroduceLSMComponentFilterRule;
 import org.apache.asterix.optimizer.rules.am.IntroducePrimaryIndexForAggregationRule;
 import org.apache.asterix.optimizer.rules.am.IntroduceSelectAccessMethodRule;
+import org.apache.asterix.optimizer.rules.am.IntroduceSparseVectorCheckRule;
 import org.apache.asterix.optimizer.rules.am.IntroduceTopKAccessMethodRule;
 import org.apache.asterix.optimizer.rules.cbo.EnumerateJoinsRule;
 import org.apache.asterix.optimizer.rules.cbo.JoinEnum;
@@ -353,6 +354,7 @@ public final class RuleCollections {
     public static List<IAlgebraicRewriteRule> buildAccessMethodRuleCollection() {
         List<IAlgebraicRewriteRule> accessMethod = new LinkedList<>();
         accessMethod.add(new AttachCompileTimeRangeMapRule());
+        accessMethod.add(new IntroduceSparseVectorCheckRule());
         accessMethod.add(new IntroduceSelectAccessMethodRule());
         accessMethod.add(new IntroduceTopKAccessMethodRule());
         accessMethod.add(new IntroduceJoinAccessMethodRule());

@@ -31,6 +31,7 @@ import org.apache.hyracks.storage.am.lsm.common.api.ILSMComponent.LSMComponentTy
 import org.apache.hyracks.storage.am.lsm.common.api.ILSMComponentFilter;
 import org.apache.hyracks.storage.am.lsm.common.api.ILSMHarness;
 import org.apache.hyracks.storage.am.lsm.common.api.ILSMIndexOperationContext;
+import org.apache.hyracks.storage.am.lsm.invertedindex.search.WANDSearchPredicate;
 import org.apache.hyracks.storage.common.EnforcedIndexCursor;
 import org.apache.hyracks.storage.common.ICursorInitialState;
 import org.apache.hyracks.storage.common.IIndexAccessor;
@@ -78,6 +79,10 @@ public class LSMInvertedIndexSearchCursor extends EnforcedIndexCursor implements
         opCtx = lsmInitState.getOpContext();
         accessorIndex = 0;
         this.searchPred = searchPred;
+        if (searchPred instanceof WANDSearchPredicate wandPred) {
+            // Keys deleted by newer components must not count toward the top k.
+            wandPred.setDeletedKeyFilter(this::isDeleted);
+        }
         this.searchCallback = lsmInitState.getSearchOperationCallback();
         includeMemoryComponents = false;
         // For searching the deleted-keys BTrees.

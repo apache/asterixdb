@@ -49,6 +49,7 @@ public class InvertedIndexJobGenParams extends AccessMethodJobGenParams {
     // if a query predicate contains a phrase, we need to generate an exception.
     // The following variable serves this purpose. i.e. Checks whether the query is a full-text search query or not.
     protected boolean isFullTextSearchQuery = false;
+    protected int topK = 0;
     protected static final int SEARCH_MODIFIER_INDEX = 0;
     protected static final int SIM_THRESHOLD_INDEX = 1;
     protected static final int SEARCH_KEY_TYPE_INDEX = 2;
@@ -97,6 +98,9 @@ public class InvertedIndexJobGenParams extends AccessMethodJobGenParams {
         // Write full-text search information.
         funcArgs.add(
                 new MutableObject<ILogicalExpression>(AccessMethodUtils.createBooleanConstant(isFullTextSearchQuery)));
+        if (searchModifierType == SearchModifierType.WAND) {
+            funcArgs.add(new MutableObject<ILogicalExpression>(AccessMethodUtils.createInt32Constant(topK)));
+        }
         // Write key var list.
         writeVarList(keyVarList, funcArgs);
         // Write non-key var list.
@@ -119,9 +123,13 @@ public class InvertedIndexJobGenParams extends AccessMethodJobGenParams {
         searchKeyType = ATypeTag.values()[typeTagOrdinal];
         // Read full-text search information.
         isFullTextSearchQuery = AccessMethodUtils.getBooleanConstant(funcArgs.get(index + IS_FULLTEXT_SEARCH_INDEX));
+        int keyVarIndex = index + KEY_VAR_INDEX;
+        if (searchModifierType == SearchModifierType.WAND) {
+            topK = AccessMethodUtils.getInt32Constant(funcArgs.get(keyVarIndex++));
+        }
         // Read key var list.
         keyVarList = new ArrayList<>();
-        readVarList(funcArgs, index + KEY_VAR_INDEX, keyVarList);
+        readVarList(funcArgs, keyVarIndex, keyVarList);
         // TODO: We could possibly simplify things if we did read the non-key var list here.
         // We don't need to read the non-key var list.
         nonKeyVarList = null;
@@ -149,5 +157,13 @@ public class InvertedIndexJobGenParams extends AccessMethodJobGenParams {
 
     public List<LogicalVariable> getNonKeyVarList() {
         return nonKeyVarList;
+    }
+
+    public void setTopK(int topK) {
+        this.topK = topK;
+    }
+
+    public int getTopK() {
+        return topK;
     }
 }

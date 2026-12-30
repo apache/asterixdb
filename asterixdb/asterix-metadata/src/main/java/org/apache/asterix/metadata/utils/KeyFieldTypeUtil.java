@@ -260,7 +260,8 @@ public class KeyFieldTypeUtil {
             case SINGLE_PARTITION_NGRAM_INVIX:
             case LENGTH_PARTITIONED_WORD_INVIX:
             case LENGTH_PARTITIONED_NGRAM_INVIX:
-                return ((Index.TextIndexDetails) index.getIndexDetails()).getKeyFieldNames().size();
+            case SPARSE_VECTOR:
+                return ((Index.IKeyFieldsIndexDetails) index.getIndexDetails()).getKeyFieldNames().size();
             case RTREE:
                 Index.ValueIndexDetails indexDetails = (Index.ValueIndexDetails) index.getIndexDetails();
                 List<Integer> keySourceIndicators = indexDetails.getKeyFieldSourceIndicators();

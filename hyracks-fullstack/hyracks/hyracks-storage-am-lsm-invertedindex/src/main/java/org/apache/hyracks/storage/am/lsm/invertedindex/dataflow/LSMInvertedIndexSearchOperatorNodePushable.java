@@ -21,6 +21,7 @@ package org.apache.hyracks.storage.am.lsm.invertedindex.dataflow;
 
 import org.apache.hyracks.api.context.IHyracksTaskContext;
 import org.apache.hyracks.api.dataflow.value.IMissingWriterFactory;
+import org.apache.hyracks.api.dataflow.value.INormalizedKeyComputerFactory;
 import org.apache.hyracks.api.dataflow.value.RecordDescriptor;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.util.HyracksConstants;
@@ -38,6 +39,8 @@ import org.apache.hyracks.storage.am.lsm.invertedindex.api.IInvertedIndexSearchM
 import org.apache.hyracks.storage.am.lsm.invertedindex.fulltext.IFullTextConfigEvaluator;
 import org.apache.hyracks.storage.am.lsm.invertedindex.fulltext.IFullTextConfigEvaluatorFactory;
 import org.apache.hyracks.storage.am.lsm.invertedindex.search.InvertedIndexSearchPredicate;
+import org.apache.hyracks.storage.am.lsm.invertedindex.search.WANDSearchModifier;
+import org.apache.hyracks.storage.am.lsm.invertedindex.search.WANDSearchPredicate;
 import org.apache.hyracks.storage.am.lsm.invertedindex.tokenizers.IBinaryTokenizer;
 import org.apache.hyracks.storage.am.lsm.invertedindex.tokenizers.IBinaryTokenizerFactory;
 import org.apache.hyracks.storage.common.IIndex;
@@ -57,6 +60,7 @@ public class LSMInvertedIndexSearchOperatorNodePushable extends IndexSearchOpera
     // Budget-constrained buffer manager for conducting the search operation
     protected final ISimpleFrameBufferManager bufferManagerForSearch;
     protected final IDeallocatableFramePool framePool;
+    protected final INormalizedKeyComputerFactory keyNormalizerFactory;
 
     public LSMInvertedIndexSearchOperatorNodePushable(IHyracksTaskContext ctx, RecordDescriptor inputRecDesc,
             int partition, int[] minFilterFieldIndexes, int[] maxFilterFieldIndexes,
@@ -65,8 +69,8 @@ public class LSMInvertedIndexSearchOperatorNodePushable extends IndexSearchOpera
             IInvertedIndexSearchModifier searchModifier, IBinaryTokenizerFactory binaryTokenizerFactory,
             IFullTextConfigEvaluatorFactory fullTextConfigEvaluatorFactory, int queryFieldIndex,
             boolean isFullTextSearchQuery, int numOfFields, boolean appendIndexFilter,
-            IMissingWriterFactory nonFilterWriterFactory, int frameLimit, int[][] partitionsMap)
-            throws HyracksDataException {
+            IMissingWriterFactory nonFilterWriterFactory, int frameLimit,
+            INormalizedKeyComputerFactory keyNormalizerFactory, int[][] partitionsMap) throws HyracksDataException {
         super(ctx, inputRecDesc, partition, minFilterFieldIndexes, maxFilterFieldIndexes, indexHelperFactory,
                 retainInput, retainMissing, missingWriterFactory, searchCallbackFactory, appendIndexFilter,
                 nonFilterWriterFactory, null, -1, false, null, null, DefaultTupleProjectorFactory.INSTANCE, null,
@@ -76,6 +80,7 @@ public class LSMInvertedIndexSearchOperatorNodePushable extends IndexSearchOpera
         this.fullTextConfigEvaluatorFactory = fullTextConfigEvaluatorFactory;
         this.queryFieldIndex = queryFieldIndex;
         this.isFullTextSearchQuery = isFullTextSearchQuery;
+        this.keyNormalizerFactory = keyNormalizerFactory;
         // If retainInput is true, the frameTuple is created in IndexSearchOperatorNodePushable.open().
         if (!retainInput) {
             this.frameTuple = new FrameTupleReference();
@@ -94,6 +99,14 @@ public class LSMInvertedIndexSearchOperatorNodePushable extends IndexSearchOpera
         IFullTextConfigEvaluator fullTextConfigEvaluator =
                 fullTextConfigEvaluatorFactory.createFullTextConfigEvaluator();
 
+        if (searchModifier instanceof WANDSearchModifier) {
+            WANDSearchPredicate predicate = new WANDSearchPredicate(tokenizer, fullTextConfigEvaluator,
+                    (WANDSearchModifier) searchModifier, minFilterKey, maxFilterKey, isFullTextSearchQuery);
+            if (keyNormalizerFactory != null) {
+                predicate.setKeyNormalizer(keyNormalizerFactory.createNormalizedKeyComputer());
+            }
+            return predicate;
+        }
         return new InvertedIndexSearchPredicate(tokenizer, fullTextConfigEvaluator, searchModifier, minFilterKey,
                 maxFilterKey, isFullTextSearchQuery);
     }

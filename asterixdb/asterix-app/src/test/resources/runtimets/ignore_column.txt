@@ -37,6 +37,8 @@ upsert: primary-correlated-secondary-btree
 
 
 ##### Unsupported index type (inverted-index) or unsupported LSM-filter #####
+sparse-vector: sparse-vector-index
+sparse-vector: sparse-vector-index-edge-cases
 ddl/create-index: create-inverted-index-with-variable-length-primary-key
 dml: load-with-ngram-index
 dml: load-with-word-index

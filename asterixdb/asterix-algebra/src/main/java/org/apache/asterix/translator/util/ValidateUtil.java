@@ -323,6 +323,15 @@ public class ValidateUtil {
                         throw illegalIndexFieldType(indexType, fieldType, displayFieldName, sourceLoc);
                 }
                 break;
+            case SPARSE_VECTOR:
+                switch (fieldType.getTypeTag()) {
+                    case OBJECT:
+                    case ANY:
+                        break;
+                    default:
+                        throw illegalIndexFieldType(indexType, fieldType, displayFieldName, sourceLoc);
+                }
+                break;
             default:
                 throw new CompilationException(ErrorCode.COMPILATION_UNKNOWN_INDEX_TYPE, sourceLoc,
                         String.valueOf(indexType));
@@ -349,6 +358,7 @@ public class ValidateUtil {
             case LENGTH_PARTITIONED_WORD_INVIX -> "Length Partitioned Keyword";
             case SINGLE_PARTITION_NGRAM_INVIX -> "N-Gram";
             case SINGLE_PARTITION_WORD_INVIX -> "Keyword";
+            case SPARSE_VECTOR -> "Sparse Vector";
             default -> String.valueOf(indexType);
         };
     }

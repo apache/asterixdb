@@ -68,7 +68,7 @@ public class LSMInvertedIndexOpContext extends AbstractLSMIndexOperationContext 
         }
         // Project away the document fields, leaving only the key fields.
         LSMInvertedIndexMemoryComponent c = (LSMInvertedIndexMemoryComponent) mutableComponents.get(0);
-        int numKeyFields = c.getIndex().getInvListTypeTraits().length;
+        int numKeyFields = c.getIndex().getInvListCmpFactories().length;
         int[] keyFieldPermutation = new int[numKeyFields];
         for (int i = 0; i < numKeyFields; i++) {
             keyFieldPermutation[i] = NUM_DOCUMENT_FIELDS + i;

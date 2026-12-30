@@ -1,0 +1,35 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+drop dataverse test if exists;
+create dataverse test;
+use test;
+create dataset Docs primary key (id: int);
+create type ClosedVec as closed { indices: [int32], values: [float] };
+create type ClosedDoc as closed { id: int, vec: ClosedVec };
+create dataset ClosedDocs(ClosedDoc) primary key id;
+insert into Docs([
+  {"id": 1, "vec": {"indices": [1, 2, 3], "values": [1.0f, 2.0f, 3.0f]}},
+  {"id": 2, "vec": {"indices": [1, 4], "values": [5.0f, 2.0f]}},
+  {"id": 3, "vec": {"indices": [2, 3, 4], "values": [3.0f, 4.0f, 1.0f]}},
+  {"id": 4, "vec": {"indices": [5, 6], "values": [7.0f, 8.0f]}}
+]);
+insert into ClosedDocs (select value d from Docs d);
+insert into Docs([{"id": 5}, {"id": 6, "vec": null}, {"id": 7, "vec": {"values": [1.0f]}},
+  {"id": 8, "vec": {"indices": [1], "values": null}}]);

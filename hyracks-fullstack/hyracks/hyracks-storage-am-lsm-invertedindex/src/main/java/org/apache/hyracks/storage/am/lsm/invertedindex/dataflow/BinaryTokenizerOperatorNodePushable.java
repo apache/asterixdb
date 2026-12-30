@@ -38,6 +38,7 @@ import org.apache.hyracks.dataflow.std.base.AbstractUnaryInputUnaryOutputOperato
 import org.apache.hyracks.storage.am.lsm.invertedindex.fulltext.IFullTextConfigEvaluator;
 import org.apache.hyracks.storage.am.lsm.invertedindex.tokenizers.IBinaryTokenizer;
 import org.apache.hyracks.storage.am.lsm.invertedindex.tokenizers.IToken;
+import org.apache.hyracks.storage.am.lsm.invertedindex.tokenizers.IWeightedToken;
 
 public class BinaryTokenizerOperatorNodePushable extends AbstractUnaryInputUnaryOutputOperatorNodePushable {
 
@@ -129,58 +130,55 @@ public class BinaryTokenizerOperatorNodePushable extends AbstractUnaryInputUnary
 
     private void writeTuple(IToken token, int numTokens, int fieldIdx) throws HyracksDataException {
         builder.reset();
-
         // Writing Order: token, number of token, keyfield1 ... n
         if (!writeKeyFieldsFirst) {
-            try {
-                if (token != null) {
-                    token.serializeToken(builderData);
-                    builder.addFieldEndOffset();
-                } else {
-                    missingWriter.writeMissing(builder.getDataOutput());
-                    builder.addFieldEndOffset();
-                }
-
-                // Add number of tokens if requested.
-                if (addNumTokensKey) {
-                    builder.getDataOutput().writeShort(numTokens);
-                    builder.addFieldEndOffset();
-                }
-            } catch (IOException e) {
-                throw HyracksDataException.create(e);
-            }
-
-            for (int k = 0; k < keyFields.length; k++) {
-                builder.addField(accessor, fieldIdx, keyFields[k]);
-            }
-
+            writeTokenAndCount(token, numTokens);
+            addKeyFields(fieldIdx);
         }
         // Writing Order: keyfield1 ... n, token, number of token
         else {
-            for (int k = 0; k < keyFields.length; k++) {
-                builder.addField(accessor, fieldIdx, keyFields[k]);
-            }
+            addKeyFields(fieldIdx);
+            writeTokenAndCount(token, numTokens);
+        }
+        writeWeight(token);
+        FrameUtils.appendToWriter(writer, appender, builder.getFieldEndOffsets(), builder.getByteArray(), 0,
+                builder.getSize());
+    }
 
+    private void writeTokenAndCount(IToken token, int numTokens) throws HyracksDataException {
+        try {
+            if (token != null) {
+                token.serializeToken(builderData);
+                builder.addFieldEndOffset();
+            } else {
+                missingWriter.writeMissing(builder.getDataOutput());
+                builder.addFieldEndOffset();
+            }
+            // Add number of tokens if requested.
+            if (addNumTokensKey) {
+                builder.getDataOutput().writeShort(numTokens);
+                builder.addFieldEndOffset();
+            }
+        } catch (IOException e) {
+            throw HyracksDataException.create(e);
+        }
+    }
+
+    private void writeWeight(IToken token) throws HyracksDataException {
+        if (token instanceof IWeightedToken wt) {
             try {
-                if (token != null) {
-                    token.serializeToken(builderData);
-                    builder.addFieldEndOffset();
-                } else {
-                    missingWriter.writeMissing(builder.getDataOutput());
-                    builder.addFieldEndOffset();
-                }
-                // Add number of tokens if requested.
-                if (addNumTokensKey) {
-                    builder.getDataOutput().writeShort(numTokens);
-                    builder.addFieldEndOffset();
-                }
+                builder.getDataOutput().writeDouble(wt.getWeight());
+                builder.addFieldEndOffset();
             } catch (IOException e) {
                 throw HyracksDataException.create(e);
             }
         }
+    }
 
-        FrameUtils.appendToWriter(writer, appender, builder.getFieldEndOffsets(), builder.getByteArray(), 0,
-                builder.getSize());
+    private void addKeyFields(int fieldIdx) throws HyracksDataException {
+        for (int keyField : keyFields) {
+            builder.addField(accessor, fieldIdx, keyField);
+        }
     }
 
     @Override

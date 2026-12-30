@@ -1,0 +1,51 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+use sve;
+SET `compiler.textsearchmemory` "1MB";
+with d1 as {"indices": [1], "values": [1.0]},
+     big as {"indices": [21, 22], "values": [10.0, 10.0]},
+     r9 as {"indices": [51, 52, 53, 54, 55, 56, 57, 58, 59], "values": [1, 1, 1, 1, 1, 1, 1, 1, 1]}
+select value {
+  "repeated": (from Disk d let s = sparse_vector_similarity(d.s_vector, d1, "dot") where s > 0 select value [d.id, s] order by s desc limit 1),
+  "empty_query": (from Disk d let s = sparse_vector_similarity(d.s_vector, {"indices": [], "values": []}, "dot") where s > 0 select value [d.id, s] order by s desc limit 5),
+  -- id 11 scores exactly 2.6.
+  "rounding": (from Disk d where sparse_vector_similarity(d.s_vector, {"indices": [11, 12, 13], "values": [1.0, 1.0, 1.0]}, "dot") >= 2.6
+      select value d.id),
+  "nonfinite": [
+    (from Disk d let s = sparse_vector_similarity(d.s_vector, big, "dot") where s > 0 select value [d.id, s] order by s desc limit 3),
+    (from Disk d where sparse_vector_similarity(d.s_vector, big, "dot") >= double("INF") select value d.id),
+    (from Disk d where sparse_vector_similarity(d.s_vector, big, "dot") > double("INF") select value d.id)],
+  -- The text-search memory is not enough for the top 100000.
+  "negative_weights": (from Disk d let s = sparse_vector_similarity(d.s_vector, {"indices": [31, 32, 33], "values": [1.0, 1.0, 1.0]}, "dot")
+      where s > 0 select value [d.id, s] order by s desc limit 100000),
+  "ranking": (from Disk d let s = sparse_vector_similarity(d.s_vector, r9, "dot") where s > 0 select value [d.id, s] order by s desc limit 1),
+  -- Both dimensions are needed to reach the threshold.
+  "loaded": (from Loaded d where sparse_vector_similarity(d.s_vector, {"indices": [1, 9], "values": [1.0, 1.0]}, "dot") >= 6.0
+      select value d.id),
+  "string_keys": (from ByString d let s = sparse_vector_similarity(d.s_vector, {"indices": [1, 2], "values": [1.0, 1.0]}, "dot")
+      where s >= 2.0 select value [d.id, s] order by s desc limit 2),
+  "churn": (from Churn d let s = sparse_vector_similarity(d.s_vector, d1, "dot") where s > 0 select value [d.id, s] order by s desc limit 5),
+  "malformed": [
+    (from Malformed d select value d.id order by d.id),
+    (from Malformed d let s = sparse_vector_similarity(d.s_vector, d1, "dot") where s > 0 select value [d.id, s] order by s desc limit 5)],
+  -- No index search because of the negative query weight.
+  "negative_query_weight": (from Disk d let s = sparse_vector_similarity(d.s_vector, {"indices": [31, 32], "values": [-1.0, 1.0]}, "dot")
+      where s > 0 select value [d.id, s] order by s desc limit 10)
+};

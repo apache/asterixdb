@@ -74,16 +74,15 @@ public class InMemoryInvertedIndex implements IInPlaceInvertedIndex {
         this.fullTextConfigEvaluatorFactory = fullTextConfigEvaluatorFactory;
         // BTree tuples: <tokens, inverted-list elements>.
         int numBTreeFields = tokenTypeTraits.length + invListTypeTraits.length;
+        int numBTreeKeyFields = tokenCmpFactories.length + invListCmpFactories.length;
         btreeTypeTraits = new ITypeTraits[numBTreeFields];
-        btreeCmpFactories = new IBinaryComparatorFactory[numBTreeFields];
+        btreeCmpFactories = new IBinaryComparatorFactory[numBTreeKeyFields];
         for (int i = 0; i < tokenTypeTraits.length; i++) {
             btreeTypeTraits[i] = tokenTypeTraits[i];
             btreeCmpFactories[i] = tokenCmpFactories[i];
         }
-        for (int i = 0; i < invListTypeTraits.length; i++) {
-            btreeTypeTraits[tokenTypeTraits.length + i] = invListTypeTraits[i];
-            btreeCmpFactories[tokenTypeTraits.length + i] = invListCmpFactories[i];
-        }
+        System.arraycopy(invListTypeTraits, 0, btreeTypeTraits, tokenTypeTraits.length, invListTypeTraits.length);
+        System.arraycopy(invListCmpFactories, 0, btreeCmpFactories, tokenTypeTraits.length, invListCmpFactories.length);
         this.btree =
                 BTreeUtils.createBTree(virtualBufferCache, virtualFreePageManager, btreeTypeTraits, btreeCmpFactories,
                         BTreeLeafFrameType.REGULAR_NSM, btreeFileRef, false, nullTypeTraits, nullIntrospector);
@@ -138,7 +137,11 @@ public class InMemoryInvertedIndex implements IInPlaceInvertedIndex {
                     throw e;
                 }
             }
+            onAfterInsertTuple(insertTuple);
         }
+    }
+
+    protected void onAfterInsertTuple(ITupleReference tuple) throws HyracksDataException {
     }
 
     public void delete(ITupleReference tuple, BTreeAccessor btreeAccessor, IIndexOperationContext ictx)

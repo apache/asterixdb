@@ -59,15 +59,18 @@ public class IndexBulkloadPOperator extends AbstractPhysicalOperator {
 
     private final List<LogicalVariable> primaryKeys;
     private final List<LogicalVariable> secondaryKeys;
+    // Number of secondary keys to sort on; -1 means all of them.
+    private final int numberOfOrderingSecondaryKeys;
     private final List<LogicalVariable> additionalFilteringKeys;
     private final ILogicalExpression filterExpr;
     private final IDataSourceIndex<?, ?> dataSourceIndex;
 
     public IndexBulkloadPOperator(List<LogicalVariable> primaryKeys, List<LogicalVariable> secondaryKeys,
-            List<LogicalVariable> additionalFilteringKeys, Mutable<ILogicalExpression> filterExpr,
-            IDataSourceIndex<?, ?> dataSourceIndex) {
+            int numberOfOrderingSecondaryKeys, List<LogicalVariable> additionalFilteringKeys,
+            Mutable<ILogicalExpression> filterExpr, IDataSourceIndex<?, ?> dataSourceIndex) {
         this.primaryKeys = primaryKeys;
         this.secondaryKeys = secondaryKeys;
+        this.numberOfOrderingSecondaryKeys = numberOfOrderingSecondaryKeys;
         this.additionalFilteringKeys = additionalFilteringKeys;
         if (filterExpr != null) {
             this.filterExpr = filterExpr.getValue();
@@ -96,7 +99,10 @@ public class IndexBulkloadPOperator extends AbstractPhysicalOperator {
         List<OrderColumn> orderColumns = new ArrayList<OrderColumn>();
         // Data needs to be sorted based on the [token, number of token, PK]
         // OR [token, PK] if the index is not partitioned
-        for (LogicalVariable skVar : secondaryKeys) {
+        int orderingSecondaryKeys =
+                numberOfOrderingSecondaryKeys < 0 ? secondaryKeys.size() : numberOfOrderingSecondaryKeys;
+        for (int skIdx = 0; skIdx < orderingSecondaryKeys; skIdx++) {
+            LogicalVariable skVar = secondaryKeys.get(skIdx);
             if (!skVarMap.containsKey(skVar.getId())) {
                 orderColumns.add(new OrderColumn(skVar, OrderKind.ASC));
                 skVarMap.put(skVar.getId(), null);

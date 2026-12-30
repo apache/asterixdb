@@ -200,7 +200,7 @@ public class LSMInvertedIndexTestContext extends OrderedIndexTestContext {
                                 harness.getMetadataPageManagerFactory(),
                                 new Tracer(LSMInvertedIndexTestContext.class.getSimpleName(),
                                         ITraceCategoryRegistry.CATEGORIES_ALL, new TraceCategoryRegistry()),
-                                null, null);
+                                null, null, false);
                 break;
             }
             case PARTITIONED_LSM: {

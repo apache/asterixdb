@@ -32,6 +32,8 @@ import org.apache.hyracks.storage.am.lsm.invertedindex.util.InvertedIndexUtils;
 // i.e. the trailing space after the last record and before the last 4 bytes will be treated as empty
 public class VariableSizeElementInvertedListBuilder extends AbstractInvertedListBuilder {
     private ITreeIndexTupleWriter writer;
+    // Used in a merge, where the tuples do not have token fields.
+    private final ITreeIndexTupleWriter keyWriter;
     protected final ITypeTraits[] allFields;
 
     // The tokenTypeTraits is necessary because the underlying TypeAwareTupleWriter requires all the type traits of the tuple
@@ -48,6 +50,7 @@ public class VariableSizeElementInvertedListBuilder extends AbstractInvertedList
             allFields[i + tokenTypeTraits.length] = invListFields[i];
         }
         this.writer = new TypeAwareTupleWriter(allFields, nullTypeTraits, nullIntrospector);
+        this.keyWriter = new TypeAwareTupleWriter(invListFields, nullTypeTraits, nullIntrospector);
 
         InvertedIndexUtils.verifyHasVarSizeTypeTrait(invListFields);
     }
@@ -78,13 +81,14 @@ public class VariableSizeElementInvertedListBuilder extends AbstractInvertedList
 
     @Override
     public boolean appendElement(ITupleReference tuple, int numTokenFields, int numElementFields) {
-        int numBytesRequired = writer.bytesRequired(tuple, numTokenFields, numElementFields);
+        ITreeIndexTupleWriter elementWriter = numTokenFields == 0 ? keyWriter : writer;
+        int numBytesRequired = elementWriter.bytesRequired(tuple, numTokenFields, numElementFields);
 
         if (!checkEnoughSpace(numBytesRequired)) {
             return false;
         }
 
-        pos += writer.writeTupleFields(tuple, numTokenFields, numElementFields, targetBuf, pos);
+        pos += elementWriter.writeTupleFields(tuple, numTokenFields, numElementFields, targetBuf, pos);
         listSize++;
 
         InvertedIndexUtils.setInvertedListFrameEndOffset(targetBuf, pos);

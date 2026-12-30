@@ -63,6 +63,7 @@ import org.apache.asterix.common.utils.StorageConstants;
 import org.apache.asterix.common.utils.StoragePathUtil;
 import org.apache.asterix.common.vector.VectorSimilarityMetric;
 import org.apache.asterix.dataflow.data.common.AOrderedListVectorBinaryAccessorFactory;
+import org.apache.asterix.dataflow.data.common.SparseVectorTokenizerFactory;
 import org.apache.asterix.dataflow.data.nontagged.MissingWriterFactory;
 import org.apache.asterix.dataflow.data.nontagged.serde.SerializerDeserializerUtil;
 import org.apache.asterix.external.adapter.factory.ExternalAdapterFactory;
@@ -167,7 +168,11 @@ import org.apache.hyracks.api.io.FileSplit;
 import org.apache.hyracks.api.job.JobSpecification;
 import org.apache.hyracks.api.result.IResultMetadata;
 import org.apache.hyracks.api.result.ResultSetId;
+import org.apache.hyracks.data.std.primitive.DoublePointable;
+import org.apache.hyracks.data.std.primitive.LongPointable;
 import org.apache.hyracks.data.std.primitive.ShortPointable;
+import org.apache.hyracks.dataflow.common.data.marshalling.DoubleSerializerDeserializer;
+import org.apache.hyracks.dataflow.common.data.marshalling.Integer64SerializerDeserializer;
 import org.apache.hyracks.dataflow.common.data.marshalling.ShortSerializerDeserializer;
 import org.apache.hyracks.dataflow.common.data.partition.FieldHashPartitionerFactory;
 import org.apache.hyracks.dataflow.std.result.ResultWriterOperatorDescriptor;
@@ -1054,12 +1059,12 @@ public class MetadataProvider implements IMetadataProvider<DataSourceId, String>
         Dataset dataset = MetadataManagerUtil.findExistingDataset(mdTxnCtx, database, dataverseName, datasetName);
         Index secondaryIndex = MetadataManager.INSTANCE.getIndex(mdTxnCtx, dataset.getDatabaseName(),
                 dataset.getDataverseName(), dataset.getDatasetName(), indexName);
-        // TokenizeOperator only supports a keyword or n-gram index.
         switch (secondaryIndex.getIndexType()) {
             case SINGLE_PARTITION_WORD_INVIX:
             case SINGLE_PARTITION_NGRAM_INVIX:
             case LENGTH_PARTITIONED_WORD_INVIX:
             case LENGTH_PARTITIONED_NGRAM_INVIX:
+            case SPARSE_VECTOR:
                 return getBinaryTokenizerRuntime(database, dataverseName, datasetName, indexName, inputSchema,
                         propagatedSchema, primaryKeys, secondaryKeys, recordDesc, spec, secondaryIndex.getIndexType());
             default:
@@ -1387,6 +1392,7 @@ public class MetadataProvider implements IMetadataProvider<DataSourceId, String>
             case SINGLE_PARTITION_NGRAM_INVIX:
             case LENGTH_PARTITIONED_WORD_INVIX:
             case LENGTH_PARTITIONED_NGRAM_INVIX:
+            case SPARSE_VECTOR:
                 return getInvertedIndexModificationRuntime(database, dataverseName, datasetName, indexName,
                         propagatedSchema, primaryKeys, secondaryKeys, additionalNonKeyFields, filterFactory,
                         prevFilterFactory, inputRecordDesc, context, spec, indexOp, secondaryIndex.getIndexType(),
@@ -1772,6 +1778,7 @@ public class MetadataProvider implements IMetadataProvider<DataSourceId, String>
         boolean isPartitioned;
         isPartitioned = indexType == IndexType.LENGTH_PARTITIONED_WORD_INVIX
                 || indexType == IndexType.LENGTH_PARTITIONED_NGRAM_INVIX;
+        boolean isSparseVector = indexType == IndexType.SPARSE_VECTOR;
 
         // Sanity checks.
         if (primaryKeys.size() > 1) {
@@ -1779,14 +1786,15 @@ public class MetadataProvider implements IMetadataProvider<DataSourceId, String>
                     "Cannot create inverted index on " + dataset(PLURAL) + " with composite primary key.");
         }
         // The size of secondaryKeys can be two if it receives input from its
-        // TokenizeOperator- [token, number of token]
-        if ((secondaryKeys.size() > 1 && !isPartitioned) || (secondaryKeys.size() > 2 && isPartitioned)) {
+        // TokenizeOperator- [token, number of token] or [token, weight]
+        if ((secondaryKeys.size() > 1 && !isPartitioned && !isSparseVector)
+                || (secondaryKeys.size() > 2 && (isPartitioned || isSparseVector))) {
             throw new AlgebricksException("Cannot create composite inverted index on multiple fields.");
         }
         Dataset dataset = MetadataManagerUtil.findExistingDataset(mdTxnCtx, database, dataverseName, datasetName);
         // For tokenization, sorting and loading.
-        // One token (+ optional partitioning field) + primary keys: [token,
-        // number of token, PK]
+        // One token (+ optional partitioning field) + primary keys: [token, number of token, PK]
+        // For a sparse vector: [token, PK, weight]
         int numKeys = primaryKeys.size() + secondaryKeys.size();
         int numFilterFields = DatasetUtil.getFilterField(dataset) == null ? 0 : 1;
 
@@ -1797,20 +1805,33 @@ public class MetadataProvider implements IMetadataProvider<DataSourceId, String>
         int i = 0;
         int j = 0;
 
-        // If the index is partitioned: [token, number of token]
-        // Otherwise: [token]
-        for (LogicalVariable varKey : secondaryKeys) {
-            int idx = propagatedSchema.findVariable(varKey);
-            fieldPermutation[i] = idx;
-            i++;
-        }
-        for (LogicalVariable varKey : primaryKeys) {
-            int idx = propagatedSchema.findVariable(varKey);
-            fieldPermutation[i] = idx;
-            pkFields[j] = idx;
-            modificationCallbackPrimaryKeyFields[j] = i;
-            i++;
-            j++;
+        if (isSparseVector && secondaryKeys.size() == 2) {
+            fieldPermutation[i++] = propagatedSchema.findVariable(secondaryKeys.get(0));
+            for (LogicalVariable varKey : primaryKeys) {
+                int idx = propagatedSchema.findVariable(varKey);
+                fieldPermutation[i] = idx;
+                pkFields[j] = idx;
+                modificationCallbackPrimaryKeyFields[j] = i;
+                i++;
+                j++;
+            }
+            fieldPermutation[i++] = propagatedSchema.findVariable(secondaryKeys.get(1));
+        } else {
+            // If the index is partitioned: [token, number of token]
+            // Otherwise: [token]
+            for (LogicalVariable varKey : secondaryKeys) {
+                int idx = propagatedSchema.findVariable(varKey);
+                fieldPermutation[i] = idx;
+                i++;
+            }
+            for (LogicalVariable varKey : primaryKeys) {
+                int idx = propagatedSchema.findVariable(varKey);
+                fieldPermutation[i] = idx;
+                pkFields[j] = idx;
+                modificationCallbackPrimaryKeyFields[j] = i;
+                i++;
+                j++;
+            }
         }
         if (numFilterFields > 0) {
             int idx = propagatedSchema.findVariable(additionalNonKeyFields.get(0));
@@ -1823,17 +1844,25 @@ public class MetadataProvider implements IMetadataProvider<DataSourceId, String>
             prevFieldPermutation = new int[numKeys + numFilterFields];
             i = 0;
 
-            // If the index is partitioned: [token, number of token]
-            // Otherwise: [token]
-            for (LogicalVariable varKey : prevSecondaryKeys) {
-                int idx = propagatedSchema.findVariable(varKey);
-                prevFieldPermutation[i] = idx;
-                i++;
-            }
+            if (isSparseVector && prevSecondaryKeys.size() == 2) {
+                prevFieldPermutation[i++] = propagatedSchema.findVariable(prevSecondaryKeys.get(0));
+                for (int k = 0; k < primaryKeys.size(); k++) {
+                    prevFieldPermutation[i++] = fieldPermutation[1 + k];
+                }
+                prevFieldPermutation[i++] = propagatedSchema.findVariable(prevSecondaryKeys.get(1));
+            } else {
+                // If the index is partitioned: [token, number of token]
+                // Otherwise: [token]
+                for (LogicalVariable varKey : prevSecondaryKeys) {
+                    int idx = propagatedSchema.findVariable(varKey);
+                    prevFieldPermutation[i] = idx;
+                    i++;
+                }
 
-            for (int k = 0; k < primaryKeys.size(); k++) {
-                prevFieldPermutation[k + i] = fieldPermutation[k + i];
-                i++;
+                for (int k = 0; k < primaryKeys.size(); k++) {
+                    prevFieldPermutation[k + i] = fieldPermutation[k + i];
+                    i++;
+                }
             }
 
             if (numFilterFields > 0) {
@@ -1899,6 +1928,7 @@ public class MetadataProvider implements IMetadataProvider<DataSourceId, String>
         boolean isPartitioned;
         isPartitioned = indexType == IndexType.LENGTH_PARTITIONED_WORD_INVIX
                 || indexType == IndexType.LENGTH_PARTITIONED_NGRAM_INVIX;
+        boolean isSparseVector = indexType == IndexType.SPARSE_VECTOR;
 
         // Number of Keys that needs to be propagated
         int numKeys = inputSchema.getSize();
@@ -1935,11 +1965,11 @@ public class MetadataProvider implements IMetadataProvider<DataSourceId, String>
         }
 
         // For tokenization, sorting and loading.
-        // One token (+ optional partitioning field) + primary keys + secondary
+        // One token (+ optional partitioning field, or weight for a sparse vector) + primary keys + secondary
         // keys + other variables
         // secondary keys and other variables will be just passed to the
         // IndexInsertDelete Operator.
-        int numTokenKeyPairFields = (!isPartitioned) ? 1 + numKeys : 2 + numKeys;
+        int numTokenKeyPairFields = (!isPartitioned && !isSparseVector) ? 1 + numKeys : 2 + numKeys;
 
         // generate field permutations for the input
         int[] fieldPermutation = new int[numKeys];
@@ -1981,7 +2011,8 @@ public class MetadataProvider implements IMetadataProvider<DataSourceId, String>
             // Index parameters.
             Index secondaryIndex = MetadataManager.INSTANCE.getIndex(mdTxnCtx, dataset.getDatabaseName(),
                     dataset.getDataverseName(), dataset.getDatasetName(), indexName);
-            Index.TextIndexDetails secondaryIndexDetails = (Index.TextIndexDetails) secondaryIndex.getIndexDetails();
+            Index.IKeyFieldsIndexDetails secondaryIndexDetails =
+                    (Index.IKeyFieldsIndexDetails) secondaryIndex.getIndexDetails();
 
             List<List<String>> secondaryKeyExprs = secondaryIndexDetails.getKeyFieldNames();
             List<IAType> secondaryKeyTypeEntries = secondaryIndexDetails.getKeyFieldTypes();
@@ -2005,18 +2036,24 @@ public class MetadataProvider implements IMetadataProvider<DataSourceId, String>
                 ++i;
             }
 
-            tokenTypeTraits[0] = NonTaggedFormatUtil.getTokenTypeTrait(secondaryKeyType);
+            tokenTypeTraits[0] =
+                    isSparseVector ? LongPointable.TYPE_TRAITS : NonTaggedFormatUtil.getTokenTypeTrait(secondaryKeyType);
             if (isPartitioned) {
                 // The partitioning field is hardcoded to be a short *without*
                 // an Asterix type tag.
                 tokenTypeTraits[1] = ShortPointable.TYPE_TRAITS;
             }
 
-            IBinaryTokenizerFactory tokenizerFactory = NonTaggedFormatUtil.getBinaryTokenizerFactory(
-                    secondaryKeyType.getTypeTag(), indexType, secondaryIndexDetails.getGramLength());
+            IBinaryTokenizerFactory tokenizerFactory = isSparseVector
+                    ? new SparseVectorTokenizerFactory(((Index.SparseVectorIndexDetails) secondaryIndexDetails)
+                            .getVectorRecordType(recType, DatasetUtil.getMetaType(this, dataset)))
+                    : NonTaggedFormatUtil.getBinaryTokenizerFactory(secondaryKeyType.getTypeTag(), indexType,
+                            ((Index.TextIndexDetails) secondaryIndexDetails).getGramLength());
+            String fullTextConfigName = secondaryIndexDetails instanceof Index.TextIndexDetails textIndexDetails
+                    ? textIndexDetails.getFullTextConfigName() : null;
             IFullTextConfigEvaluatorFactory fullTextConfigEvaluatorFactory =
                     FullTextUtil.fetchFilterAndCreateConfigEvaluator(this, secondaryIndex.getDatabaseName(),
-                            secondaryIndex.getDataverseName(), secondaryIndexDetails.getFullTextConfigName());
+                            secondaryIndex.getDataverseName(), fullTextConfigName);
 
             PartitioningProperties partitioningProperties =
                     getPartitioningProperties(dataset, secondaryIndex.getIndexName());
@@ -2036,14 +2073,18 @@ public class MetadataProvider implements IMetadataProvider<DataSourceId, String>
             int tokenOffset = recordDesc.getFieldCount();
 
             // #2. Specify the token type
-            tokenKeyPairFields[tokenOffset] = serdeProvider.getSerializerDeserializer(secondaryKeyType);
+            tokenKeyPairFields[tokenOffset] = isSparseVector ? Integer64SerializerDeserializer.INSTANCE
+                    : serdeProvider.getSerializerDeserializer(secondaryKeyType);
             tokenKeyPairTypeTraits[tokenOffset] = tokenTypeTraits[0];
             tokenOffset++;
 
-            // #3. Specify the length-partitioning key: number of token
+            // #3. Specify the length-partitioning key: number of token, or the weight for a sparse vector
             if (isPartitioned) {
                 tokenKeyPairFields[tokenOffset] = ShortSerializerDeserializer.INSTANCE;
                 tokenKeyPairTypeTraits[tokenOffset] = tokenTypeTraits[1];
+            } else if (isSparseVector) {
+                tokenKeyPairFields[tokenOffset] = DoubleSerializerDeserializer.INSTANCE;
+                tokenKeyPairTypeTraits[tokenOffset] = DoublePointable.TYPE_TRAITS;
             }
 
             RecordDescriptor tokenKeyPairRecDesc = new RecordDescriptor(tokenKeyPairFields, tokenKeyPairTypeTraits);
