@@ -364,6 +364,11 @@ public class OptionTypes {
         return new RangedIntegerOptionType(minValueInclusive, maxValueInclusive);
     }
 
+    public static IOptionType<Integer> getPowerOfTwoIntegerType(final int minValueInclusive,
+            final int maxValueInclusive) {
+        return new PowerOfTwoIntegerOptionType(minValueInclusive, maxValueInclusive);
+    }
+
     public static IOptionType<Double> getRangedDoubleType(final double minValueInclusive,
             final double maxValueInclusive) {
         return new RangedDoubleOptionType(minValueInclusive, maxValueInclusive);
@@ -454,6 +459,21 @@ public class OptionTypes {
                 }
                 throw new IllegalArgumentException(
                         "integer value must be between " + minValue + "-" + maxValue + " (inclusive)");
+            }
+        }
+    }
+
+    private static class PowerOfTwoIntegerOptionType extends RangedIntegerOptionType {
+
+        PowerOfTwoIntegerOptionType(int minValue, int maxValue) {
+            super(minValue, maxValue);
+        }
+
+        @Override
+        void rangeCheck(long intValue) {
+            super.rangeCheck(intValue);
+            if (Long.bitCount(intValue) != 1) {
+                throw new IllegalArgumentException("integer value must be a power of two, but was " + intValue);
             }
         }
     }
