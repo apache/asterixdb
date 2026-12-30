@@ -19,6 +19,7 @@
 package org.apache.hyracks.storage.am.lsm.common.impls;
 
 import java.util.concurrent.ThreadFactory;
+import java.util.function.IntSupplier;
 
 import org.apache.hyracks.storage.am.lsm.common.api.IIoOperationFailedCallback;
 import org.apache.hyracks.storage.am.lsm.common.api.ILSMIOOperation;
@@ -41,6 +42,14 @@ public class AsynchronousScheduler extends AbstractAsynchronousScheduler {
         }
 
         @Override
+        public ILSMIOOperationScheduler createIoScheduler(ThreadFactory threadFactory,
+                IIoOperationFailedCallback callback, int maxNumRunningFlushes, int maxNumDrainFlushes,
+                IntSupplier maxNumScheduledMerges, int maxNumRunningMerges) {
+            return new AsynchronousScheduler(threadFactory, callback, maxNumRunningFlushes, maxNumDrainFlushes,
+                    maxNumRunningMerges);
+        }
+
+        @Override
         public String getName() {
             return "async";
         }
@@ -51,7 +60,12 @@ public class AsynchronousScheduler extends AbstractAsynchronousScheduler {
 
     public AsynchronousScheduler(ThreadFactory threadFactory, IIoOperationFailedCallback callback,
             int maxNumRunningFlushes, int maxNumRunningMerges) {
-        super(threadFactory, callback, maxNumRunningFlushes);
+        this(threadFactory, callback, maxNumRunningFlushes, maxNumRunningFlushes, maxNumRunningMerges);
+    }
+
+    public AsynchronousScheduler(ThreadFactory threadFactory, IIoOperationFailedCallback callback,
+            int maxNumRunningFlushes, int maxNumDrainFlushes, int maxNumRunningMerges) {
+        super(threadFactory, callback, maxNumRunningFlushes, maxNumDrainFlushes);
         this.maxNumRunningMerges = maxNumRunningMerges;
     }
 

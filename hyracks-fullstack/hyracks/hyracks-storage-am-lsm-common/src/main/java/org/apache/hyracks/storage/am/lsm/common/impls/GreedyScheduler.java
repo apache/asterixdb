@@ -62,6 +62,14 @@ public class GreedyScheduler extends AbstractAsynchronousScheduler {
         }
 
         @Override
+        public ILSMIOOperationScheduler createIoScheduler(ThreadFactory threadFactory,
+                IIoOperationFailedCallback callback, int maxNumRunningFlushes, int maxNumDrainFlushes,
+                IntSupplier maxNumScheduledMerges, int maxNumRunningMerges) {
+            return new GreedyScheduler(threadFactory, callback, maxNumRunningFlushes, maxNumDrainFlushes,
+                    maxNumScheduledMerges, maxNumRunningMerges);
+        }
+
+        @Override
         public String getName() {
             return "greedy";
         }
@@ -86,7 +94,13 @@ public class GreedyScheduler extends AbstractAsynchronousScheduler {
      */
     public GreedyScheduler(ThreadFactory threadFactory, IIoOperationFailedCallback callback, int maxNumRunningFlushes,
             IntSupplier maxNumScheduledMerges, int maxNumRunningMerges) {
-        super(threadFactory, callback, maxNumRunningFlushes);
+        this(threadFactory, callback, maxNumRunningFlushes, maxNumRunningFlushes, maxNumScheduledMerges,
+                maxNumRunningMerges);
+    }
+
+    public GreedyScheduler(ThreadFactory threadFactory, IIoOperationFailedCallback callback, int maxNumRunningFlushes,
+            int maxNumDrainFlushes, IntSupplier maxNumScheduledMerges, int maxNumRunningMerges) {
+        super(threadFactory, callback, maxNumRunningFlushes, maxNumDrainFlushes);
         this.maxNumScheduledMerges = maxNumScheduledMerges;
         this.maxNumRunningMerges = maxNumRunningMerges;
     }

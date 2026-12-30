@@ -154,6 +154,8 @@ import org.apache.logging.log4j.Logger;
 
 public class NCAppRuntimeContext implements INcApplicationContext {
     private static final Logger LOGGER = LogManager.getLogger();
+    // a ceiling on the files of a component being flushed which are open at once, each holding a cloud write buffer
+    private static final int CLOUD_FILES_PER_FLUSH = 3;
     public static final long INVALID_BUFFER_POOL_MAX_MEMORY = 0;
 
     private ILSMMergePolicyFactory metadataMergePolicyFactory;
@@ -735,23 +737,28 @@ public class NCAppRuntimeContext implements INcApplicationContext {
         int numPartitions = ioManager.getIODevices().size();
 
         int maxConcurrentFlushes = storageProperties.getMaxConcurrentFlushes(numPartitions);
+        int maxDrainFlushes = storageProperties.getMaxConcurrentDrainFlushes(numPartitions,
+                isCloudDeployment() ? (long) CLOUD_FILES_PER_FLUSH * getCloudProperties().getWriteBufferSize() : 0);
         IntSupplier maxScheduledMerges = () -> storageProperties.getMaxScheduledMerges(numPartitions);
         int maxConcurrentMerges = storageProperties.getMaxConcurrentMerges(numPartitions);
 
         ILSMIOOperationScheduler ioScheduler = null;
         if (AsynchronousScheduler.FACTORY.getName().equalsIgnoreCase(schedulerName)) {
             ioScheduler = AsynchronousScheduler.FACTORY.createIoScheduler(getServiceContext().getThreadFactory(),
-                    HaltCallback.INSTANCE, maxConcurrentFlushes, maxScheduledMerges, maxConcurrentMerges);
+                    HaltCallback.INSTANCE, maxConcurrentFlushes, maxDrainFlushes, maxScheduledMerges,
+                    maxConcurrentMerges);
         } else if (GreedyScheduler.FACTORY.getName().equalsIgnoreCase(schedulerName)) {
             ioScheduler = GreedyScheduler.FACTORY.createIoScheduler(getServiceContext().getThreadFactory(),
-                    HaltCallback.INSTANCE, maxConcurrentFlushes, maxScheduledMerges, maxConcurrentMerges);
+                    HaltCallback.INSTANCE, maxConcurrentFlushes, maxDrainFlushes, maxScheduledMerges,
+                    maxConcurrentMerges);
         } else {
             if (LOGGER.isWarnEnabled()) {
                 LOGGER.log(Level.WARN,
                         "Unknown storage I/O scheduler: " + schedulerName + "; defaulting to greedy I/O scheduler.");
             }
             ioScheduler = GreedyScheduler.FACTORY.createIoScheduler(getServiceContext().getThreadFactory(),
-                    HaltCallback.INSTANCE, maxConcurrentFlushes, maxScheduledMerges, maxConcurrentMerges);
+                    HaltCallback.INSTANCE, maxConcurrentFlushes, maxDrainFlushes, maxScheduledMerges,
+                    maxConcurrentMerges);
         }
         return ioScheduler;
     }

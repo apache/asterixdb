@@ -110,6 +110,62 @@ public class IoSchedulerTest {
     }
 
     @Test
+    public void testFlushDrain() throws Exception {
+        int maxRunningFlushes = 1;
+        int maxDrainFlushes = 3;
+
+        GreedyScheduler scheduler = new GreedyScheduler(r -> new Thread(r), NoOpIoOperationFailedCallback.INSTANCE,
+                maxRunningFlushes, maxDrainFlushes, () -> 0, 0);
+
+        MockedOperation op1 = mockFlushOperation(INDEX_1);
+        scheduler.scheduleOperation(op1.operation);
+        op1.waitForScheduled();
+
+        MockedOperation op2 = mockFlushOperation(INDEX_2);
+        scheduler.scheduleOperation(op2.operation);
+        MockedOperation op3 = mockFlushOperation(INDEX_3);
+        scheduler.scheduleOperation(op3.operation);
+        Assert.assertFalse(op2.scheduled.get());
+        Assert.assertFalse(op3.scheduled.get());
+
+        // opening a drain admits the flushes waiting on the lower limit, without one of the running completing
+        scheduler.beginFlushDrain();
+        op2.waitForScheduled();
+        op3.waitForScheduled();
+
+        // the higher limit is still a limit, and still allows one flush per index
+        MockedOperation op4 = mockFlushOperation(INDEX_4);
+        scheduler.scheduleOperation(op4.operation);
+        MockedOperation op1_2 = mockFlushOperation(INDEX_1);
+        scheduler.scheduleOperation(op1_2.operation);
+        Assert.assertFalse(op4.scheduled.get());
+        Assert.assertFalse(op1_2.scheduled.get());
+
+        // drains nest
+        scheduler.beginFlushDrain();
+        scheduler.endFlushDrain();
+        op2.completedSemaphore.release();
+        op4.waitForScheduled();
+
+        // once the last drain ends the lower limit applies again, to what is admitted from then on
+        scheduler.endFlushDrain();
+        op1.completedSemaphore.release();
+        op3.completedSemaphore.release();
+        Assert.assertFalse(op1_2.scheduled.get());
+        op4.completedSemaphore.release();
+        op1_2.waitForScheduled();
+        op1_2.completedSemaphore.release();
+
+        try {
+            scheduler.endFlushDrain();
+            Assert.fail("ended a drain that was not open");
+        } catch (IllegalStateException e) {
+            // expected
+        }
+        scheduler.close();
+    }
+
+    @Test
     public void testAsynchronousMerge() throws Exception {
         int maxRunningMerges = 2;
 
