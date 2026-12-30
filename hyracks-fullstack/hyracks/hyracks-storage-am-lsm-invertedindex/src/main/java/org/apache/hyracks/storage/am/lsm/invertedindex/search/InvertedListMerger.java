@@ -410,9 +410,7 @@ public class InvertedListMerger {
                 return false;
             }
             invListTupleIdx++;
-            if (invListCursor.hasNext()) {
-                invListCursor.next();
-            }
+            fetchNextInvListTuple(invListCursor);
         }
 
         // append remaining elements from previous result set
@@ -481,9 +479,7 @@ public class InvertedListMerger {
                 listVisited = true;
             }
 
-            if (invListCursor.hasNext()) {
-                invListCursor.next();
-            }
+            fetchNextInvListTuple(invListCursor);
         }
     }
 
@@ -523,9 +519,20 @@ public class InvertedListMerger {
 
         if (advanceCursor) {
             invListTupleIdx++;
-            if (invListCursor.hasNext()) {
-                invListCursor.next();
-            }
+            fetchNextInvListTuple(invListCursor);
+        }
+    }
+
+    /**
+     * Moves the inverted list cursor to its next tuple. An in-memory list can lose elements to concurrent deletes after
+     * its size was taken, so the list ends as soon as the cursor does. Elements that were added since then are still
+     * left out, because the result pages were allocated based on that size.
+     */
+    private void fetchNextInvListTuple(IInvertedListCursor invListCursor) throws HyracksDataException {
+        if (invListCursor.hasNext()) {
+            invListCursor.next();
+        } else {
+            invListTupleCount = invListTupleIdx;
         }
     }
 
