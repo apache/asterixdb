@@ -690,8 +690,13 @@ public class AccessMethodUtils {
                     // EQ: two values are required to do a correct type-casting.
                     // IntVar = 4.3 ==> round-down and round-up: IntVar = 4 and IntVar = 5 : false
                     // IntVar = 4.0 ==> round-down and round-up: IntVar = 4 and IntVar = 4 : true
+                    //
+                    // These are for the field on the left-hand side: 4.9 > IntVar rounds as IntVar < 4.9 does.
                     FunctionIdentifier functionID = optFuncExpr.getFuncExpr().getFunctionIdentifier();
                     ComparisonKind cKind = AlgebricksBuiltinFunctions.getComparisonType(functionID);
+                    if (isConstantOnLhs(optFuncExpr)) {
+                        cKind = swapOperands(cKind);
+                    }
 
                     switch (cKind) {
                         case LT:
@@ -763,6 +768,30 @@ public class AccessMethodUtils {
                 }
             }
             return new Triple<>(probeExpr, null, false);
+        }
+    }
+
+    /**
+     * Returns whether the constant of a comparison between a field and a constant is its left operand, e.g. 5 > $x.
+     *
+     * @param optFuncExpr a binary comparison with one logical variable
+     */
+    static boolean isConstantOnLhs(IOptimizableFuncExpr optFuncExpr) {
+        return optFuncExpr.getArgument(0) != optFuncExpr.getFuncExpr().getArguments().get(0);
+    }
+
+    private static ComparisonKind swapOperands(ComparisonKind cKind) {
+        switch (cKind) {
+            case LT:
+                return ComparisonKind.GT;
+            case LE:
+                return ComparisonKind.GE;
+            case GT:
+                return ComparisonKind.LT;
+            case GE:
+                return ComparisonKind.LE;
+            default:
+                return cKind;
         }
     }
 

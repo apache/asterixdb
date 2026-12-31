@@ -1,0 +1,18 @@
+distribute result [$$t]
+-- DISTRIBUTE_RESULT  |PARTITIONED|
+  exchange
+  -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+    select (and(lt(2.5, $$20), ge(7.5, $$20))) project: [$$t]
+    -- STREAM_SELECT  |PARTITIONED|
+      assign [$$20] <- [$$t.getField(1)]
+      -- ASSIGN  |PARTITIONED|
+        project ([$$t])
+        -- STREAM_PROJECT  |PARTITIONED|
+          exchange
+          -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+            data-scan []<-[$$21, $$t] <- test.ds
+            -- DATASOURCE_SCAN  |PARTITIONED|
+              exchange
+              -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+                empty-tuple-source
+                -- EMPTY_TUPLE_SOURCE  |PARTITIONED|

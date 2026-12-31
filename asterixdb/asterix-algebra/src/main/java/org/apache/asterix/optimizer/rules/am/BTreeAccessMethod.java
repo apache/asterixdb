@@ -1737,7 +1737,7 @@ public class BTreeAccessMethod implements IAccessMethod {
                 return optFuncExpr.getLogicalExpr(0) == null;
             }
             // We are optimizing a selection query. Search key is a constant. Return true if constant is on lhs.
-            return optFuncExpr.getArgument(0) == optFuncExpr.getConstantExpr(0);
+            return AccessMethodUtils.isConstantOnLhs(optFuncExpr);
         } else {
             // We are optimizing a join query. Determine whether the feeding variable is on the lhs.
             return (optFuncExpr.getOperatorSubTree(0) == null || optFuncExpr.getOperatorSubTree(0) == probeSubTree);

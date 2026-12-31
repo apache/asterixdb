@@ -6887,6 +6887,11 @@
       </compilation-unit>
     </test-case>
     <test-case FilePath="index-selection">
+      <compilation-unit name="btree-index-constant-on-left">
+        <output-dir compare="Text">btree-index-constant-on-left</output-dir>
+      </compilation-unit>
+    </test-case>
+    <test-case FilePath="index-selection">
       <compilation-unit name="btree-index-redundant-range">
         <output-dir compare="Text">btree-index-redundant-range</output-dir>
       </compilation-unit>
