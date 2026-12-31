@@ -112,7 +112,15 @@ public class RecoveryTask {
             } else {
                 LOGGER.log(Level.WARN, "Submitting recovery task for " + listener.getEntityId());
                 metadataProvider.getApplicationContext().getServiceContext().getControllerService().getExecutor()
-                        .submit(() -> doRecover(retryPolicyFactory.create(listener)));
+                        .submit(() -> {
+                            try {
+                                return doRecover(retryPolicyFactory.create(listener));
+                            } catch (Throwable t) {
+                                // nothing inspects the future of this task
+                                LOGGER.error("recovery task for {} failed unexpectedly", listener.getEntityId(), t);
+                                throw t;
+                            }
+                        });
             }
             throw e;
         }
@@ -191,6 +199,9 @@ public class RecoveryTask {
                                 listener.getEntityId());
                         retryRecovery = true;
                     }
+                } else {
+                    LOGGER.log(level, "Giving up recovery for {}; state={}, cancelled={}", listener.getEntityId(),
+                            listener.getState(), cancelRecovery);
                 }
                 listener.notifyAll();
             }
