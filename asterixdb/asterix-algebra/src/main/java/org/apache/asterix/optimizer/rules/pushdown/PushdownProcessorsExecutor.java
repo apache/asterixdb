@@ -104,7 +104,7 @@ public class PushdownProcessorsExecutor {
         // Still allow for filter pushdowns even if value access pushdown is disabled
         return new ColumnDatasetProjectionFiltrationInfo(recordRequestedType, metaRequestedType, pathLocations,
                 scanDefineDescriptor.getFilterPaths(), scanDefineDescriptor.getFilterExpression(),
-                scanDefineDescriptor.getRangeFilterExpression());
+                scanDefineDescriptor.getRangeFilterPaths(), scanDefineDescriptor.getRangeFilterExpression());
     }
 
     private IProjectionFiltrationInfo createExternalDatasetProjectionInfo(ScanDefineDescriptor scanDefineDescriptor,

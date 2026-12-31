@@ -17386,6 +17386,11 @@
       </compilation-unit>
     </test-case>
     <test-case FilePath="column">
+      <compilation-unit name="filter/mixed-constant-types">
+        <output-dir compare="Text">filter/mixed-constant-types</output-dir>
+      </compilation-unit>
+    </test-case>
+    <test-case FilePath="column">
       <compilation-unit name="filter/delete">
         <output-dir compare="Text">filter/delete</output-dir>
       </compilation-unit>

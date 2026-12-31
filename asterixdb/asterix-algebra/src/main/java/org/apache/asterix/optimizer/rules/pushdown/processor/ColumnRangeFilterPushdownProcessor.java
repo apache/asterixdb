@@ -42,6 +42,7 @@ import org.apache.asterix.optimizer.rules.pushdown.schema.ExpectedSchemaNodeType
 import org.apache.asterix.optimizer.rules.pushdown.schema.IExpectedSchemaNode;
 import org.apache.asterix.runtime.projection.FunctionCallInformation;
 import org.apache.asterix.runtime.projection.ProjectionFiltrationWarningFactoryProvider;
+import org.apache.asterix.runtime.projection.RangeFilterPathKey;
 import org.apache.commons.lang3.mutable.Mutable;
 import org.apache.hyracks.algebricks.common.exceptions.AlgebricksException;
 import org.apache.hyracks.algebricks.core.algebra.base.ILogicalExpression;
@@ -57,10 +58,12 @@ import org.apache.hyracks.api.exceptions.SourceLocation;
  */
 public final class ColumnRangeFilterPushdownProcessor extends ColumnFilterPushdownProcessor {
     private final Map<String, FunctionCallInformation> sourceInformationMap;
+    private final Map<RangeFilterPathKey, ARecordType> rangeFilterPaths;
 
     public ColumnRangeFilterPushdownProcessor(PushdownContext pushdownContext, IOptimizationContext context) {
         super(pushdownContext, context);
         sourceInformationMap = new HashMap<>();
+        rangeFilterPaths = new HashMap<>();
     }
 
     @Override
@@ -75,6 +78,12 @@ public final class ColumnRangeFilterPushdownProcessor extends ColumnFilterPushdo
             throws AlgebricksException {
         super.preparePushdown(useDescriptor, scanDescriptor);
         sourceInformationMap.clear();
+    }
+
+    @Override
+    protected boolean pushdownFilter(ScanDefineDescriptor scanDescriptor) throws AlgebricksException {
+        rangeFilterPaths.clear();
+        return super.pushdownFilter(scanDescriptor);
     }
 
     @Override
@@ -116,7 +125,7 @@ public final class ColumnRangeFilterPushdownProcessor extends ColumnFilterPushdo
                 ProjectionFiltrationWarningFactoryProvider.getIncomparableTypesFactory(false));
         ARecordType path = pathBuilderVisitor.buildPath((AnyExpectedSchemaNode) node, constantValue.getType(),
                 sourceInformationMap, functionCallInfo);
-        paths.put(expression, path);
+        putPath(expression, constantValue, path);
         return FilterBranch.FILTER_PATH;
     }
 
@@ -130,6 +139,7 @@ public final class ColumnRangeFilterPushdownProcessor extends ColumnFilterPushdo
             scanDefineDescriptor.setRangeFilterExpression(inlinedExpr);
         }
         scanDefineDescriptor.getFilterPaths().putAll(paths);
+        scanDefineDescriptor.getRangeFilterPaths().putAll(rangeFilterPaths);
         scanDefineDescriptor.getPathLocations().putAll(sourceInformationMap);
     }
 
@@ -146,8 +156,15 @@ public final class ColumnRangeFilterPushdownProcessor extends ColumnFilterPushdo
                 ProjectionFiltrationWarningFactoryProvider.getIncomparableTypesFactory(leftConstant));
         ARecordType path =
                 pathBuilderVisitor.buildPath(node, constantValue.getType(), sourceInformationMap, functionCallInfo);
-        paths.put(pathExpr, path);
+        putPath(pathExpr, constantValue, path);
         return FilterBranch.COMPARE;
+    }
+
+    private void putPath(ILogicalExpression pathExpr, IAObject constantValue, ARecordType path) {
+        rangeFilterPaths.put(new RangeFilterPathKey(pathExpr, constantValue.getType().getTypeTag()), path);
+        // The row filter reads every type of the field, whichever type this path ends in. It takes this path over its
+        // own only for the names that the type mismatch warnings are looked up by.
+        paths.put(pathExpr, path);
     }
 
     private AnyExpectedSchemaNode getNode(ILogicalExpression expression) throws AlgebricksException {

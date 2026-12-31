@@ -35,8 +35,10 @@ import org.apache.asterix.om.base.IAObject;
 import org.apache.asterix.om.constants.AsterixConstantValue;
 import org.apache.asterix.om.functions.BuiltinFunctions;
 import org.apache.asterix.om.types.ARecordType;
+import org.apache.asterix.om.types.ATypeTag;
 import org.apache.asterix.om.utils.ProjectionFiltrationTypeUtil;
 import org.apache.asterix.runtime.projection.ColumnDatasetProjectionFiltrationInfo;
+import org.apache.asterix.runtime.projection.RangeFilterPathKey;
 import org.apache.commons.lang3.mutable.Mutable;
 import org.apache.commons.lang3.mutable.MutableObject;
 import org.apache.hyracks.algebricks.core.algebra.base.ILogicalExpression;
@@ -82,11 +84,12 @@ public class ColumnRangeFilterBuilderTest {
     }
 
     private static IColumnRangeFilterEvaluatorFactory build(ILogicalExpression rangeFilter) {
-        Map<ILogicalExpression, ARecordType> filterPaths = new HashMap<>();
-        filterPaths.put(fieldA(), ProjectionFiltrationTypeUtil.getPathRecordType(Collections.singletonList("a")));
+        Map<RangeFilterPathKey, ARecordType> rangeFilterPaths = new HashMap<>();
+        rangeFilterPaths.put(new RangeFilterPathKey(fieldA(), ATypeTag.BIGINT),
+                ProjectionFiltrationTypeUtil.getPathRecordType(Collections.singletonList("a")));
         return new ColumnRangeFilterBuilder(
                 new ColumnDatasetProjectionFiltrationInfo(ProjectionFiltrationTypeUtil.ALL_FIELDS_TYPE, null,
-                        Collections.emptyMap(), filterPaths, null, rangeFilter)).build();
+                        Collections.emptyMap(), Collections.emptyMap(), null, rangeFilterPaths, rangeFilter)).build();
     }
 
     private static ILogicalExpression fieldA() {
