@@ -145,6 +145,11 @@
     </compilation-unit>
   </test-case>
   <test-case FilePath="objects/object-remove-fields">
+    <compilation-unit name="ordered-fields">
+      <output-dir compare="Text">ordered-fields</output-dir>
+    </compilation-unit>
+  </test-case>
+  <test-case FilePath="objects/object-remove-fields">
     <compilation-unit name="plain-name-top-level">
       <output-dir compare="Text">plain-name-top-level</output-dir>
     </compilation-unit>

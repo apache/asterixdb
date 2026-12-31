@@ -33,6 +33,7 @@ import org.apache.asterix.om.pointables.base.IVisitablePointable;
 import org.apache.asterix.om.types.AOrderedListType;
 import org.apache.asterix.om.types.ARecordType;
 import org.apache.asterix.om.types.ATypeTag;
+import org.apache.asterix.om.types.TypeHelper;
 import org.apache.hyracks.algebricks.runtime.base.IScalarEvaluator;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.data.std.util.ArrayBackedValueStorage;
@@ -54,9 +55,10 @@ class RecordPairsEvaluator extends AbstractRecordPairsEvaluator {
     private ARecordVisitablePointable recordVisitablePointable;
 
     RecordPairsEvaluator(IScalarEvaluator eval0, ARecordType recordType) throws HyracksDataException {
-        super(eval0, recordType);
+        // an input that is already fully open needs no cast
+        super(eval0, recordType == null || TypeHelper.isFullyOpen(recordType) ? null : recordType);
         recBuilder.reset(DefaultOpenFieldType.NESTED_OPEN_RECORD_TYPE);
-        recordVisitablePointable = new ARecordVisitablePointable(DefaultOpenFieldType.NESTED_OPEN_RECORD_TYPE);
+        recordVisitablePointable = new ARecordVisitablePointable(DefaultOpenFieldType.NESTED_OPEN_RECORD_TYPE, true);
 
         try {
             AObjectSerializerDeserializer serde = AObjectSerializerDeserializer.INSTANCE;

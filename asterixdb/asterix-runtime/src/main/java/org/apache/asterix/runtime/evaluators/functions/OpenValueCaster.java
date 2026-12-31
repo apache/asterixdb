@@ -19,6 +19,8 @@
 
 package org.apache.asterix.runtime.evaluators.functions;
 
+import java.util.Set;
+
 import org.apache.asterix.om.pointables.base.DefaultOpenFieldType;
 import org.apache.asterix.om.typecomputer.impl.TypeComputeUtils;
 import org.apache.asterix.om.types.ARecordType;
@@ -74,7 +76,14 @@ public final class OpenValueCaster {
      * @return casters for the fields of those records, created on first use
      */
     public static FieldCasters forFields(ARecordType recType) {
-        return new FieldCasters(recType == null ? new IAType[0] : recType.getFieldTypes());
+        return new FieldCasters(recType == null ? new IAType[0] : closedFieldTypes(recType));
+    }
+
+    private static IAType[] closedFieldTypes(ARecordType recType) {
+        Set<String> orderedFields = recType.getAllOrderedFields();
+        // a record pointable gives the closed fields first, unless the type orders its fields, open ones included
+        return orderedFields == null ? recType.getFieldTypes()
+                : orderedFields.stream().map(recType::getFieldType).toArray(IAType[]::new);
     }
 
     /**
@@ -92,9 +101,8 @@ public final class OpenValueCaster {
     }
 
     /**
-     * Casters for the fields of a record, indexed as by a record pointable, where the closed fields come first. A
-     * closed field's caster is created only when it is first asked for, since most closed fields are never written to
-     * the open part.
+     * Casters for the fields of a record, indexed as by a record pointable. A closed field's caster is created only
+     * when it is first asked for, since most closed fields are never written to the open part.
      */
     public static final class FieldCasters {
         private final IAType[] closedFieldTypes;
@@ -111,15 +119,23 @@ public final class OpenValueCaster {
          * @return the caster for that field's value
          */
         public OpenValueCaster get(int fieldIdx) {
-            if (fieldIdx >= closedFieldTypes.length) {
+            IAType type = getClosedType(fieldIdx);
+            if (type == null) {
                 return NONE;
             }
             OpenValueCaster caster = closedFieldCasters[fieldIdx];
             if (caster == null) {
-                caster = forType(closedFieldTypes[fieldIdx]);
+                caster = forType(type);
                 closedFieldCasters[fieldIdx] = caster;
             }
             return caster;
+        }
+
+        /**
+         * @return the static type of the field at that index in the record pointable, or {@code null} if it is open
+         */
+        public IAType getClosedType(int fieldIdx) {
+            return fieldIdx < closedFieldTypes.length ? closedFieldTypes[fieldIdx] : null;
         }
     }
 }

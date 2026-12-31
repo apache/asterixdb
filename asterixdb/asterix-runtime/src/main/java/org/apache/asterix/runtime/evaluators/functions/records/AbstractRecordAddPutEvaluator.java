@@ -18,6 +18,7 @@
  */
 package org.apache.asterix.runtime.evaluators.functions.records;
 
+import org.apache.asterix.om.pointables.ARecordVisitablePointable;
 import org.apache.asterix.om.types.ARecordType;
 import org.apache.asterix.om.types.ATypeTag;
 import org.apache.asterix.om.types.IAType;
@@ -67,7 +68,7 @@ abstract class AbstractRecordAddPutEvaluator extends AbstractRecordFunctionEvalu
         newFieldValueIsMissing = PointableHelper.getTypeTag(newFieldValuePointable) == ATypeTag.MISSING;
         outputRecordTypeInfo.reset(outRecType);
         if (inputRecordPointable == null) {
-            inputRecordPointable = pointableAllocator.allocateRecordValue(inRecType);
+            inputRecordPointable = new ARecordVisitablePointable(inRecType, true);
         }
         buildOutputRecord(result);
         result.set(resultStorage);

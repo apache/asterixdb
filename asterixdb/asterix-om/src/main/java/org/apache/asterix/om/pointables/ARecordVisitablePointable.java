@@ -72,6 +72,7 @@ public class ARecordVisitablePointable extends AbstractVisitablePointable {
     private final DataOutputStream dataDos = new DataOutputStream(dataBos);
 
     private final ARecordType inputRecType;
+    private final boolean shallow;
 
     private final int numberOfSchemaFields;
     private final int[] fieldOffsets;
@@ -88,7 +89,17 @@ public class ARecordVisitablePointable extends AbstractVisitablePointable {
      *            inputType should not be null. Use FULLY_OPEN_RECORD_TYPE instead.
      */
     public ARecordVisitablePointable(ARecordType inputType) {
+        this(inputType, false);
+    }
+
+    /**
+     * @param shallow
+     *            whether to leave the values of open fields unparsed, for callers that only copy them. Such a value is a
+     *            flat pointable, even if it is an object or a list, and must not be visited.
+     */
+    public ARecordVisitablePointable(ARecordType inputType, boolean shallow) {
         this.inputRecType = inputType;
+        this.shallow = shallow;
         IAType[] fieldTypes = inputType.getFieldTypes();
         String[] fieldNameStrs = inputType.getFieldNames();
         numberOfSchemaFields = fieldTypes.length;
@@ -307,7 +318,8 @@ public class ARecordVisitablePointable extends AbstractVisitablePointable {
                     fieldValueLength = NonTaggedFormatUtil.getFieldValueLength(b, fieldOffset, typeTag, true) + 1;
 
                     // allocate
-                    IVisitablePointable fieldValueAccessor = allocator.allocateFieldValue(typeTag, b, fieldOffset + 1);
+                    IVisitablePointable fieldValueAccessor = shallow ? allocator.allocateEmpty()
+                            : allocator.allocateFieldValue(typeTag, b, fieldOffset + 1);
                     fieldValueAccessor.set(b, fieldOffset, fieldValueLength);
                     if (!addItToNumFields) {
                         fieldValues.add(fieldValueAccessor);
