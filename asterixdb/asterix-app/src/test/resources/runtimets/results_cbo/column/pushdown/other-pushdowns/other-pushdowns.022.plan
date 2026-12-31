@@ -1,20 +1,20 @@
-distribute result [$$95] [cardinality: 0.0, doc-size: 3.0, op-cost: 0.0, total-cost: 2.0]
+distribute result [$$95] [cardinality: 0.0, doc-size: 3.0, op-cost: 0.0, total-cost: 0.5]
 -- DISTRIBUTE_RESULT  |UNPARTITIONED|
-  exchange [cardinality: 0.0, doc-size: 3.0, op-cost: 0.0, total-cost: 2.0]
+  exchange [cardinality: 0.0, doc-size: 3.0, op-cost: 0.0, total-cost: 0.5]
   -- ONE_TO_ONE_EXCHANGE  |UNPARTITIONED|
-    limit 5 [cardinality: 0.0, doc-size: 3.0, op-cost: 0.0, total-cost: 2.0]
+    limit 5 [cardinality: 0.0, doc-size: 3.0, op-cost: 0.0, total-cost: 0.5]
     -- STREAM_LIMIT  |UNPARTITIONED|
-      assign [$$95] <- [{"name": $$104, "phone": $$105, "num_reviews": sql-count($$102), "overall_avg": $#2, "overall_reviews": $$94}] project: [$$95] [cardinality: 0.0, doc-size: 3.0, op-cost: 0.0, total-cost: 2.0]
+      assign [$$95] <- [{"name": $$104, "phone": $$105, "num_reviews": sql-count($$102), "overall_avg": $#2, "overall_reviews": $$94}] project: [$$95] [cardinality: 0.0, doc-size: 3.0, op-cost: 0.0, total-cost: 0.5]
       -- ASSIGN  |PARTITIONED|
-        exchange [cardinality: 0.0, doc-size: 3.0, op-cost: 0.0, total-cost: 2.0]
+        exchange [cardinality: 0.0, doc-size: 3.0, op-cost: 0.0, total-cost: 0.5]
         -- SORT_MERGE_EXCHANGE [$#2(DESC) ]  |PARTITIONED|
-          limit 5 [cardinality: 0.0, doc-size: 3.0, op-cost: 0.0, total-cost: 2.0]
+          limit 5 [cardinality: 0.0, doc-size: 3.0, op-cost: 0.0, total-cost: 0.5]
           -- STREAM_LIMIT  |PARTITIONED|
-            exchange [cardinality: 0.0, doc-size: 3.0, op-cost: 0.0, total-cost: 2.0]
+            exchange [cardinality: 0.0, doc-size: 3.0, op-cost: 0.0, total-cost: 0.5]
             -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
-              order (topK: 5) (DESC, $#2) [cardinality: 0.0, doc-size: 3.0, op-cost: 0.0, total-cost: 2.0]
+              order (topK: 5) (DESC, $#2) [cardinality: 0.0, doc-size: 3.0, op-cost: 0.0, total-cost: 0.5]
               -- STABLE_SORT [topK: 5] [$#2(DESC)]  |PARTITIONED|
-                exchange [cardinality: 0.0, doc-size: 3.0, op-cost: 0.0, total-cost: 2.0]
+                exchange [cardinality: 0.0, doc-size: 3.0, op-cost: 0.0, total-cost: 0.5]
                 -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
                   subplan {
                             aggregate [$$94] <- [listify($$93)] [cardinality: 0.0, doc-size: 0.0, op-cost: 0.0, total-cost: 0.0]
@@ -29,9 +29,9 @@ distribute result [$$95] [cardinality: 0.0, doc-size: 3.0, op-cost: 0.0, total-c
                                     -- STREAM_PROJECT  |LOCAL|
                                       nested tuple source [cardinality: 0.0, doc-size: 0.0, op-cost: 0.0, total-cost: 0.0]
                                       -- NESTED_TUPLE_SOURCE  |LOCAL|
-                         } [cardinality: 0.0, doc-size: 3.0, op-cost: 0.0, total-cost: 2.0]
+                         } [cardinality: 0.0, doc-size: 3.0, op-cost: 0.0, total-cost: 0.5]
                   -- SUBPLAN  |PARTITIONED|
-                    assign [$#2] <- [get-item($$83, 0)] project: [$$104, $$105, $$102, $#2] [cardinality: 0.0, doc-size: 3.0, op-cost: 0.0, total-cost: 2.0]
+                    assign [$#2] <- [get-item($$83, 0)] project: [$$104, $$105, $$102, $#2] [cardinality: 0.0, doc-size: 3.0, op-cost: 0.0, total-cost: 0.5]
                     -- ASSIGN  |PARTITIONED|
                       subplan {
                                 aggregate [$$83] <- [listify($$97)] [cardinality: 0.0, doc-size: 0.0, op-cost: 0.0, total-cost: 0.0]
@@ -48,17 +48,17 @@ distribute result [$$95] [cardinality: 0.0, doc-size: 3.0, op-cost: 0.0, total-c
                                           -- STREAM_PROJECT  |LOCAL|
                                             nested tuple source [cardinality: 0.0, doc-size: 0.0, op-cost: 0.0, total-cost: 0.0]
                                             -- NESTED_TUPLE_SOURCE  |LOCAL|
-                             } [cardinality: 0.0, doc-size: 3.0, op-cost: 0.0, total-cost: 2.0]
+                             } [cardinality: 0.0, doc-size: 3.0, op-cost: 0.0, total-cost: 0.5]
                       -- SUBPLAN  |PARTITIONED|
-                        select (eq($$ht.getField("city"), "Los Angeles")) project: [$$104, $$105, $$102] [cardinality: 0.0, doc-size: 3.0, op-cost: 0.0, total-cost: 2.0]
+                        select (eq($$ht.getField("city"), "Los Angeles")) project: [$$104, $$105, $$102] [cardinality: 0.0, doc-size: 3.0, op-cost: 0.0, total-cost: 0.5]
                         -- STREAM_SELECT  |PARTITIONED|
-                          assign [$$105, $$102, $$104] <- [$$ht.getField("phone"), $$ht.getField("reviews"), $$ht.getField("name")] [cardinality: 2.0, doc-size: 3.0, op-cost: 0.0, total-cost: 2.0]
+                          assign [$$105, $$102, $$104] <- [$$ht.getField("phone"), $$ht.getField("reviews"), $$ht.getField("name")] [cardinality: 2.0, doc-size: 3.0, op-cost: 0.0, total-cost: 0.5]
                           -- ASSIGN  |PARTITIONED|
-                            project ([$$ht]) [cardinality: 2.0, doc-size: 3.0, op-cost: 0.0, total-cost: 2.0]
+                            project ([$$ht]) [cardinality: 2.0, doc-size: 3.0, op-cost: 0.0, total-cost: 0.5]
                             -- STREAM_PROJECT  |PARTITIONED|
-                              exchange [cardinality: 2.0, doc-size: 3.0, op-cost: 0.0, total-cost: 2.0]
+                              exchange [cardinality: 2.0, doc-size: 3.0, op-cost: 0.0, total-cost: 0.5]
                               -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
-                                data-scan []<-[$$96, $$ht] <- test.ColumnDataset project ({reviews:[{ratings:{Overall:any}}],phone:any,city:any,name:any}) filter on: eq($$ht.getField("city"), "Los Angeles") range-filter on: eq($$ht.getField("city"), "Los Angeles") [cardinality: 2.0, doc-size: 3.0, op-cost: 0.0, total-cost: 2.0]
+                                data-scan []<-[$$96, $$ht] <- test.ColumnDataset project ({reviews:any,phone:any,city:any,name:any}) filter on: eq($$ht.getField("city"), "Los Angeles") range-filter on: eq($$ht.getField("city"), "Los Angeles") [cardinality: 2.0, doc-size: 3.0, op-cost: 0.0, total-cost: 0.5]
                                 -- DATASOURCE_SCAN  |PARTITIONED|
                                   exchange [cardinality: 0.0, doc-size: 0.0, op-cost: 0.0, total-cost: 0.0]
                                   -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|

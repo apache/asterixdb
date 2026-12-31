@@ -19,7 +19,7 @@ distribute result [$$85] [cardinality: 0.0, doc-size: 0.0, op-cost: 0.0, total-c
         -- WINDOW  |UNPARTITIONED|
           exchange [cardinality: 0.0, doc-size: 0.0, op-cost: 0.0, total-cost: 0.0]
           -- RANDOM_MERGE_EXCHANGE  |PARTITIONED|
-            data-scan []<-[$$87, $$c] <- test.ColumnDataset project ({arr:[{x:any}]}) [cardinality: 0.0, doc-size: 0.0, op-cost: 0.0, total-cost: 0.0]
+            data-scan []<-[$$87, $$c] <- test.ColumnDataset project ({arr:any}) [cardinality: 0.0, doc-size: 0.0, op-cost: 0.0, total-cost: 0.0]
             -- DATASOURCE_SCAN  |PARTITIONED|
               exchange [cardinality: 0.0, doc-size: 0.0, op-cost: 0.0, total-cost: 0.0]
               -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|

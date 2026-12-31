@@ -1,0 +1,4 @@
+{ "id": "1", "io": [ false, true ], "xs": [ null, 2 ] }
+{ "id": "2", "io": [ true, false, null, true, false ], "xs": [ 1, null, null, 3, null ] }
+{ "id": "3", "io": [ true, true ], "xs": [ null, 2 ] }
+{ "id": "4", "io": [  ], "xs": [  ] }

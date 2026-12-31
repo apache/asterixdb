@@ -19,11 +19,9 @@
 package org.apache.asterix.optimizer.rules.pushdown.visitor;
 
 import static org.apache.asterix.metadata.utils.PushdownUtil.SUPPORTED_FUNCTIONS;
-import static org.apache.asterix.metadata.utils.PushdownUtil.YIELDABLE_FUNCTIONS;
 
 import java.util.List;
 
-import org.apache.asterix.metadata.utils.PushdownUtil;
 import org.apache.asterix.om.functions.BuiltinFunctions;
 import org.apache.asterix.optimizer.rules.pushdown.schema.ExpectedSchemaBuilder;
 import org.apache.commons.lang3.mutable.Mutable;
@@ -76,39 +74,7 @@ public class ExpressionValueAccessPushdownVisitor {
             unregisterVariableIfNeeded(variable);
             return true;
         }
-        return expr.getExpressionTag() != LogicalExpressionTag.FUNCTION_CALL || builder.isEmpty()
-                || shouldYieldVariables(expr);
-    }
-
-    /**
-     * If the expression is an 'allowed' function with only variable arguments, we should stop as we do not
-     * want to unregister the variable used by the function.
-     * <p>
-     * Example:
-     * SELECT p.personInfo.name
-     * FROM Person p
-     * WHERE p.personInfo IS NOT MISSING;
-     * <p>
-     * Plan:
-     * ...
-     * assign [$$17] <- [$$18.getField(\"name\")]
-     * select (not(is-missing($$18)))
-     * ...
-     * assign [$$18] <- [$$p.getField(\"personInfo\")]
-     * ...
-     * data-scan []<-[$$p] <- test.ParquetDataset project ({personInfo:{name:VALUE}})
-     * <p>
-     * In this case, is-missing($$18) could unregister $$18 since it requires the entire value (personInfo) and we
-     * won't be able to pushdown the access of (personInfo.name). This check would allow (personInfo.name) to be
-     * pushed down to data scan.
-     *
-     * @param expression expression
-     * @return if the function is a type-check function and has a variable argument.
-     */
-    private boolean shouldYieldVariables(ILogicalExpression expression) {
-        AbstractFunctionCallExpression funcExpr = (AbstractFunctionCallExpression) expression;
-        return YIELDABLE_FUNCTIONS.contains(funcExpr.getFunctionIdentifier())
-                && PushdownUtil.isAllVariableExpressions(funcExpr.getArguments());
+        return expr.getExpressionTag() != LogicalExpressionTag.FUNCTION_CALL || builder.isEmpty();
     }
 
     /**
@@ -133,14 +99,13 @@ public class ExpressionValueAccessPushdownVisitor {
     private boolean pushValueAccessExpressionArg(AbstractFunctionCallExpression funcExpr,
             IVariableTypeEnvironment typeEnv) throws AlgebricksException {
         boolean changed = false;
-        // A type check (eg: is-missing(p)) does not need the whole value, as with a variable argument
-        boolean consumedWhole = !YIELDABLE_FUNCTIONS.contains(funcExpr.getFunctionIdentifier());
         for (Mutable<ILogicalExpression> exprRef : funcExpr.getArguments()) {
             /*
              * We need to set the produced variable as null here as the produced variable will not correspond to the
-             * nested expression.
+             * nested expression. A narrowed value cannot answer even a type check (eg: is-missing(p) when p has none
+             * of the fields read elsewhere, or sql-count over array items of other kinds), so the value is whole.
              */
-            changed |= transform(exprRef.getValue(), null, consumedWhole, typeEnv);
+            changed |= transform(exprRef.getValue(), null, true, typeEnv);
         }
         return changed;
     }
