@@ -20,6 +20,8 @@ package org.apache.asterix.cloud.clients.google.gcs;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -27,6 +29,7 @@ import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -37,7 +40,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.apache.asterix.cloud.clients.profiler.NoOpRequestProfilerLimiter;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
@@ -128,6 +133,47 @@ public class GCSParallelDownloaderTest {
         }
     }
 
+    /**
+     * While a file is being downloaded, nothing is at its destination, so a node killed then leaves no partial file
+     * there to be taken for a complete one. The file appears whole once its download completes.
+     */
+    @Test(timeout = 120_000)
+    public void destinationNeverHoldsAPartialFile() throws Exception {
+        FileReference file = files.get(0);
+        FileReference directory = new FileReference(file.getDeviceHandle(), "storage/partition_0");
+        byte[] content = KEY.getBytes(StandardCharsets.UTF_8);
+        server.objects.put(KEY, content);
+        server.listed.add(KEY);
+        for (boolean wholeDirectory : new boolean[] { false, true }) {
+            Files.deleteIfExists(file.getFile().toPath());
+            server.halfSent = new CountDownLatch(1);
+            server.release = new CountDownLatch(1);
+            AtomicReference<Throwable> failure = new AtomicReference<>();
+            try (GCSParallelDownloader downloader = downloader("")) {
+                Thread caller = new Thread(() -> {
+                    try {
+                        if (wholeDirectory) {
+                            downloader.downloadDirectoriesWithRetry(List.of(directory));
+                        } else {
+                            downloader.downloadFiles(files);
+                        }
+                    } catch (Throwable e) { // NOSONAR: reported by the test thread
+                        failure.set(e);
+                    }
+                });
+                caller.start();
+                server.halfSent.await();
+                // the client opens the file before it reads the response, and so has it open by now or shortly
+                Thread.sleep(500);
+                assertFalse("a download in progress is at its destination", file.getFile().exists());
+                server.release.countDown();
+                caller.join();
+            }
+            assertNull(failure.get());
+            assertArrayEquals(content, Files.readAllBytes(file.getFile().toPath()));
+        }
+    }
+
     private GCSParallelDownloader downloader(String prefix) throws HyracksDataException {
         GCSClientConfig config = new GCSClientConfig("", "http://127.0.0.1:" + server.port(), true, 0,
                 StorageUtil.getIntSizeInBytes(8, StorageUtil.StorageUnit.MEGABYTE), prefix);
@@ -143,6 +189,9 @@ public class GCSParallelDownloaderTest {
         private final AtomicInteger requests = new AtomicInteger();
         private final Map<String, byte[]> objects = new ConcurrentHashMap<>();
         private final Set<String> listed = ConcurrentHashMap.newKeySet();
+        // when set, send half of an object and the rest only once released
+        private volatile CountDownLatch release;
+        private volatile CountDownLatch halfSent;
 
         FakeGcs() throws IOException {
             Thread acceptor = new Thread(this::serve, "fake-gcs");
@@ -182,7 +231,9 @@ public class GCSParallelDownloaderTest {
                 StringBuilder items = new StringBuilder();
                 for (String listedName : listed) {
                     items.append(items.length() == 0 ? "" : ",").append("{\"kind\":\"storage#object\",\"name\":\"")
-                            .append(listedName).append("\",\"bucket\":\"bucket\",\"size\":\"1\",\"generation\":\"1\"}");
+                            .append(listedName).append("\",\"bucket\":\"bucket\",\"size\":\"")
+                            .append(objects.getOrDefault(listedName, new byte[1]).length)
+                            .append("\",\"generation\":\"1\"}");
                 }
                 write(out, "200 OK", "application/json",
                         ("{\"kind\":\"storage#objects\",\"items\":[" + items + "]}").getBytes(StandardCharsets.UTF_8));
@@ -196,7 +247,11 @@ public class GCSParallelDownloaderTest {
                 write(out, "404 Not Found", "application/json",
                         "{\"error\":{\"code\":404,\"message\":\"No such object\"}}".getBytes(StandardCharsets.UTF_8));
             } else if (query >= 0 && target.substring(query).contains("alt=media")) {
-                write(out, "200 OK", "application/octet-stream", object);
+                if (release == null) {
+                    write(out, "200 OK", "application/octet-stream", object);
+                } else {
+                    writeHalfThenHold(out, object);
+                }
             } else {
                 write(out, "200 OK", "application/json",
                         ("{\"kind\":\"storage#object\",\"bucket\":\"bucket\",\"size\":\"" + object.length
@@ -206,11 +261,29 @@ public class GCSParallelDownloaderTest {
             out.flush();
         }
 
+        private void writeHalfThenHold(OutputStream out, byte[] object) throws IOException {
+            writeHeaders(out, "200 OK", "application/octet-stream", object);
+            out.write(object, 0, object.length / 2);
+            out.flush();
+            halfSent.countDown();
+            try {
+                release.await();
+            } catch (InterruptedException e) {
+                throw new InterruptedIOException();
+            }
+            out.write(object, object.length / 2, object.length - object.length / 2);
+        }
+
         private static void write(OutputStream out, String status, String contentType, byte[] body) throws IOException {
+            writeHeaders(out, status, contentType, body);
+            out.write(body);
+        }
+
+        private static void writeHeaders(OutputStream out, String status, String contentType, byte[] body)
+                throws IOException {
             out.write(("HTTP/1.1 " + status + "\r\nContent-Length: " + body.length + "\r\nContent-Type: " + contentType
                     + "\r\nx-goog-generation: 1\r\nx-goog-metageneration: 1\r\nConnection: close\r\n\r\n")
                             .getBytes(StandardCharsets.UTF_8));
-            out.write(body);
         }
 
         @Override

@@ -21,6 +21,7 @@ package org.apache.asterix.cloud.clients.aws.s3;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -35,6 +36,7 @@ import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -45,10 +47,14 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 import org.apache.asterix.cloud.UncachedFileReference;
 import org.apache.asterix.cloud.clients.AbstractParallelDownloader;
@@ -447,6 +453,93 @@ public class S3DownloadFilesRetryTest {
         }
     }
 
+    /**
+     * While a file is being downloaded, nothing is at its destination, so a node killed then leaves no partial file
+     * there to be taken for a complete one. The file appears whole once its download completes.
+     */
+    @Test
+    public void asyncDestinationNeverHoldsAPartialFile() throws Exception {
+        assertDestinationNeverHoldsAPartialFile(S3ParallelDownloaderClientType.ASYNC);
+    }
+
+    @Test
+    public void crtDestinationNeverHoldsAPartialFile() throws Exception {
+        assertDestinationNeverHoldsAPartialFile(S3ParallelDownloaderClientType.CRT);
+    }
+
+    @Test
+    public void syncDestinationNeverHoldsAPartialFile() throws Exception {
+        assertDestinationNeverHoldsAPartialFile(S3ParallelDownloaderClientType.SYNC);
+    }
+
+    private void assertDestinationNeverHoldsAPartialFile(S3ParallelDownloaderClientType type) throws Exception {
+        for (boolean directory : new boolean[] { false, true }) {
+            dir = Files.createTempDirectory("s3-download-staged").toFile();
+            server = new FakeS3(key -> false);
+            server.list("storage/partition_0/obj0.dat");
+            server.release = new CountDownLatch(1);
+            FileReference file = files(1).get(0);
+            AtomicReference<Throwable> failure = new AtomicReference<>();
+            try (AbstractParallelDownloader downloader = downloader(type)) {
+                Thread caller = new Thread(() -> {
+                    try {
+                        if (directory) {
+                            downloader.downloadDirectoriesWithRetry(
+                                    List.of(new FileReference(device(), "storage/partition_0")));
+                        } else {
+                            downloader.downloadFiles(List.of(file));
+                        }
+                    } catch (Throwable e) { // NOSONAR: reported by the test thread
+                        failure.set(e);
+                    }
+                });
+                caller.start();
+                assertTrue("no download started", server.halfSent.await(30, TimeUnit.SECONDS));
+                awaitTrue(() -> stagedBytes() > 0);
+                assertFalse("a download in progress is at its destination", file.getFile().exists());
+                server.release.countDown();
+                caller.join(30_000);
+            }
+            assertNull(failure.get());
+            assertDownloaded(file);
+            assertEquals("left in the staging directory", 0, stagedBytes());
+            server.close();
+        }
+    }
+
+    /**
+     * A download that fails leaves the file already at the destination as it was, instead of truncating it.
+     */
+    @Test
+    public void failedDownloadLeavesAnExistingFileAlone() throws Exception {
+        for (S3ParallelDownloaderClientType type : S3ParallelDownloaderClientType.values()) {
+            server = new FakeS3(key -> false);
+            server.truncate = key -> true;
+            FileReference file = files(1).get(0);
+            byte[] existing = { 1, 2, 3 };
+            Files.createDirectories(file.getFile().toPath().getParent());
+            Files.write(file.getFile().toPath(), existing);
+            try (AbstractParallelDownloader downloader = downloader(type)) {
+                downloader.downloadFiles(List.of(file));
+                fail("expected the download to fail");
+            } catch (HyracksDataException e) {
+                assertArrayEquals(type.name(), existing, Files.readAllBytes(file.getFile().toPath()));
+                assertEquals(type + " left in the staging directory", 0, stagedBytes());
+            }
+            server.close();
+        }
+    }
+
+    private long stagedBytes() throws IOException {
+        Path staging = new File(dir, ".downloads").toPath();
+        if (!Files.exists(staging)) {
+            return 0;
+        }
+        try (Stream<Path> paths = Files.walk(staging)) {
+            return paths.mapToLong(path -> path.toFile().isFile() ? path.toFile().length() : 0).sum();
+        }
+    }
+
     @Test
     public void persistentFailureIsReported() throws Exception {
         server = new FakeS3(key -> true);
@@ -544,6 +637,9 @@ public class S3DownloadFilesRetryTest {
         private final List<String> listing = new CopyOnWriteArrayList<>();
         // send the headers with the full Content-Length, then half the body, then reset
         volatile Predicate<String> truncate = key -> false;
+        // when set, send half of a body and the rest only once released
+        volatile CountDownLatch release;
+        private final CountDownLatch halfSent = new CountDownLatch(1);
 
         FakeS3(Predicate<String> fail) throws IOException {
             this(fail, key -> false);
@@ -654,8 +750,18 @@ public class S3DownloadFilesRetryTest {
                         connection.setSoLinger(true, 0);
                         continue;
                     }
+                    if (release != null && !requestLine.startsWith("HEAD ")) {
+                        respond(connection, "application/octet-stream", body, body.length / 2);
+                        halfSent.countDown();
+                        release.await();
+                        connection.getOutputStream().write(body, body.length / 2, body.length - body.length / 2);
+                        connection.getOutputStream().flush();
+                        continue;
+                    }
                     respond(connection, "application/octet-stream", body,
                             requestLine.startsWith("HEAD ") ? 0 : body.length);
+                } catch (InterruptedException e) {
+                    return;
                 } catch (IOException e) {
                     if (socket.isClosed()) {
                         return;

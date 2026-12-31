@@ -32,12 +32,14 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 import org.apache.asterix.cloud.clients.AbstractParallelDownloader;
+import org.apache.asterix.cloud.clients.DownloadStaging;
 import org.apache.asterix.cloud.clients.profiler.IRequestProfilerLimiter;
-import org.apache.commons.io.FileUtils;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.io.FileReference;
 import org.apache.hyracks.api.util.InvokeUtil;
 import org.apache.hyracks.control.nc.io.IOManager;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 
 import com.google.api.gax.paging.Page;
 import com.google.cloud.storage.Blob;
@@ -53,7 +55,7 @@ import com.google.cloud.storage.transfermanager.TransferManagerConfig;
 import com.google.cloud.storage.transfermanager.TransferStatus;
 
 public class GCSParallelDownloader extends AbstractParallelDownloader {
-
+    private static final Logger LOGGER = LogManager.getLogger();
     private final String bucket;
     private final Storage gcsClient;
     private final TransferManager transferManager;
@@ -89,19 +91,26 @@ public class GCSParallelDownloader extends AbstractParallelDownloader {
 
     private Map<FileReference, Throwable> downloadFilesAndWait(Collection<FileReference> toDownload)
             throws IOException {
+        try (DownloadStaging staging = new DownloadStaging()) {
+            return downloadFilesAndWait(toDownload, staging);
+        }
+    }
+
+    private Map<FileReference, Throwable> downloadFilesAndWait(Collection<FileReference> toDownload,
+            DownloadStaging staging) throws IOException {
         ParallelDownloadConfig.Builder downConfig =
                 ParallelDownloadConfig.newBuilder().setBucketName(bucket).setStripPrefix(stripPrefix());
 
         Map<Path, List<BlobInfo>> pathListMap = new HashMap<>();
         // per download directory: the same relative path on two IO devices names the same blob
         Map<Path, Map<String, FileReference>> filesByBlobName = new HashMap<>();
+        staging.createDirectories(toDownload);
         for (FileReference fileReference : toDownload) {
             profiler.objectGet();
-            FileUtils.createParentDirectories(fileReference.getFile());
-            Path mount = fileReference.getDeviceHandle().getMount().toPath();
+            Path stagingRoot = staging.getRoot(fileReference.getDeviceHandle());
             String blobName = config.getPrefix() + fileReference.getRelativePath();
-            addToMap(pathListMap, mount, BlobInfo.newBuilder(BlobId.of(bucket, blobName)).build());
-            filesByBlobName.computeIfAbsent(mount, k -> new HashMap<>()).put(blobName, fileReference);
+            addToMap(pathListMap, stagingRoot, BlobInfo.newBuilder(BlobId.of(bucket, blobName)).build());
+            filesByBlobName.computeIfAbsent(stagingRoot, k -> new HashMap<>()).put(blobName, fileReference);
         }
         Map<Path, DownloadJob> downloadJobs = new HashMap<>();
         for (Map.Entry<Path, List<BlobInfo>> entry : pathListMap.entrySet()) {
@@ -111,10 +120,17 @@ public class GCSParallelDownloader extends AbstractParallelDownloader {
         Map<FileReference, Throwable> failed = new HashMap<>();
         for (Map.Entry<Path, DownloadJob> job : downloadJobs.entrySet()) {
             for (DownloadResult result : job.getValue().getDownloadResults()) {
-                if (result.getStatus() != TransferStatus.SUCCESS) {
-                    String blobName = result.getInput().getName();
+                String blobName = result.getInput().getName();
+                FileReference file = filesByBlobName.get(job.getKey()).get(blobName);
+                if (result.getStatus() == TransferStatus.SUCCESS) {
+                    try {
+                        staging.publish(file);
+                    } catch (IOException e) {
+                        failed.put(file, e);
+                    }
+                } else {
                     Exception cause = result.getException();
-                    failed.put(filesByBlobName.get(job.getKey()).get(blobName), cause != null ? cause
+                    failed.put(file, cause != null ? cause
                             : new IOException("download of " + blobName + " ended with status " + result.getStatus()));
                 }
             }
@@ -123,22 +139,29 @@ public class GCSParallelDownloader extends AbstractParallelDownloader {
     }
 
     @Override
-    public Set<FileReference> downloadDirectories(Collection<FileReference> toDownload) {
+    public Set<FileReference> downloadDirectories(Collection<FileReference> toDownload) throws IOException {
+        try (DownloadStaging staging = new DownloadStaging()) {
+            return downloadDirectories(toDownload, staging);
+        }
+    }
+
+    private Set<FileReference> downloadDirectories(Collection<FileReference> toDownload, DownloadStaging staging)
+            throws IOException {
         Set<FileReference> failedFiles = new HashSet<>();
         ParallelDownloadConfig.Builder config =
                 ParallelDownloadConfig.newBuilder().setBucketName(bucket).setStripPrefix(stripPrefix());
 
         Map<Path, List<BlobInfo>> pathListMap = new HashMap<>();
-        // any requested directory on a mount, to map a blob downloaded under that mount back onto its device
-        Map<Path, FileReference> directoryByMount = new HashMap<>();
+        // any requested directory on a device, to map a blob downloaded for that device back onto it
+        Map<Path, FileReference> directoryByStagingRoot = new HashMap<>();
         for (FileReference fileReference : toDownload) {
             profiler.objectMultipartDownload();
-            Path mount = fileReference.getDeviceHandle().getMount().toPath();
-            directoryByMount.putIfAbsent(mount, fileReference);
+            Path stagingRoot = staging.getRoot(fileReference.getDeviceHandle());
+            directoryByStagingRoot.putIfAbsent(stagingRoot, fileReference);
             Page<Blob> blobs = gcsClient.list(bucket,
                     Storage.BlobListOption.prefix(this.config.getPrefix() + fileReference.getRelativePath()));
             for (Blob blob : blobs.iterateAll()) {
-                addToMap(pathListMap, mount, blob.asBlobInfo());
+                addToMap(pathListMap, stagingRoot, blob.asBlobInfo());
             }
         }
         Map<Path, DownloadJob> downloadJobs = new HashMap<>();
@@ -148,8 +171,12 @@ public class GCSParallelDownloader extends AbstractParallelDownloader {
         }
         for (Map.Entry<Path, DownloadJob> job : downloadJobs.entrySet()) {
             for (DownloadResult result : job.getValue().getDownloadResults()) {
-                if (result.getStatus() != TransferStatus.SUCCESS) {
-                    failedFiles.add(toLocalFile(directoryByMount.get(job.getKey()), result.getInput().getName()));
+                FileReference file = toLocalFile(directoryByStagingRoot.get(job.getKey()), result.getInput().getName());
+                if (result.getStatus() == TransferStatus.SUCCESS) {
+                    staging.publish(file);
+                } else {
+                    LOGGER.info("Failed to download file {}: {}", file, result.getStatus(), result.getException());
+                    failedFiles.add(file);
                 }
             }
         }

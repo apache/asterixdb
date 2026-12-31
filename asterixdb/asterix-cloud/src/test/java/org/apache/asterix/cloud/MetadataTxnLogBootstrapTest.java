@@ -20,6 +20,8 @@ package org.apache.asterix.cloud;
 
 import static org.apache.asterix.common.utils.StorageConstants.METADATA_PARTITION;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 import java.io.IOException;
 import java.net.ServerSocket;
@@ -131,6 +133,20 @@ public class MetadataTxnLogBootstrapTest {
     public void eager() throws Exception {
         assertOnlyOutstandingLogListed(new EagerCloudIOManager(localIoManager, cloudProperties(), null,
                 ICloudGuardian.NoOpCloudGuardian.INSTANCE));
+    }
+
+    /**
+     * What the downloads of a killed process left in the staging directory is deleted, and the files it was
+     * downloading are downloaded again.
+     */
+    @Test
+    public void interruptedDownloadsAreDeletedAndRepeated() throws Exception {
+        String leftover = ".downloads/attempt/" + UNCACHED;
+        writeCloud(UNCACHED);
+        writeLocal(leftover);
+        eager();
+        assertFalse(localIoManager.exists(localIoManager.resolve(leftover)));
+        assertTrue(localIoManager.exists(localIoManager.resolve(UNCACHED)));
     }
 
     private void assertOnlyOutstandingLogListed(AbstractCloudIOManager ioManager) throws Exception {

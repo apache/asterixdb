@@ -19,14 +19,12 @@
 package org.apache.asterix.cloud.clients;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import java.io.File;
 import java.net.SocketException;
 import java.net.SocketTimeoutException;
-import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -41,7 +39,6 @@ import org.apache.asterix.cloud.clients.AbstractParallelDownloader.IFilesDownloa
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.io.FileReference;
 import org.apache.hyracks.api.io.IODeviceHandle;
-import org.apache.hyracks.util.IRetryPolicy;
 import org.junit.After;
 import org.junit.Test;
 
@@ -185,93 +182,31 @@ public class DownloadFilesWithRetryTest {
     }
 
     /**
-     * Giving up deletes the destinations of the files that failed, whichever way it gives up, and leaves the files
-     * that succeeded alone.
+     * An interrupt that arrives while the caller waits on its downloads, or during the backoff between attempts, ends
+     * the download at once and is kept.
      */
     @Test
-    public void givingUpDeletesTheFailedFilesDestinations() throws Exception {
-        File dir = Files.createTempDirectory("give-up").toFile();
-        IODeviceHandle device = new IODeviceHandle(dir, ".");
-        FileReference failing = new FileReference(device, "storage/partition_0/failing");
-        FileReference fine = new FileReference(device, "storage/partition_0/fine");
-        IFilesDownloadAttempt partial = toDownload -> {
-            for (FileReference file : toDownload) {
-                Files.createDirectories(file.getFile().toPath().getParent());
-                Files.write(file.getFile().toPath(), new byte[] { 1, 2, 3 });
-            }
-            return Map.of(failing, new NullPointerException("bug"));
-        };
-        try {
-            AbstractParallelDownloader.downloadOnce(List.of(failing, fine), partial);
-            fail("expected the download to fail");
-        } catch (HyracksDataException e) {
-            assertFalse("partial file left behind", failing.getFile().exists());
-            assertTrue("a successful download was deleted", fine.getFile().exists());
-        }
-        try {
-            AbstractParallelDownloader.retryFailedFiles(List.of(failing, fine), partial);
-            fail("expected the download to fail");
-        } catch (HyracksDataException e) {
-            assertFalse("partial file left behind", failing.getFile().exists());
-            assertTrue("a successful download was deleted", fine.getFile().exists());
-        }
-    }
-
-    /**
-     * An interrupt that arrives while the caller waits on its downloads cuts the attempt short: what it wrote may be
-     * partial, so the destinations are deleted too, and the interrupt is kept.
-     */
-    @Test
-    public void interruptedAttemptDeletesItsDestinations() throws Exception {
-        File dir = Files.createTempDirectory("interrupted").toFile();
-        FileReference partial = new FileReference(new IODeviceHandle(dir, "."), "storage/partition_0/partial");
+    public void interruptIsKept() {
         IFilesDownloadAttempt interrupted = toDownload -> {
-            Files.createDirectories(partial.getFile().toPath().getParent());
-            Files.write(partial.getFile().toPath(), new byte[] { 1, 2, 3 });
             throw new InterruptedException();
         };
-        try {
-            AbstractParallelDownloader.downloadOnce(List.of(partial), interrupted);
-            fail("expected the download to fail");
-        } catch (HyracksDataException e) {
-            assertFalse("partial file left behind", partial.getFile().exists());
-            assertTrue("the interrupt must be kept", Thread.interrupted());
-        }
-        try {
-            AbstractParallelDownloader.retryFailedFiles(List.of(partial), interrupted);
-            fail("expected the download to fail");
-        } catch (HyracksDataException e) {
-            assertFalse("partial file left behind", partial.getFile().exists());
-            assertTrue("the interrupt must be kept", Thread.interrupted());
-        }
+        IFilesDownloadAttempt failing = toDownload -> Map.of(FILE, new SocketTimeoutException("read timed out"));
+        assertInterruptIsKept(() -> AbstractParallelDownloader.downloadOnce(List.of(FILE), interrupted));
+        assertInterruptIsKept(() -> AbstractParallelDownloader.retryFailedFiles(List.of(FILE), interrupted));
+        assertInterruptIsKept(() -> AbstractParallelDownloader.retryFailedFiles(List.of(FILE), failing, failure -> {
+            throw new InterruptedException();
+        }));
     }
 
-    /**
-     * An interrupt during the backoff between attempts deletes only the files the next attempt would repeat: nothing
-     * is in flight then, and the finished attempt's completed files are whole.
-     */
-    @Test
-    public void interruptDuringBackoffKeepsCompletedFiles() throws Exception {
-        File dir = Files.createTempDirectory("backoff").toFile();
-        IODeviceHandle device = new IODeviceHandle(dir, ".");
-        FileReference failing = new FileReference(device, "storage/partition_0/failing");
-        FileReference fine = new FileReference(device, "storage/partition_0/fine");
-        IFilesDownloadAttempt partial = toDownload -> {
-            for (FileReference file : toDownload) {
-                Files.createDirectories(file.getFile().toPath().getParent());
-                Files.write(file.getFile().toPath(), new byte[] { 1, 2, 3 });
-            }
-            return Map.of(failing, new SocketTimeoutException("read timed out"));
-        };
-        IRetryPolicy interruptedBackoff = failure -> {
-            throw new InterruptedException();
-        };
+    private interface Download {
+        void run() throws HyracksDataException;
+    }
+
+    private static void assertInterruptIsKept(Download download) {
         try {
-            AbstractParallelDownloader.retryFailedFiles(List.of(failing, fine), partial, interruptedBackoff);
+            download.run();
             fail("expected the download to fail");
         } catch (HyracksDataException e) {
-            assertFalse("partial file left behind", failing.getFile().exists());
-            assertTrue("a completed download was deleted", fine.getFile().exists());
             assertTrue("the interrupt must be kept", Thread.interrupted());
         }
     }
