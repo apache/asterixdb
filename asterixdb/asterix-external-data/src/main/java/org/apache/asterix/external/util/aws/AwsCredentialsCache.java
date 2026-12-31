@@ -27,12 +27,14 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
 
 import org.apache.asterix.common.exceptions.CompilationException;
 import org.apache.hyracks.api.util.CleanupUtils;
@@ -63,6 +65,9 @@ import software.amazon.awssdk.services.sts.auth.StsAssumeRoleCredentialsProvider
  * <p>
  * Clients are handed providers that ignore {@code close()}: closing a client must not close a provider other clients
  * still use.
+ * <p>
+ * The cache can be turned off ({@link #isEnabled}): every client then builds its own providers and closes them with
+ * itself, as before the cache existed. Entries cached before stay until they are idle.
  */
 public final class AwsCredentialsCache {
 
@@ -77,6 +82,8 @@ public final class AwsCredentialsCache {
     private static final Object SWEEPER_LOCK = new Object();
     private static ScheduledExecutorService sweeper;
     private static volatile Duration idleTimeout = DEFAULT_IDLE_TIMEOUT;
+    private static final BooleanSupplier ALWAYS_ENABLED = () -> true;
+    private static volatile BooleanSupplier enabled = ALWAYS_ENABLED;
 
     private AwsCredentialsCache() {
         throw new AssertionError("do not instantiate");
@@ -88,6 +95,23 @@ public final class AwsCredentialsCache {
     @FunctionalInterface
     public interface AssumedRoleFactory {
         AssumedRole create() throws CompilationException;
+    }
+
+    /**
+     * Sets where the cache reads whether it is on. It is read each time a client's credentials are built, so a change
+     * applies to the clients built after it. On until this is called.
+     *
+     * @param enabled whether the cache is on, such as a configuration option
+     */
+    public static void setEnabled(BooleanSupplier enabled) {
+        AwsCredentialsCache.enabled = Objects.requireNonNull(enabled);
+    }
+
+    /**
+     * @return whether clients share their credentials; when not, each client builds its own providers
+     */
+    public static boolean isEnabled() {
+        return enabled.getAsBoolean();
     }
 
     /**
@@ -155,7 +179,7 @@ public final class AwsCredentialsCache {
 
     /**
      * Builds a cache key from the owner's name and a SHA-256 fingerprint of the given values. The values themselves,
-     * secrets included, are not kept: a changed secret yields a different key, and the key is safe to log.
+     * secrets included, are not kept: a changed secret yields a different key.
      *
      * @param owner the owner of the credentials, such as the link's name; may be {@code null}
      * @param values every value that shapes the credentials
@@ -239,8 +263,8 @@ public final class AwsCredentialsCache {
     }
 
     /**
-     * Closes every entry and the instance profile provider, and restores the default idle timeout. For tests: clients
-     * still holding a lease keep a closed provider.
+     * Closes every entry and the instance profile provider, and restores the default idle timeout and turns the cache
+     * on. For tests: clients still holding a lease keep a closed provider.
      */
     static void reset() {
         for (AssumedRole role : ROLES.values()) {
@@ -252,6 +276,7 @@ public final class AwsCredentialsCache {
             instanceProfile = null;
         }
         idleTimeout = DEFAULT_IDLE_TIMEOUT;
+        enabled = ALWAYS_ENABLED;
     }
 
     /**
@@ -341,11 +366,6 @@ public final class AwsCredentialsCache {
     }
 
     /**
-     * Forwards to a shared provider and is not closeable, so a client that closes the providers it was given leaves
-     * the shared one open. {@link #invalidate} is forwarded too: the SDK calls it when a service rejects the credentials
-     * as expired, so that the provider fetches new ones.
-     */
-    /**
      * The SDK holds a refused refresh (e.g. AccessDenied) for a few seconds and fails every caller with it, while one
      * provider now serves every client of a link. So a refused refresh keeps serving the credentials it replaces
      * until they expire, as a provider of its own would have; a client that finds them expired invalidates them.
@@ -398,6 +418,11 @@ public final class AwsCredentialsCache {
         }
     }
 
+    /**
+     * Forwards to a shared provider and is not closeable, so a client that closes the providers it was given leaves
+     * the shared one open. {@link #invalidate} is forwarded too: the SDK calls it when a service rejects the credentials
+     * as expired, so that the provider fetches new ones.
+     */
     private static final class SharedCredentialsProvider implements AwsCredentialsProvider {
         private final AwsCredentialsProvider delegate;
 

@@ -62,6 +62,7 @@ import software.amazon.awssdk.auth.credentials.AnonymousCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.AwsSessionCredentials;
+import software.amazon.awssdk.auth.credentials.InstanceProfileCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.awscore.AwsClient;
 import software.amazon.awssdk.awscore.exception.AwsErrorDetails;
@@ -264,9 +265,10 @@ public class AwsUtils {
     }
 
     /**
-     * Returns an AssumeRole credentials provider for the role in {@code configuration}. With an application context,
-     * the provider is shared through {@link AwsCredentialsCache} by every client of the same owner and settings, and
-     * {@link #closeClients} releases it; without one, the provider is built for this client alone and closed with it.
+     * Returns an AssumeRole credentials provider for the role in {@code configuration}. With an application context
+     * and the cache on, the provider is shared through {@link AwsCredentialsCache} by every client of the same owner
+     * and settings, and {@link #closeClients} releases it; otherwise, the provider is built for this client alone and
+     * closed with it.
      *
      * @param appCtx application context, or {@code null}
      * @param configuration configuration
@@ -277,8 +279,8 @@ public class AwsUtils {
     public static AwsCredentialsProvider getTrustAccountCredentials(IApplicationContext appCtx,
             Map<String, String> configuration, CloseableAwsClients awsClients) throws CompilationException {
         AwsCredentialsProvider credentialsToAssumeRole = getCredentialsToAssumeRole(configuration);
-        if (appCtx == null) {
-            AwsCredentialsCache.AssumedRole role = buildAssumedRole(null, configuration, credentialsToAssumeRole);
+        if (appCtx == null || !AwsCredentialsCache.isEnabled()) {
+            AwsCredentialsCache.AssumedRole role = buildAssumedRole(appCtx, configuration, credentialsToAssumeRole);
             awsClients.setStsClient(role.stsClient());
             awsClients.setCredentialsProvider(role.provider());
             return role.provider();
@@ -401,7 +403,9 @@ public class AwsUtils {
             throw new CompilationException(PARAM_NOT_ALLOWED_IF_PARAM_IS_PRESENT, notAllowed,
                     INSTANCE_PROFILE_FIELD_NAME);
         }
-        return AwsCredentialsCache.instanceProfile();
+        // with the cache off, a provider per client, as before the cache
+        return AwsCredentialsCache.isEnabled() ? AwsCredentialsCache.instanceProfile()
+                : InstanceProfileCredentialsProvider.create();
     }
 
     private static AwsCredentialsProvider getAccessKeyCredentials(Map<String, String> configuration)

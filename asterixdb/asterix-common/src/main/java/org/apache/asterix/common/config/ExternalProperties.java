@@ -77,6 +77,12 @@ public class ExternalProperties extends AbstractProperties {
                 "Whether the provider should fetch credentials asynchronously in the background. If this is true, "
                         + "threads are less likely to block when credentials are loaded, but additional resources are "
                         + "used to maintain the provider."),
+        AWS_CREDENTIALS_CACHE_ENABLED(
+                BOOLEAN,
+                true,
+                "Whether AWS clients share their credentials: one instance profile provider per node, and one "
+                        + "AssumeRole provider per link and settings. When disabled, every client fetches its own "
+                        + "credentials. A change applies to the clients built after it"),
         GCP_IMPERSONATE_SERVICE_ACCOUNT_DURATION(
                 getRangedIntegerType(60, 3600),
                 900,
@@ -152,6 +158,7 @@ public class ExternalProperties extends AbstractProperties {
                 case AWS_ASSUME_ROLE_STALE_TIME:
                 case AWS_ASSUME_ROLE_PREFETCH_TIME:
                 case AWS_ASSUME_ROLE_ASYNC_REFRESH_ENABLED:
+                case AWS_CREDENTIALS_CACHE_ENABLED:
                 case GCP_IMPERSONATE_SERVICE_ACCOUNT_DURATION:
                 case EXTERNAL_FUNCTION_HTTP_ENABLED:
                 case EXTERNAL_FUNCTION_HTTP_TIMEOUT:
@@ -256,6 +263,10 @@ public class ExternalProperties extends AbstractProperties {
 
     public boolean getAwsAssumeRoleAsyncRefreshEnabled() {
         return accessor.getBoolean(Option.AWS_ASSUME_ROLE_ASYNC_REFRESH_ENABLED);
+    }
+
+    public boolean isAwsCredentialsCacheEnabled() {
+        return accessor.getBoolean(Option.AWS_CREDENTIALS_CACHE_ENABLED);
     }
 
     public boolean isExternalHttpFunctionEnabled() {

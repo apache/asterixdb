@@ -12,6 +12,7 @@
     "aws.assume.role.duration" : 3600,
     "aws.assume.role.prefetch.time" : 300,
     "aws.assume.role.stale.time" : 60,
+    "aws.credentials.cache.enabled" : true,
     "azure.request.timeout" : 120,
     "cloud.acquire.token.timeout" : 100,
     "cloud.deployment" : false,

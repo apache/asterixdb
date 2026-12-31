@@ -21,6 +21,8 @@ package org.apache.asterix.external.util.aws;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -47,6 +49,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -275,6 +278,52 @@ public class AwsCredentialsCacheTest {
         } finally {
             AwsUtils.closeClients(clients);
         }
+    }
+
+    @Test
+    public void testCacheOffFetchesTheInstanceProfilePerClient() throws Exception {
+        AwsCredentialsCache.setEnabled(() -> false);
+        for (int i = 0; i < 3; i++) {
+            assertEquals("IMDS" + (i + 1), resolve(instanceProfileConfiguration()).accessKeyId());
+        }
+        assertEquals(3, imdsFetches.get());
+    }
+
+    @Test
+    public void testCacheOffAssumesTheRolePerClientAndClosesItWithTheClient() throws Exception {
+        AwsCredentialsCache.setEnabled(() -> false);
+        CloseableAwsClients clients = new CloseableAwsClients();
+        AwsUtils.buildCredentialsProvider(appCtx(), roleConfiguration(LINK, "secret"), clients).resolveCredentials();
+        assertNull("nothing is held in the cache", clients.getCredentialsLease());
+        assertNotNull("the client owns its sts client", clients.getStsClient());
+        assertTrue("and its provider", clients.getCredentialsProvider() instanceof AutoCloseable);
+        AwsUtils.closeClients(clients);
+
+        assertEquals("ASIA2", resolve(roleConfiguration(LINK, "secret")).accessKeyId());
+        assertEquals(2, assumeRoles.get());
+        assertEquals(0, AwsCredentialsCache.size());
+    }
+
+    @Test
+    public void testCacheCanBeTurnedOffAndOnWithoutARestart() throws Exception {
+        AtomicBoolean enabled = new AtomicBoolean(true);
+        AwsCredentialsCache.setEnabled(enabled::get);
+        assertEquals("ASIA1", resolve(roleConfiguration(LINK, "secret")).accessKeyId());
+        assertEquals("ASIA1", resolve(roleConfiguration(LINK, "secret")).accessKeyId());
+
+        enabled.set(false);
+        assertEquals("ASIA2", resolve(roleConfiguration(LINK, "secret")).accessKeyId());
+        assertEquals("ASIA3", resolve(roleConfiguration(LINK, "secret")).accessKeyId());
+        assertEquals("IMDS1", resolve(instanceProfileConfiguration()).accessKeyId());
+        assertEquals("IMDS2", resolve(instanceProfileConfiguration()).accessKeyId());
+
+        enabled.set(true);
+        // the entry cached before is still there
+        assertEquals("ASIA1", resolve(roleConfiguration(LINK, "secret")).accessKeyId());
+        assertEquals("IMDS3", resolve(instanceProfileConfiguration()).accessKeyId());
+        assertEquals("IMDS3", resolve(instanceProfileConfiguration()).accessKeyId());
+        assertEquals(3, assumeRoles.get());
+        assertEquals(3, imdsFetches.get());
     }
 
     @Test
