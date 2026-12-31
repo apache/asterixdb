@@ -21,6 +21,7 @@ package org.apache.asterix.optimizer.rules.pushdown.processor;
 import static org.apache.asterix.metadata.utils.PushdownUtil.getConstant;
 import static org.apache.asterix.metadata.utils.PushdownUtil.getTypeEnv;
 import static org.apache.asterix.metadata.utils.PushdownUtil.isAnd;
+import static org.apache.asterix.metadata.utils.PushdownUtil.isCollectionFunction;
 import static org.apache.asterix.metadata.utils.PushdownUtil.isCompare;
 import static org.apache.asterix.metadata.utils.PushdownUtil.isConstant;
 import static org.apache.asterix.metadata.utils.PushdownUtil.isFilterPath;
@@ -359,12 +360,33 @@ abstract class AbstractFilterPushdownProcessor extends AbstractPushdownProcessor
 
     protected boolean expressionReturnsArray(ILogicalExpression expression, ILogicalOperator operator)
             throws AlgebricksException {
+        ATypeTag typeTag = getActualTypeTag(expression, operator);
+        return ATypeTag.ARRAY == typeTag || ATypeTag.ANY == typeTag;
+    }
+
+    private ATypeTag getActualTypeTag(ILogicalExpression expression, ILogicalOperator operator)
+            throws AlgebricksException {
         IAType expressionType = (IAType) context.getExpressionTypeComputer().getType(expression,
                 context.getMetadataProvider(), getTypeEnv(operator, context));
         if (ATypeTag.UNION == expressionType.getTypeTag()) {
             expressionType = ((AUnionType) expressionType).getActualType();
         }
-        return ATypeTag.ARRAY == expressionType.getTypeTag() || ATypeTag.ANY == expressionType.getTypeTag();
+        return expressionType.getTypeTag();
+    }
+
+    /**
+     * A filter never sees a stored collection whole. Hence, a function that takes nothing but collections would fail on
+     * its items, or on scalars even where the query guards it with a condition that is not pushed, e.g.
+     * is_array(a) AND array_length(a) > 1. A collection that is computed from the filtered values is safe to pass, but
+     * only when it is known to be one, e.g. array_length(split(a, ",")) > 1 but not array_length(if_null(a, [])) > 1.
+     */
+    private boolean isSafeCollectionArgument(ILogicalExpression arg, FilterBranch branch, ILogicalOperator operator)
+            throws AlgebricksException {
+        if (branch == FilterBranch.CONSTANT) {
+            // Not a collection, as those are never pushed (e.g., the threshold of similarity_jaccard_check())
+            return true;
+        }
+        return branch != FilterBranch.FILTER_PATH && getActualTypeTag(arg, operator).isListType();
     }
 
     private FilterBranch handleFunction(AbstractFunctionCallExpression expression, int depth,
@@ -373,10 +395,13 @@ abstract class AbstractFilterPushdownProcessor extends AbstractPushdownProcessor
             return FilterBranch.NA;
         }
 
+        boolean collectionFunction = isCollectionFunction(expression);
         for (Mutable<ILogicalExpression> argRef : expression.getArguments()) {
             ILogicalExpression arg = argRef.getValue();
+            FilterBranch argBranch = pushdownFilterExpression(arg, useDescriptor, depth + 1);
             // Either all arguments are pushable or none
-            if (pushdownFilterExpression(arg, useDescriptor, depth + 1) == FilterBranch.NA) {
+            if (argBranch == FilterBranch.NA
+                    || collectionFunction && !isSafeCollectionArgument(arg, argBranch, useDescriptor.getOperator())) {
                 return FilterBranch.NA;
             }
         }

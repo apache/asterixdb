@@ -1,0 +1,18 @@
+distribute result [$$39] [cardinality: 0.0, doc-size: 0.0, op-cost: 0.0, total-cost: 0.0]
+-- DISTRIBUTE_RESULT  |PARTITIONED|
+  exchange [cardinality: 0.0, doc-size: 0.0, op-cost: 0.0, total-cost: 0.0]
+  -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+    select (and(eq(binary-concat($$c.getField("bins")), 0b-86-69), gt(len(if-null($$40, $$c.getField("val"))), 1), gt(len($$40), 1), lt(similarity-jaccard(word-tokens($$41), word-tokens($$c.getField("name"))), 0.9), gt(len(split($$41, ",")), 1))) project: [$$39] [cardinality: 0.0, doc-size: 0.0, op-cost: 0.0, total-cost: 0.0]
+    -- STREAM_SELECT  |PARTITIONED|
+      assign [$$39, $$41, $$40] <- [$$c.getField("k"), $$c.getField("csv"), $$c.getField("arr")] [cardinality: 0.0, doc-size: 0.0, op-cost: 0.0, total-cost: 0.0]
+      -- ASSIGN  |PARTITIONED|
+        project ([$$c]) [cardinality: 0.0, doc-size: 0.0, op-cost: 0.0, total-cost: 0.0]
+        -- STREAM_PROJECT  |PARTITIONED|
+          exchange [cardinality: 0.0, doc-size: 0.0, op-cost: 0.0, total-cost: 0.0]
+          -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+            data-scan []<-[$$42, $$c] <- test.ColumnDataset project ({arr:any,val:any,bins:any,csv:any,name:any,k:any}) filter on: and(lt(similarity-jaccard(word-tokens($$c.getField("csv")), word-tokens($$c.getField("name"))), 0.9), gt(len(split($$c.getField("csv"), ",")), 1)) [cardinality: 0.0, doc-size: 0.0, op-cost: 0.0, total-cost: 0.0]
+            -- DATASOURCE_SCAN  |PARTITIONED|
+              exchange [cardinality: 0.0, doc-size: 0.0, op-cost: 0.0, total-cost: 0.0]
+              -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+                empty-tuple-source [cardinality: 0.0, doc-size: 0.0, op-cost: 0.0, total-cost: 0.0]
+                -- EMPTY_TUPLE_SOURCE  |PARTITIONED|

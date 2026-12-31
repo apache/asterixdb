@@ -74,7 +74,7 @@ public class CollapsedMapFilterTest {
 
     @Test
     public void aConjunctOnAColumnStillFiltersBesideOneOnTheMap() throws Exception {
-        FilterAccessorProvider provider = provider();
+        FilterAccessorProvider provider = provider(schema);
         IColumnIterableFilterEvaluator filter =
                 new ColumnIterableFilterEvaluatorFactory(accessor("id"), accessor("k500")).create(context(provider));
         assertNotSame("the conjunct on id must still filter", TrueColumnFilterEvaluator.INSTANCE, filter);
@@ -83,19 +83,19 @@ public class CollapsedMapFilterTest {
 
     @Test
     public void aFilterWhoseEveryConjunctMayBeInTheMapFiltersNothing() throws Exception {
-        FilterAccessorProvider provider = provider();
+        FilterAccessorProvider provider = provider(schema);
         assertSame("k500 may sit in a map entry", TrueColumnFilterEvaluator.INSTANCE,
                 new ColumnIterableFilterEvaluatorFactory(accessor("k500")).create(context(provider)));
     }
 
-    private static FilterAccessorProvider provider() {
+    static FilterAccessorProvider provider(FlushColumnMetadata schema) {
         SchemaClipperVisitor clipper = new SchemaClipperVisitor(schema.getFieldNamesDictionary(),
                 Collections.emptyMap(), NoOpWarningCollector.INSTANCE);
         return new FilterAccessorProvider(schema.getRoot(), clipper, new ColumnValueReaderFactory(),
                 ValueGetterFactory.INSTANCE);
     }
 
-    private static ColumnFilterEvaluatorContext context(FilterAccessorProvider provider) {
+    static ColumnFilterEvaluatorContext context(FilterAccessorProvider provider) {
         return new ColumnFilterEvaluatorContext(stub(IHyracksTaskContext.class), provider);
     }
 
@@ -112,7 +112,12 @@ public class CollapsedMapFilterTest {
     }
 
     private static IScalarEvaluatorFactory accessor(String field) {
+        return accessor(field, false);
+    }
+
+    static IScalarEvaluatorFactory accessor(String field, boolean safeOnNestedValues) {
         return new ColumnFilterValueAccessorEvaluatorFactory(
-                new ARecordType("root", new String[] { field }, new IAType[] { BuiltinType.ANY }, true));
+                new ARecordType("root", new String[] { field }, new IAType[] { BuiltinType.ANY }, true),
+                safeOnNestedValues);
     }
 }

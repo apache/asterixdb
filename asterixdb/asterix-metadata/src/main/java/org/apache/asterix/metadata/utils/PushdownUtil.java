@@ -63,6 +63,8 @@ public class PushdownUtil {
     public static final Set<FunctionIdentifier> FILTER_PUSHABLE_AGGREGATE_FUNCTIONS =
             createFilterPushableAggregateFunctions();
     public static final Set<FunctionIdentifier> FILTER_PROHIBITED_FUNCTIONS = createFilterProhibitedFunctions();
+    // Set of functions that take nothing but collections and fail on anything else
+    public static final Set<FunctionIdentifier> COLLECTION_FUNCTIONS = createCollectionFunctions();
 
     private PushdownUtil() {
     }
@@ -215,6 +217,11 @@ public class PushdownUtil {
                 || isTypeFunction(fid) || FILTER_PROHIBITED_FUNCTIONS.contains(fid));
     }
 
+    public static boolean isCollectionFunction(AbstractFunctionCallExpression expression) {
+        FunctionIdentifier fid = getFunctionIdentifier(expression);
+        return fid != null && COLLECTION_FUNCTIONS.contains(fid);
+    }
+
     public static IAObject getConstant(ILogicalExpression expr) {
         IAlgebricksConstantValue algebricksConstant = ((ConstantExpression) expr).getValue();
         if (algebricksConstant.isTrue()) {
@@ -302,5 +309,21 @@ public class PushdownUtil {
         Set<FunctionIdentifier> prohibitedFunctions = new HashSet<>();
         prohibitedFunctions.add(BuiltinFunctions.EMPTY_STREAM);
         return prohibitedFunctions;
+    }
+
+    private static Set<FunctionIdentifier> createCollectionFunctions() {
+        Set<FunctionIdentifier> collectionFunctions = new HashSet<>();
+        collectionFunctions.add(BuiltinFunctions.LEN);
+        collectionFunctions.add(BuiltinFunctions.ANY_COLLECTION_MEMBER);
+        collectionFunctions.add(BuiltinFunctions.BINARY_CONCAT);
+        collectionFunctions.add(BuiltinFunctions.CREATE_POLYGON);
+        collectionFunctions.add(BuiltinFunctions.ST_POLYGONIZE);
+        collectionFunctions.add(BuiltinFunctions.SIMILARITY_JACCARD);
+        collectionFunctions.add(BuiltinFunctions.SIMILARITY_JACCARD_CHECK);
+        collectionFunctions.add(BuiltinFunctions.SIMILARITY_JACCARD_SORTED);
+        collectionFunctions.add(BuiltinFunctions.SIMILARITY_JACCARD_SORTED_CHECK);
+        collectionFunctions.add(BuiltinFunctions.SIMILARITY_JACCARD_PREFIX);
+        collectionFunctions.add(BuiltinFunctions.SIMILARITY_JACCARD_PREFIX_CHECK);
+        return collectionFunctions;
     }
 }

@@ -29,15 +29,17 @@ import org.apache.hyracks.api.exceptions.HyracksDataException;
 public class ColumnFilterValueAccessorEvaluatorFactory implements IScalarEvaluatorFactory {
     private static final long serialVersionUID = -7871899093673316190L;
     private final ARecordType path;
+    private final boolean safeOnNestedValues;
 
-    public ColumnFilterValueAccessorEvaluatorFactory(ARecordType path) {
+    public ColumnFilterValueAccessorEvaluatorFactory(ARecordType path, boolean safeOnNestedValues) {
         this.path = path;
+        this.safeOnNestedValues = safeOnNestedValues;
     }
 
     @Override
     public IScalarEvaluator createScalarEvaluator(IEvaluatorContext ctx) throws HyracksDataException {
         ColumnFilterEvaluatorContext columnEvalCtx = (ColumnFilterEvaluatorContext) ctx;
         FilterAccessorProvider filterAccessorProvider = columnEvalCtx.getFilterAccessorProvider();
-        return filterAccessorProvider.createColumnAccessEvaluator(path);
+        return filterAccessorProvider.createColumnAccessEvaluator(path, safeOnNestedValues);
     }
 }
