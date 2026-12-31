@@ -261,18 +261,21 @@ Refer to [OVER Clauses](manual.html#Over_clauses) for details.
   non-numeric items. The items go into a KLL sketch, a summary of fixed size, so the function uses little memory
   however many items there are, at the cost of an approximate answer.
 
-   - The answer is always one of the numeric items, never an average of two: it is the smallest item whose rank
-     (the fraction of items less than or equal to it) is at least `percentile`. So `percentile` 0 gives the smallest
-     item and 1 the largest. With an even number of items, 0.5 gives the lower of the two middle items, where
-     `array_median` gives their mean.
-   - When there are no more items than the sketch size K, the answer is exact. Otherwise its rank is within about
-     1.33% of `percentile` at the default K of 200 (with 99% confidence). K is the `compiler.sketch.kll.k`
-     parameter (8 to 65535), which a query can set with a `SET` statement; a larger K is more accurate and uses
-     more memory. A query whose K needs more memory than `compiler.sketch.memory` fails.
+   - The answer is one of the numeric items converted to `double`, never an average of two: it is the smallest item
+     whose rank (the fraction of items less than or equal to it) is at least `percentile`. So `percentile` 0 gives
+     the smallest item and 1 the largest. With an even number of items, 0.5 gives the lower of the two middle items,
+     where `array_median` gives their mean.
+   - When there are no more items than the sketch size K, the answer is exact, apart from the conversion to
+     `double`. Otherwise its rank is within about 1.33% of `percentile` at the default K of 200 (with 99%
+     confidence). K is the `compiler.sketch.kll.k` parameter (8 to 65535), which a query can set with a `SET`
+     statement; a larger K is more accurate and uses more memory. A query whose K needs more memory than `compiler.sketch.memory` fails.
    - Beyond K items the sketch stays within its size by discarding items at random, so the same query over the
      same data can return a different answer each time it runs.
-   - Items are read as `double` values, so an integer too large for a `double` to hold exactly (beyond 2^53) is
-     rounded. `NaN` items are ignored; infinite items are counted.
+   - Every item, `bigint` included, is converted to `double`, and the answer is a `double`. A `double` cannot hold
+     every integer beyond 2^53 (9007199254740992), so such integers can be rounded: different items can become the
+     same value, and the answer can differ from every item in the collection. Do not use this function to pick out
+     an exact large integer, such as an ID.
+   - `NaN` items are ignored; infinite items are counted.
 
 * Note: You cannot use the `DISTINCT` keyword with this function, or with the `approx_percentile` aggregation
   pseudo-function. The `approx_percentile` aggregation pseudo-function does support the `FILTER` clause.
@@ -287,7 +290,8 @@ Refer to [OVER Clauses](manual.html#Over_clauses) for details.
    * `percentile`: a number from 0 to 1.
 * Clauses: When used as a window function, this function supports the [Window Partition Clause](manual.html#Window_partition_clause), but not the [Window Order Clause](manual.html#Window_order_clause) or the [Window Frame Clause](manual.html#Window_frame_clause).
 * Return Value:
-   * a `double` value representing the approximate percentile of the numeric items in the given collection,
+   * a `double` value representing the approximate percentile of the numeric items in the given collection; integers
+     beyond 2^53 can lose precision,
    * `null` is returned if the input is `null` or `missing`,
    * `null` is returned if the given collection does not contain any numeric items,
    * `null` is returned if the input is not an array or a multiset,

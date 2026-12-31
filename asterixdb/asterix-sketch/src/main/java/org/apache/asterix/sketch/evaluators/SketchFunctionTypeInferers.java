@@ -80,7 +80,7 @@ public class SketchFunctionTypeInferers {
         if (!KllSketchUtil.isValidPercentile(q)) {
             throw new CompilationException(ErrorCode.VALUE_OUT_OF_RANGE, expr.getSourceLocation(),
                     KllPercentileDescriptor
-                            .getReportedFunction(((AbstractFunctionCallExpression) expr).getFunctionIdentifier()),
+                            .getReportedName(((AbstractFunctionCallExpression) expr).getFunctionIdentifier()),
                     ExceptionUtil.indexToPosition(1), 0, 1, q);
         }
     };

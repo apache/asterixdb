@@ -54,9 +54,10 @@ import org.apache.hyracks.dataflow.common.data.accessors.IFrameTupleReference;
 
 /**
  * kll-percentile(sketch, q), and array-kll-percentile for the array form: the value at percentile q (0 to 1) of a
- * serialized KLL sketch, as a double. Returns one of the input values, never an average of two. An empty sketch gives
- * NULL, as {@code MEDIAN} over no rows does. A NULL or MISSING argument gives NULL or MISSING. A q of another
- * non-numeric type, or outside 0 to 1, gives NULL with a warning, as other functions do for a bad argument.
+ * serialized KLL sketch, as a double. Returns one of the input values converted to double, never an average of two; a
+ * BIGINT beyond 2^53 can be rounded by that conversion. An empty sketch gives NULL, as {@code MEDIAN} over no rows
+ * does. A NULL or MISSING argument gives NULL or MISSING. A q of another non-numeric type, or outside 0 to 1, gives
+ * NULL with a warning, as other functions do for a bad argument.
  */
 @MissingNullInOutFunction
 public class KllPercentileDescriptor extends AbstractScalarFunctionDynamicDescriptor {
@@ -81,6 +82,11 @@ public class KllPercentileDescriptor extends AbstractScalarFunctionDynamicDescri
     public static FunctionIdentifier getReportedFunction(FunctionIdentifier readerFunction) {
         return BuiltinFunctions.ARRAY_KLL_PERCENTILE.equals(readerFunction) ? BuiltinFunctions.ARRAY_APPROX_PERCENTILE
                 : BuiltinFunctions.APPROX_PERCENTILE;
+    }
+
+    /** Returns the name of {@link #getReportedFunction} as it is written in a query, such as approx_percentile. */
+    public static String getReportedName(FunctionIdentifier readerFunction) {
+        return getReportedFunction(readerFunction).getName().replace('-', '_');
     }
 
     @Override
@@ -131,7 +137,7 @@ public class KllPercentileDescriptor extends AbstractScalarFunctionDynamicDescri
                             IWarningCollector warningCollector = ctx.getWarningCollector();
                             if (warningCollector.shouldWarn()) {
                                 warningCollector.warn(Warning.of(sourceLoc, ErrorCode.VALUE_OUT_OF_RANGE,
-                                        reportedFunction, ExceptionUtil.indexToPosition(1), 0, 1, q));
+                                        getReportedName(identifier), ExceptionUtil.indexToPosition(1), 0, 1, q));
                             }
                             return;
                         }
