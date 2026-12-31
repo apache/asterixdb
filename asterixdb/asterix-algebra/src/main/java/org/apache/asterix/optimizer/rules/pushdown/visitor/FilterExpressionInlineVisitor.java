@@ -19,9 +19,12 @@
 package org.apache.asterix.optimizer.rules.pushdown.visitor;
 
 import static org.apache.asterix.metadata.utils.PushdownUtil.getArrayConstantFromScanCollection;
+import static org.apache.asterix.metadata.utils.PushdownUtil.isAnd;
+import static org.apache.asterix.metadata.utils.PushdownUtil.isOr;
 import static org.apache.asterix.metadata.utils.PushdownUtil.isSupportedFilterAggregateFunction;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -139,8 +142,13 @@ public class FilterExpressionInlineVisitor
     private ILogicalExpression cloneAndInlineFunction(AbstractFunctionCallExpression funcExpr,
             Map<ILogicalOperator, List<UseDescriptor>> subplanSelects) throws AlgebricksException {
         AbstractFunctionCallExpression cloned = (AbstractFunctionCallExpression) funcExpr.cloneExpression();
+        // A subplan's select is about one item, not the row. It can replace the subplan's result only where a result
+        // that is not TRUE cannot make the filter TRUE, i.e., under AND/OR. Under any other function (e.g., NOT), rows
+        // with no items would be lost. There, the aggregate function is kept, which makes the function not pushable.
+        Map<ILogicalOperator, List<UseDescriptor>> argSelects =
+                isAnd(cloned) || isOr(cloned) ? subplanSelects : Collections.emptyMap();
         for (Mutable<ILogicalExpression> arg : cloned.getArguments()) {
-            arg.setValue(arg.getValue().accept(this, subplanSelects));
+            arg.setValue(arg.getValue().accept(this, argSelects));
         }
         return convertToOr(cloned, context);
     }
