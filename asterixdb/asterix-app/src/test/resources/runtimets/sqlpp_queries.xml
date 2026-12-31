@@ -10251,6 +10251,11 @@
       </compilation-unit>
     </test-case>
     <test-case FilePath="quantifiers">
+      <compilation-unit name="quantifier_in_case_when">
+        <output-dir compare="Text">quantifier_in_case_when</output-dir>
+      </compilation-unit>
+    </test-case>
+    <test-case FilePath="quantifiers">
       <compilation-unit name="query-ASTERIXDB-1005">
         <output-dir compare="Text">query-ASTERIXDB-1005</output-dir>
       </compilation-unit>
@@ -16996,6 +17001,11 @@
     <test-case FilePath="window">
       <compilation-unit name="win_null_missing">
         <output-dir compare="Text">win_null_missing</output-dir>
+      </compilation-unit>
+    </test-case>
+    <test-case FilePath="window">
+      <compilation-unit name="win_quantifier_and_subquery">
+        <output-dir compare="Text">win_quantifier_and_subquery</output-dir>
       </compilation-unit>
     </test-case>
     <test-case FilePath="window">

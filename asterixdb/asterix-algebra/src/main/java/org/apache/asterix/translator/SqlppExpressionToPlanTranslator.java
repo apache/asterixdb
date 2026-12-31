@@ -796,7 +796,7 @@ public class SqlppExpressionToPlanTranslator extends LangExpressionToPlanTransla
         List<ILogicalExpression> allVarReferences = new ArrayList<>();
         for (int index = 0; index < whenExprList.size(); ++index) {
             Expression whenExpr = whenExprList.get(index);
-            Pair<ILogicalOperator, LogicalVariable> whenExprResult = whenExpr.accept(this, currentOpRef);
+            Pair<ILogicalOperator, LogicalVariable> whenExprResult = translateToVariable(whenExpr, currentOpRef);
             currentOperator = whenExprResult.getLeft();
             // Variable whenConditionVar is corresponds to the current "WHEN" condition.
             LogicalVariable whenConditionVar = whenExprResult.getRight();
@@ -1234,6 +1234,23 @@ public class SqlppExpressionToPlanTranslator extends LangExpressionToPlanTransla
         return new FieldBinding(new LiteralExpr(new StringLiteral(fieldName)), fieldValueExpr);
     }
 
+    /**
+     * Translates an expression on top of the given operator, for a caller that needs its value in a variable.
+     * The plan of a quantified expression or a subquery ends in an aggregate, so it must be nested in a subplan.
+     * Otherwise it would aggregate all the input tuples into one, instead of computing a value for each of them.
+     *
+     * @return the new top operator and the variable that holds the value of the expression
+     */
+    private Pair<ILogicalOperator, LogicalVariable> translateToVariable(Expression expr,
+            Mutable<ILogicalOperator> topOpRef) throws CompilationException {
+        if (expressionNeedsNoNesting(expr)) {
+            return expr.accept(this, topOpRef);
+        }
+        Pair<ILogicalExpression, Mutable<ILogicalOperator>> eo = langExprToAlgExpression(expr, topOpRef);
+        LogicalVariable var = ((VariableReferenceExpression) eo.getLeft()).getVariableReference();
+        return Pair.of(eo.getRight().getValue(), var);
+    }
+
     @Override
     protected boolean expressionNeedsNoNesting(Expression expr) throws CompilationException {
         return super.expressionNeedsNoNesting(expr) || (translateInAsOr && expr.getKind() == Kind.QUANTIFIED_EXPRESSION
@@ -1453,7 +1470,7 @@ public class SqlppExpressionToPlanTranslator extends LangExpressionToPlanTransla
             List<Expression> partExprList = winExpr.getPartitionList();
             partExprListOut = new ArrayList<>(partExprList.size());
             for (Expression partExpr : partExprList) {
-                Pair<ILogicalOperator, LogicalVariable> partExprResult = partExpr.accept(this, currentOpRef);
+                Pair<ILogicalOperator, LogicalVariable> partExprResult = translateToVariable(partExpr, currentOpRef);
                 VariableReferenceExpression partExprOut = new VariableReferenceExpression(partExprResult.getRight());
                 partExprOut.setSourceLocation(partExpr.getSourceLocation());
                 partExprListOut.add(new MutableObject<>(partExprOut));
@@ -1486,7 +1503,7 @@ public class SqlppExpressionToPlanTranslator extends LangExpressionToPlanTransla
                 Expression orderExpr = orderExprList.get(i);
                 OrderbyClause.OrderModifier orderModifier = orderModifierList.get(i);
                 OrderbyClause.NullOrderModifier nullOrderModifier = nullOrderModifierList.get(i);
-                Pair<ILogicalOperator, LogicalVariable> orderExprResult = orderExpr.accept(this, currentOpRef);
+                Pair<ILogicalOperator, LogicalVariable> orderExprResult = translateToVariable(orderExpr, currentOpRef);
                 VariableReferenceExpression orderExprOut = new VariableReferenceExpression(orderExprResult.getRight());
                 addOrderByExpression(orderExprListOut, orderExprOut, orderModifier, nullOrderModifier);
                 currentOpRef = new MutableObject<>(orderExprResult.getLeft());
@@ -1817,7 +1834,7 @@ public class SqlppExpressionToPlanTranslator extends LangExpressionToPlanTransla
         }
 
         if (postWinExpr != null) {
-            Pair<ILogicalOperator, LogicalVariable> postWinExprResult = postWinExpr.accept(this, currentOpRef);
+            Pair<ILogicalOperator, LogicalVariable> postWinExprResult = translateToVariable(postWinExpr, currentOpRef);
             currentOpRef = new MutableObject<>(postWinExprResult.getLeft());
             VariableReferenceExpression postWinVarRef = new VariableReferenceExpression(postWinExprResult.getRight());
             postWinVarRef.setSourceLocation(sourceLoc);
