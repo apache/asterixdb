@@ -766,7 +766,7 @@ public class QueryServiceRequestParameters {
 
     protected static String getParameter(JsonNode node, String parameter) {
         final JsonNode value = node.get(parameter);
-        return value != null ? value.asText() : null;
+        return value == null || value.isNull() ? null : value.asText();
     }
 
     protected static String toLower(String s) {
