@@ -15796,6 +15796,11 @@
   </test-group>
   <test-group name="union">
     <test-case FilePath="union">
+      <compilation-unit name="union_aggregate_shared_scan">
+        <output-dir compare="Text">union_aggregate_shared_scan</output-dir>
+      </compilation-unit>
+    </test-case>
+    <test-case FilePath="union">
       <compilation-unit name="union">
         <output-dir compare="Text">union</output-dir>
       </compilation-unit>
