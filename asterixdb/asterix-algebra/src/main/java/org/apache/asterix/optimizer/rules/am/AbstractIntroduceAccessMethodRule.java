@@ -1127,6 +1127,9 @@ public abstract class AbstractIntroduceAccessMethodRule implements IAlgebraicRew
             }
         }
         for (IOptimizableFuncExpr optFuncExpr : analysisCtx.getMatchedFuncExprs()) {
+            // The last match is a variable position in one expression. Left over from another expression, or from
+            // another access method, it can be out of bounds for this one.
+            subTree.setLastMatchedDataSourceVars(-1, -1);
             // Try to match variables from optFuncExpr to assigns or unnests.
             for (int assignOrUnnestIndex = 0; assignOrUnnestIndex < subTree.getAssignsAndUnnests()
                     .size(); assignOrUnnestIndex++) {

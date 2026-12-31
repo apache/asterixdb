@@ -1,0 +1,51 @@
+distribute result [$$40]
+-- DISTRIBUTE_RESULT  |PARTITIONED|
+  exchange
+  -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+    select ($$36) project: [$$40]
+    -- STREAM_SELECT  |PARTITIONED|
+      project ([$$40, $$36])
+      -- STREAM_PROJECT  |PARTITIONED|
+        subplan {
+                  aggregate [$$36] <- [non-empty-stream()] [cardinality: 0.0, doc-size: 0.0, op-cost: 0.0, total-cost: 0.0]
+                  -- AGGREGATE  |LOCAL|
+                    select (gt($$v, 1.0)) [cardinality: 0.0, doc-size: 0.0, op-cost: 0.0, total-cost: 0.0]
+                    -- STREAM_SELECT  |LOCAL|
+                      unnest $$v <- scan-collection($$44) project: [$$v] [cardinality: 0.0, doc-size: 0.0, op-cost: 0.0, total-cost: 0.0]
+                      -- UNNEST  |LOCAL|
+                        project ([$$44]) [cardinality: 0.0, doc-size: 0.0, op-cost: 0.0, total-cost: 0.0]
+                        -- STREAM_PROJECT  |LOCAL|
+                          nested tuple source [cardinality: 0.0, doc-size: 0.0, op-cost: 0.0, total-cost: 0.0]
+                          -- NESTED_TUPLE_SOURCE  |LOCAL|
+               }
+        -- SUBPLAN  |PARTITIONED|
+          select (and(ge($$t.getField("d").getField("y"), $$t.getField("z")), gt($$t.getField("a"), 0))) project: [$$40, $$44]
+          -- STREAM_SELECT  |PARTITIONED|
+            assign [$$44] <- [$$t.getField("c")]
+            -- ASSIGN  |PARTITIONED|
+              exchange
+              -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+                unnest-map [$$40, $$t] <- index-search("ds1", 0, "Default", "test", "ds1", false, false, 1, $$48, 1, $$48, true, true, true)
+                -- BTREE_SEARCH  |PARTITIONED|
+                  exchange
+                  -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+                    distinct ([$$48])
+                    -- PRE_SORTED_DISTINCT_BY  |PARTITIONED|
+                      exchange
+                      -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+                        order (ASC, $$48)
+                        -- STABLE_SORT [$$48(ASC)]  |PARTITIONED|
+                          exchange
+                          -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+                            project ([$$48])
+                            -- STREAM_PROJECT  |PARTITIONED|
+                              exchange
+                              -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+                                unnest-map [$$47, $$48] <- index-search("ds1_c", 0, "Default", "test", "ds1", false, false, 1, $$46, 0, true, true, false)
+                                -- BTREE_SEARCH  |PARTITIONED|
+                                  exchange
+                                  -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+                                    assign [$$46] <- [1.0]
+                                    -- ASSIGN  |PARTITIONED|
+                                      empty-tuple-source
+                                      -- EMPTY_TUPLE_SOURCE  |PARTITIONED|
