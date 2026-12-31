@@ -27,9 +27,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
+import org.apache.asterix.column.filter.NoOpColumnFilterEvaluatorFactory;
 import org.apache.asterix.column.filter.range.IColumnRangeFilterEvaluatorFactory;
 import org.apache.asterix.column.filter.range.evaluator.ORColumnFilterEvaluatorFactory;
+import org.apache.asterix.om.base.ABoolean;
 import org.apache.asterix.om.base.AInt64;
+import org.apache.asterix.om.base.AMissing;
+import org.apache.asterix.om.base.ANull;
 import org.apache.asterix.om.base.AString;
 import org.apache.asterix.om.base.IAObject;
 import org.apache.asterix.om.constants.AsterixConstantValue;
@@ -78,6 +82,25 @@ public class ColumnRangeFilterBuilderTest {
         serializer.join();
         if (failure.get() != null) {
             throw new AssertionError("the range filter of a 20,000-way OR does not serialize", failure.get());
+        }
+    }
+
+    /**
+     * A constant operand (e.g., the NULL in {@code a > 0 AND NULL}) has no range to check, so it filters nothing.
+     */
+    @Test
+    public void constantOperandFiltersNothing() {
+        ILogicalExpression compare = call(AlgebricksBuiltinFunctions.GT, fieldA(), constant(new AInt64(0)));
+        for (IAObject value : new IAObject[] { ANull.NULL, AMissing.MISSING, ABoolean.FALSE }) {
+            for (FunctionIdentifier fid : new FunctionIdentifier[] { AlgebricksBuiltinFunctions.AND,
+                    AlgebricksBuiltinFunctions.OR }) {
+                String op = AlgebricksBuiltinFunctions.AND.equals(fid) ? "&&" : "||";
+                Assert.assertEquals(build(compare) + " " + op + " TRUE",
+                        build(call(fid, compare, constant(value))).toString());
+                Assert.assertEquals("TRUE " + op + " " + build(compare),
+                        build(call(fid, constant(value), compare)).toString());
+            }
+            Assert.assertSame(NoOpColumnFilterEvaluatorFactory.INSTANCE, build(constant(value)));
         }
     }
 

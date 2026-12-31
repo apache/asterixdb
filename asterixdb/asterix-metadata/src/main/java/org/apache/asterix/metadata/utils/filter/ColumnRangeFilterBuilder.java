@@ -72,6 +72,10 @@ public class ColumnRangeFilterBuilder {
 
     private IColumnRangeFilterEvaluatorFactory createEvaluator(Map<ILogicalExpression, ARecordType> filterPaths,
             ILogicalExpression filterExpression) {
+        if (isConstant(filterExpression)) {
+            // An operand of AND/OR that has no range to check (e.g., NULL). Leave it to the SELECT.
+            return NoOpColumnFilterEvaluatorFactory.INSTANCE;
+        }
         AbstractFunctionCallExpression funcExpr = (AbstractFunctionCallExpression) filterExpression;
 
         if (isFilterPath(funcExpr) || isNot(funcExpr)) {
