@@ -192,7 +192,8 @@ public final class ParallelCacher implements IParallelCacher {
     public synchronized void add(Collection<FileReference> files) {
         LOGGER.info("Uncache {}", files);
         // We only can 'uncache' data files
-        uncachedDataFiles.putAll(getFiles(files, DATA_FILTER));
+        // a file still waiting to be downloaded may be partial locally, so its size is the one already known
+        getFiles(files, DATA_FILTER).forEach(uncachedDataFiles::putIfAbsent);
     }
 
     @Override
@@ -263,6 +264,10 @@ public final class ParallelCacher implements IParallelCacher {
 
     private static void createEmptyFiles(Set<FileReference> toCreate) throws HyracksDataException {
         for (FileReference fileReference : toCreate) {
+            // an earlier attempt that failed part way leaves files behind
+            if (fileReference.getFile().exists()) {
+                IoUtil.delete(fileReference);
+            }
             IoUtil.create(fileReference);
             try (RandomAccessFile raf = new RandomAccessFile(fileReference.getAbsolutePath(), "rw")) {
                 raf.setLength(((UncachedFileReference) fileReference).getSize());
