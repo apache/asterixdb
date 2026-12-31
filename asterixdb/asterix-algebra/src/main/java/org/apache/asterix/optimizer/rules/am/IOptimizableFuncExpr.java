@@ -40,9 +40,38 @@ public interface IOptimizableFuncExpr {
 
     public LogicalVariable getLogicalVar(int index);
 
-    public void setLogicalExpr(int index, ILogicalExpression logExpr);
+    /**
+     * Sets the expression that {@link #getMatchedExprContainingVar(int)} returns.
+     *
+     * @param varIndex the index of the logical variable
+     * @param expr the value of {@link #getExprRefContainingVar(int)}, or the last function call on the field path
+     */
+    public void setMatchedExprContainingVar(int varIndex, ILogicalExpression expr);
 
-    public ILogicalExpression getLogicalExpr(int index);
+    /**
+     * Returns the expression that contains a logical variable, once the variable has been matched to the operator that
+     * produces it. The expression is set before the field path is resolved, so a non-null value does not mean that a
+     * field was found. For example, for {@code 5 >= $x}:
+     * <pre>{@code
+     * Simple field: returns $x, and the field is [a]
+     *   $x <- $t.getField("a")
+     *
+     * Nested field, resolved: returns $x, and the field is [a, b]
+     *   $x <- $y.getField("b")
+     *   $y <- $t.getField("a")
+     *
+     * Nested field, not resolved: returns $x, but no field is found because $y is not a field access
+     *   $x <- $y.getField("b")
+     *   $y <- object-remove($t, "c")
+     * }</pre>
+     * If the field path goes through a function call, such as {@code $y <- get-item($z, 0)} where $z is a field, that
+     * call is returned instead of $x.
+     *
+     * @param varIndex the index of the logical variable
+     *
+     * @return the expression, or null if the variable has not been matched
+     */
+    public ILogicalExpression getMatchedExprContainingVar(int varIndex);
 
     public void setFieldName(int index, List<String> fieldName, int fieldSource);
 
@@ -87,11 +116,12 @@ public interface IOptimizableFuncExpr {
     List<AbstractFunctionCallExpression> getStepsExprs(int index);
 
     /**
-     * Returns the argument expression from which the logical variable is originating in the optimizable function.
+     * Returns the reference to the argument of the optimizable function that contains a logical variable. The argument
+     * is the variable itself or a function call on it.
      *
-     * @param index the index of the logical variable for which to return the expression argument
+     * @param varIndex the index of the logical variable, which is not the position of the argument in the function
      *
-     * @return the argument expression
+     * @return the reference to the argument, which is available whether or not the variable has been matched
      */
-    Mutable<ILogicalExpression> getArgument(int index);
+    Mutable<ILogicalExpression> getExprRefContainingVar(int varIndex);
 }

@@ -1,0 +1,32 @@
+distribute result [$$t]
+-- DISTRIBUTE_RESULT  |PARTITIONED|
+  exchange
+  -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+    select (and(lt(2.5, $$20), ge(7.5, $$20))) project: [$$t]
+    -- STREAM_SELECT  |PARTITIONED|
+      assign [$$20] <- [$$t.getField(1)]
+      -- ASSIGN  |PARTITIONED|
+        project ([$$t])
+        -- STREAM_PROJECT  |PARTITIONED|
+          exchange
+          -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+            unnest-map [$$21, $$t] <- index-search("ds", 0, "Default", "test", "ds", false, false, 1, $$25, 1, $$25, true, true, true)
+            -- BTREE_SEARCH  |PARTITIONED|
+              exchange
+              -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+                order (ASC, $$25)
+                -- STABLE_SORT [$$25(ASC)]  |PARTITIONED|
+                  exchange
+                  -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+                    project ([$$25])
+                    -- STREAM_PROJECT  |PARTITIONED|
+                      exchange
+                      -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+                        unnest-map [$$24, $$25] <- index-search("idx_d", 0, "Default", "test", "ds", false, false, 1, $$22, 1, $$23, false, true, false)
+                        -- BTREE_SEARCH  |PARTITIONED|
+                          exchange
+                          -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+                            assign [$$22, $$23] <- [2, 7]
+                            -- ASSIGN  |PARTITIONED|
+                              empty-tuple-source
+                              -- EMPTY_TUPLE_SOURCE  |PARTITIONED|

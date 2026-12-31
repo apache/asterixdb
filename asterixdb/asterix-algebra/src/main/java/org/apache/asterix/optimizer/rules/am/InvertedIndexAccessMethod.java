@@ -1127,7 +1127,7 @@ public class InvertedIndexAccessMethod implements IAccessMethod {
             if (targetVar == null) {
                 continue;
             }
-            return isJaccardFuncCompatible(optFuncExpr.getArgument(i).getValue(),
+            return isJaccardFuncCompatible(optFuncExpr.getExprRefContainingVar(i).getValue(),
                     optFuncExpr.getFieldType(i).getTypeTag(), index.getIndexType());
         }
 

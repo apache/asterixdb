@@ -37,7 +37,7 @@ public class OptimizableFuncExpr implements IOptimizableFuncExpr {
     protected final LogicalVariable[] logicalVars;
     protected final LogicalVariable[] sourceVars;
     protected final int[] logicalVarsExprsIndexes;
-    protected final ILogicalExpression[] logicalExprs;
+    protected final ILogicalExpression[] matchedExprsContainingVars;
     protected final List<List<AbstractFunctionCallExpression>> stepsExprs; // all the transformations of a logical var
     protected final List<List<String>> fieldNames;
     protected final int[] fieldSources;
@@ -53,7 +53,7 @@ public class OptimizableFuncExpr implements IOptimizableFuncExpr {
         this.logicalVars = logicalVars;
         this.logicalVarsExprsIndexes = logicalVarsExprsIndexes;
         this.sourceVars = new LogicalVariable[logicalVars.length];
-        this.logicalExprs = new ILogicalExpression[logicalVars.length];
+        this.matchedExprsContainingVars = new ILogicalExpression[logicalVars.length];
         this.constantExpressionTypes = constantExpressionTypes;
         this.constantExpressions = constantExpressions;
         this.fieldSources = new int[logicalVars.length];
@@ -81,7 +81,7 @@ public class OptimizableFuncExpr implements IOptimizableFuncExpr {
         this.funcExpr = funcExpr;
         this.logicalVars = new LogicalVariable[] { logicalVar };
         this.sourceVars = new LogicalVariable[1];
-        this.logicalExprs = new ILogicalExpression[1];
+        this.matchedExprsContainingVars = new ILogicalExpression[1];
         this.constantExpressions = new ILogicalExpression[] { constantExpression };
         this.constantExpressionTypes = new IAType[] { constantExpressionType };
         this.fieldSources = new int[logicalVars.length];
@@ -124,13 +124,13 @@ public class OptimizableFuncExpr implements IOptimizableFuncExpr {
     }
 
     @Override
-    public void setLogicalExpr(int index, ILogicalExpression logExpr) {
-        logicalExprs[index] = logExpr;
+    public void setMatchedExprContainingVar(int varIndex, ILogicalExpression expr) {
+        matchedExprsContainingVars[varIndex] = expr;
     }
 
     @Override
-    public ILogicalExpression getLogicalExpr(int index) {
-        return logicalExprs[index];
+    public ILogicalExpression getMatchedExprContainingVar(int varIndex) {
+        return matchedExprsContainingVars[varIndex];
     }
 
     @Override
@@ -180,8 +180,8 @@ public class OptimizableFuncExpr implements IOptimizableFuncExpr {
     }
 
     @Override
-    public Mutable<ILogicalExpression> getArgument(int index) {
-        return funcExpr.getArguments().get(logicalVarsExprsIndexes[index]);
+    public Mutable<ILogicalExpression> getExprRefContainingVar(int varIndex) {
+        return funcExpr.getArguments().get(logicalVarsExprsIndexes[varIndex]);
     }
 
     @Override
