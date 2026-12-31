@@ -80,7 +80,10 @@ public class PartitionManager {
 
     public synchronized void registerPartition(PartitionId pid, CcId ccId, TaskAttemptId taId, IPartition partition,
             PartitionState state, boolean updateToCC) throws HyracksDataException {
-        if (!partition.isReusable() && failedJobsCache.getIfPresent(pid.getJobId()) != null) {
+        // the cache entry may expire while the job still has tasks, so ask the joblet too; the joblet alone is not
+        // enough, as it learns of the failure after we do
+        if (!partition.isReusable() && (failedJobsCache.getIfPresent(pid.getJobId()) != null
+                || partition.getTaskContext().getJobletContext().isFailed())) {
             // the job's requests are being turned away, so the task would wait for one that never comes
             throw HyracksDataException.create(ErrorCode.TASK_ABORTED, taId);
         }

@@ -109,7 +109,7 @@ public class Joblet implements IHyracksJobletContext, ICounterContext {
 
     private final AtomicLong memoryAllocation;
 
-    private JobStatus cleanupStatus;
+    private volatile JobStatus cleanupStatus;
 
     private boolean cleanupPending;
 
@@ -203,6 +203,11 @@ public class Joblet implements IHyracksJobletContext, ICounterContext {
     @Override
     public JobKind getJobKind() {
         return jobKind;
+    }
+
+    @Override
+    public boolean isFailed() {
+        return cleanupStatus == JobStatus.FAILURE;
     }
 
     public void addTask(Task task) {

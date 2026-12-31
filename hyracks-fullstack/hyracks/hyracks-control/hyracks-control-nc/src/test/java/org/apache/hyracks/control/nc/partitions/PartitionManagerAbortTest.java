@@ -35,6 +35,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 
+import org.apache.hyracks.api.application.INCServiceContext;
 import org.apache.hyracks.api.channels.IInputChannel;
 import org.apache.hyracks.api.channels.IInputChannelMonitor;
 import org.apache.hyracks.api.comm.NetworkAddress;
@@ -47,11 +48,16 @@ import org.apache.hyracks.api.dataflow.TaskAttemptId;
 import org.apache.hyracks.api.dataflow.TaskId;
 import org.apache.hyracks.api.exceptions.ErrorCode;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
+import org.apache.hyracks.api.job.ActivityClusterGraph;
 import org.apache.hyracks.api.job.JobId;
+import org.apache.hyracks.api.job.JobKind;
 import org.apache.hyracks.api.job.JobStatus;
 import org.apache.hyracks.api.partitions.PartitionId;
+import org.apache.hyracks.api.resources.memory.IFrameProfiler;
 import org.apache.hyracks.comm.channels.NetworkInputChannel;
+import org.apache.hyracks.control.nc.Joblet;
 import org.apache.hyracks.control.nc.NodeControllerService;
+import org.apache.hyracks.control.nc.Task;
 import org.apache.hyracks.control.nc.net.NetworkManager;
 import org.apache.hyracks.ipc.sockets.PlainSocketChannelFactory;
 import org.apache.hyracks.net.protocols.muxdemux.AbstractChannelWriteInterface;
@@ -208,6 +214,27 @@ public class PartitionManagerAbortTest {
         }
     }
 
+    @Test(timeout = TIMEOUT_MS)
+    public void openingAPartitionFailsWhileTheFailedJobStillHasTasks() {
+        INCServiceContext serviceCtx = mock(INCServiceContext.class);
+        when(serviceCtx.getFrameProfiler()).thenReturn(IFrameProfiler.NOOP_FRAME_PROFILER);
+        Joblet joblet = new Joblet(mock(NodeControllerService.class), null, JOB, serviceCtx,
+                mock(ActivityClusterGraph.class), null, 0, null, JobKind.USER_QUERY);
+        TaskAttemptId taId = taskAttemptId();
+        Task task = mock(Task.class);
+        when(task.getTaskAttemptId()).thenReturn(taId);
+        when(task.getJobletContext()).thenReturn(joblet);
+        joblet.addTask(task);
+        // the partition manager is not told of the failure, as if it had been long enough ago to be forgotten
+        joblet.cleanup(JobStatus.FAILURE);
+        try {
+            new PipelinedPartition(task, producer, partitionId(JOB), taId).open();
+            Assert.fail("expected the open to fail");
+        } catch (HyracksDataException e) {
+            Assert.assertTrue(e.toString(), e.matches(ErrorCode.TASK_ABORTED));
+        }
+    }
+
     private NetworkManager startNetwork(PartitionManager partitionManager) throws Exception {
         NetworkManager net = new NetworkManager("127.0.0.1", 0, partitionManager, 1, 1, null, 0,
                 FullFrameChannelInterfaceFactory.INSTANCE, PlainSocketChannelFactory.INSTANCE, executor);
@@ -228,8 +255,11 @@ public class PartitionManagerAbortTest {
     }
 
     private PipelinedPartition partition(JobId jobId) {
-        TaskAttemptId taId = new TaskAttemptId(new TaskId(new ActivityId(new OperatorDescriptorId(0), 0), 0), 0);
-        return new PipelinedPartition(taskContext(jobId), producer, partitionId(jobId), taId);
+        return new PipelinedPartition(taskContext(jobId), producer, partitionId(jobId), taskAttemptId());
+    }
+
+    private static TaskAttemptId taskAttemptId() {
+        return new TaskAttemptId(new TaskId(new ActivityId(new OperatorDescriptorId(0), 0), 0), 0);
     }
 
     private static PartitionId partitionId(JobId jobId) {
