@@ -51,11 +51,13 @@ import org.apache.commons.lang3.mutable.Mutable;
 import org.apache.hyracks.algebricks.common.exceptions.AlgebricksException;
 import org.apache.hyracks.algebricks.core.algebra.base.ILogicalExpression;
 import org.apache.hyracks.algebricks.core.algebra.base.ILogicalOperator;
+import org.apache.hyracks.algebricks.core.algebra.base.ILogicalPlan;
 import org.apache.hyracks.algebricks.core.algebra.base.IOptimizationContext;
 import org.apache.hyracks.algebricks.core.algebra.base.LogicalExpressionTag;
 import org.apache.hyracks.algebricks.core.algebra.base.LogicalOperatorTag;
 import org.apache.hyracks.algebricks.core.algebra.base.LogicalVariable;
 import org.apache.hyracks.algebricks.core.algebra.expressions.AbstractFunctionCallExpression;
+import org.apache.hyracks.algebricks.core.algebra.operators.logical.AbstractOperatorWithNestedPlans;
 import org.apache.hyracks.algebricks.core.algebra.operators.logical.visitors.VariableUtilities;
 
 abstract class AbstractFilterPushdownProcessor extends AbstractPushdownProcessor {
@@ -267,7 +269,8 @@ abstract class AbstractFilterPushdownProcessor extends AbstractPushdownProcessor
 
         // Do not push selects in sub-plan now. They will be pushed later on
         boolean inSubplan = useDescriptor.inSubplan();
-        if (inSubplan && useOperator.getOperatorTag() == LogicalOperatorTag.SELECT) {
+        if (inSubplan && useOperator.getOperatorTag() == LogicalOperatorTag.SELECT
+                && !isBelowInnerAggregate(useDescriptor.getSubplanOperator(), useOperator)) {
             ILogicalOperator subplanOp = useDescriptor.getSubplanOperator();
             List<UseDescriptor> selects = subplanSelects.get(subplanOp);
             if (selects == null) {
@@ -280,6 +283,51 @@ abstract class AbstractFilterPushdownProcessor extends AbstractPushdownProcessor
 
         // Finally, push down if not in subplan
         return !inSubplan;
+    }
+
+    /**
+     * Checks whether a subplan's SELECT is below an aggregate other than the one that produces the subplan's result.
+     * Example:
+     * <p>
+     * ... subplan
+     * ... ... aggregate [$$26] <- [non-empty-stream()]
+     * ... ... select (eq($$25, 0))
+     * ... ... aggregate [$$25] <- [agg-sql-count(1)]
+     * ... ... select (SOME_CONDITION)
+     * <p>
+     * Such a SELECT cannot stand for the subplan's result. The inner aggregate returns a value even when no item
+     * satisfies SOME_CONDITION, and the result could be TRUE for that value.
+     *
+     * @param subplanOp operator with the nested plans that contain the SELECT
+     * @param selectOp  the SELECT to look for
+     * @return true if the SELECT is below an inner aggregate, false otherwise
+     */
+    private static boolean isBelowInnerAggregate(ILogicalOperator subplanOp, ILogicalOperator selectOp) {
+        for (ILogicalPlan plan : ((AbstractOperatorWithNestedPlans) subplanOp).getNestedPlans()) {
+            for (Mutable<ILogicalOperator> root : plan.getRoots()) {
+                if (countAggregatesAbove(root.getValue(), selectOp, 0) > 1) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * @return the number of aggregates between 'op' (inclusive) and 'selectOp', or -1 if 'selectOp' is not found
+     */
+    private static int countAggregatesAbove(ILogicalOperator op, ILogicalOperator selectOp, int count) {
+        if (op == selectOp) {
+            return count;
+        }
+        int newCount = op.getOperatorTag() == LogicalOperatorTag.AGGREGATE ? count + 1 : count;
+        for (Mutable<ILogicalOperator> input : op.getInputs()) {
+            int found = countAggregatesAbove(input.getValue(), selectOp, newCount);
+            if (found >= 0) {
+                return found;
+            }
+        }
+        return -1;
     }
 
     private boolean inlineAndPushdownFilter(UseDescriptor useDescriptor, ScanDefineDescriptor scanDefineDescriptor)
