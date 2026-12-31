@@ -17,6 +17,7 @@
  * under the License.
  */
 
-/* a value that is not a number is skipped without a warning, as MEDIAN does */
+/* a value that is not a number is skipped, with one warning, as SUM does */
+// param max-warnings:json=10
 
 SELECT VALUE approx_percentile(v, 0.5) FROM [1, "a", 3, "b", 2] AS v;

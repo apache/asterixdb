@@ -55,4 +55,11 @@ public class ScalarSqlKllSketchAggregateDescriptor extends AbstractScalarAggrega
     public FunctionIdentifier getIdentifier() {
         return BuiltinFunctions.SCALAR_SQL_KLL_SKETCH;
     }
+
+    // array_approx_percentile(x, q) is rewritten to array-kll-percentile(sql-kll-sketch(x), q), so mapping this
+    // function's name to array-kll-sketch, as the superclass does for sql-X, would name a function nobody called
+    @Override
+    protected FunctionIdentifier getCalledIdentifier() {
+        return BuiltinFunctions.ARRAY_APPROX_PERCENTILE;
+    }
 }
