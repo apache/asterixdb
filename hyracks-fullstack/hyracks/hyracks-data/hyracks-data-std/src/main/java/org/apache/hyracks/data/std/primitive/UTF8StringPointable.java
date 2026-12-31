@@ -334,77 +334,71 @@ public final class UTF8StringPointable extends AbstractPointable implements IHas
         final int srcStart = src.getMetaDataLength();
         int codePointCount = 0;
         int c1 = startMatchPos; // index in bytes for src
-        int j = 0; // index for patternChars
-
+        int j = 0; // number of pattern chars currently matched
         boolean prevHigh = false;
-
-        int[] ringBytes = new int[patternChars.length + 1];
-        int[] ringCPs = new int[patternChars.length + 1];
-        int ringIdx = 0;
 
         while (c1 < srcUtfLen) {
             char ch1 = src.charAt(srcStart + c1);
             char matchCh1 = (ignoreCase && !Character.isHighSurrogate(ch1) && !Character.isLowSurrogate(ch1))
                     ? Character.toLowerCase(ch1) : ch1;
 
-            if (j == 0) {
-                ringBytes[ringIdx % ringBytes.length] = c1;
-                ringCPs[ringIdx % ringCPs.length] = codePointCount;
+            while (j > 0 && matchCh1 != patternChars[j]) {
+                j = lps[j - 1];
             }
-
             if (matchCh1 == patternChars[j]) {
                 j++;
-                int size = src.charSize(srcStart + c1);
-                c1 += size;
+            }
+            c1 += src.charSize(srcStart + c1);
 
-                if (!resultInByte) {
-                    if (Character.isHighSurrogate(ch1)) {
-                        prevHigh = true;
-                    } else if (Character.isLowSurrogate(ch1)) {
-                        if (prevHigh) {
-                            codePointCount++;
-                            prevHigh = false;
-                        } else {
-                            throw HyracksDataException.create(INVALID_STRING_UNICODE,
-                                    LOW_SURROGATE_WITHOUT_HIGH_SURROGATE);
-                        }
-                    } else {
-                        codePointCount++;
+            if (!resultInByte) {
+                if (Character.isHighSurrogate(ch1)) {
+                    prevHigh = true;
+                } else if (Character.isLowSurrogate(ch1)) {
+                    if (!prevHigh) {
+                        throw HyracksDataException.create(INVALID_STRING_UNICODE, LOW_SURROGATE_WITHOUT_HIGH_SURROGATE);
                     }
-                }
-
-                if (j == patternChars.length) {
-                    if (!resultInByte && prevHigh) {
-                        throw HyracksDataException.create(INVALID_STRING_UNICODE, HIGH_SURROGATE_WITHOUT_LOW_SURROGATE);
-                    }
-                    return resultInByte ? ringBytes[ringIdx % ringBytes.length] : ringCPs[ringIdx % ringCPs.length];
-                }
-            } else {
-                if (j != 0) {
-                    j = lps[j - 1];
-                    ringIdx++;
+                    prevHigh = false;
+                    codePointCount++;
                 } else {
-                    int size = src.charSize(srcStart + c1);
-                    c1 += size;
-                    if (!resultInByte) {
-                        if (Character.isHighSurrogate(ch1)) {
-                            prevHigh = true;
-                        } else if (Character.isLowSurrogate(ch1)) {
-                            if (prevHigh) {
-                                codePointCount++;
-                                prevHigh = false;
-                            } else {
-                                throw HyracksDataException.create(INVALID_STRING_UNICODE,
-                                        LOW_SURROGATE_WITHOUT_HIGH_SURROGATE);
-                            }
-                        } else {
-                            codePointCount++;
-                        }
-                    }
+                    codePointCount++;
                 }
+            }
+
+            if (j == patternChars.length) {
+                if (resultInByte) {
+                    return matchStartInBytes(src, c1, j);
+                }
+                if (prevHigh) {
+                    throw HyracksDataException.create(INVALID_STRING_UNICODE, HIGH_SURROGATE_WITHOUT_LOW_SURROGATE);
+                }
+                return codePointCount - countCodePoints(patternChars);
             }
         }
         return -1;
+    }
+
+    // Steps back numChars chars from matchEnd. The byte length of the pattern can't be used for this because, when
+    // ignoring case, the matched text may be encoded in a different number of bytes than the pattern.
+    private static int matchStartInBytes(UTF8StringPointable src, int matchEnd, int numChars) {
+        final int base = src.getCharStartOffset();
+        int pos = matchEnd;
+        for (int i = 0; i < numChars; i++) {
+            do {
+                pos--;
+            } while (!UTF8StringUtil.isCharStart(src.bytes, base + pos));
+        }
+        return pos;
+    }
+
+    // A surrogate pair is counted once, at its low surrogate, the same way kmpMatch() counts the source.
+    private static int countCodePoints(char[] chars) {
+        int count = 0;
+        for (char ch : chars) {
+            if (!Character.isHighSurrogate(ch)) {
+                count++;
+            }
+        }
+        return count;
     }
 
     public boolean contains(UTF8StringPointable pattern, boolean ignoreCase) throws HyracksDataException {

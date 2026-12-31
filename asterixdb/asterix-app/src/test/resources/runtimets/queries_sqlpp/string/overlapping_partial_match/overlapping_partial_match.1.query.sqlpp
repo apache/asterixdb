@@ -1,0 +1,37 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+// The text right before each match is itself a prefix of the search string
+select value t from
+[
+  [ 0, replace("x--->y", "-->", "=") ],
+  [ 1, replace("+49000123", "00123", "X") ],
+  [ 2, replace("a-->b--->c", "-->", "=") ],
+  [ 3, replace("a--->b--->c--->d", "-->", "=", 2) ],
+  [ 4, split("x--->y", "-->") ],
+  [ 5, split("a-->b--->c", "-->") ],
+  [ 6, position("x--->y", "-->") ],
+  [ 7, position1("x--->y", "-->") ],
+  [ 8, position("+49000123", "00123") ],
+  [ 9, position("😀😀😁", "😀😁") ],
+  [ 10, substring_before("x--->y", "-->") ],
+  [ 11, substring_after("x--->y", "-->") ],
+  [ 12, contains("x--->y", "-->") ]
+] t
+order by t[0];

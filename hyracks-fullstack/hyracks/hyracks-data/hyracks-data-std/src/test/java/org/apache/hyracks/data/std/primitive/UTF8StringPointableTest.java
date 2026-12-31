@@ -29,6 +29,7 @@ import static org.junit.Assert.assertTrue;
 
 import java.io.IOException;
 import java.util.Arrays;
+import java.util.Random;
 
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.data.std.util.GrowableArray;
@@ -81,6 +82,132 @@ public class UTF8StringPointableTest {
         assertTrue(findReturnPosIgnoreCase("hello WORLD", "world") >= 0);
         assertTrue(findReturnPosIgnoreCase("hello WORLD", "WOrLd") >= 0);
         assertEquals(-1, findReturnPosIgnoreCase("hello WORLD", "XYZ"));
+    }
+
+    @Test
+    public void testFindOverlappingPartialMatch() throws Exception {
+        assertFind(2, 2, "x--->y", "-->", false);
+        assertFind(4, 4, "+49000123", "00123", false);
+        assertFind(2, 2, "ababac", "abac", false);
+        // falls back repeatedly before the match completes
+        assertFind(3, 3, "aaaaab", "aab", false);
+        // the partial match overlapping the real one ends inside a surrogate pair
+        assertFind(6, 1, "😀😀😁", "😀😁", false);
+        assertFind(4, 2, "éééx", "éx", false);
+        // U+212A (Kelvin sign) lower-cases to 'k' but takes 3 bytes, so the match and the pattern differ in length
+        assertFind(3, 1, "\u212A\u212Akx", "KKX", true);
+        assertFind(1, 1, "kk\u212Ax", "\u212Akx", true);
+        assertFind(-1, -1, "x--->y", "-->z", false);
+    }
+
+    @Test
+    public void testFindOverlappingPartialMatchWithOffset() throws Exception {
+        UTF8StringPointable src = generateUTF8Pointable("a-->b--->c");
+        UTF8StringPointable pattern = generateUTF8Pointable("-->");
+        assertEquals(1, UTF8StringPointable.find(src, pattern, false, 0));
+        assertEquals(6, UTF8StringPointable.find(src, pattern, false, 4));
+        assertEquals(2, UTF8StringPointable.findInCodePoint(src, pattern, false, 4));
+    }
+
+    @Test
+    public void testFindMatchesNaiveSearch() throws Exception {
+        // Small alphabets make overlapping partial matches frequent. They mix encoded lengths, surrogate pairs that
+        // share a high surrogate, and characters whose lower case is encoded in a different number of bytes.
+        String[][] alphabets = { { "a", "b" }, { "-", "é", "€", "😀", "😁" }, { "k", "K", "\u212A", "i", "\u0130" } };
+        Random random = new Random(3715);
+        for (int i = 0; i < 100_000; i++) {
+            String[] alphabet = alphabets[random.nextInt(alphabets.length)];
+            String prefix = randomString(random, alphabet, random.nextInt(4));
+            String src = randomString(random, alphabet, random.nextInt(14));
+            String pattern = randomString(random, alphabet, 1 + random.nextInt(5));
+            boolean ignoreCase = random.nextBoolean();
+
+            int expected = naiveFind(src, pattern, ignoreCase);
+            int startMatch = utf8Length(prefix);
+            int expectedBytes = expected < 0 ? -1 : startMatch + utf8Length(src.substring(0, expected));
+            int expectedCodePoints = expected < 0 ? -1 : src.codePointCount(0, expected);
+
+            UTF8StringPointable srcPtr = generateUTF8Pointable(prefix + src);
+            UTF8StringPointable patternPtr = generateUTF8Pointable(pattern);
+            String message =
+                    "prefix=" + prefix + ", src=" + src + ", pattern=" + pattern + ", ignoreCase=" + ignoreCase;
+            assertEquals(message, expectedBytes, UTF8StringPointable.find(srcPtr, patternPtr, ignoreCase, startMatch));
+            assertEquals(message, expectedCodePoints,
+                    UTF8StringPointable.findInCodePoint(srcPtr, patternPtr, ignoreCase, startMatch));
+        }
+    }
+
+    private static void assertFind(int expectedBytes, int expectedCodePoints, String src, String pattern,
+            boolean ignoreCase) throws Exception {
+        UTF8StringPointable srcPtr = generateUTF8Pointable(src);
+        UTF8StringPointable patternPtr = generateUTF8Pointable(pattern);
+        assertEquals(expectedBytes, UTF8StringPointable.find(srcPtr, patternPtr, ignoreCase));
+        assertEquals(expectedCodePoints, UTF8StringPointable.findInCodePoint(srcPtr, patternPtr, ignoreCase));
+    }
+
+    private static String randomString(Random random, String[] alphabet, int length) {
+        StringBuilder builder = new StringBuilder();
+        for (int i = 0; i < length; i++) {
+            builder.append(alphabet[random.nextInt(alphabet.length)]);
+        }
+        return builder.toString();
+    }
+
+    private static int utf8Length(String string) {
+        return generateUTF8Pointable(string).getUTF8Length();
+    }
+
+    private static int naiveFind(String src, String pattern, boolean ignoreCase) {
+        for (int start = 0; start + pattern.length() <= src.length(); start++) {
+            int matched = 0;
+            while (matched < pattern.length()
+                    && charEquals(src.charAt(start + matched), pattern.charAt(matched), ignoreCase)) {
+                matched++;
+            }
+            if (matched == pattern.length()) {
+                return start;
+            }
+        }
+        return -1;
+    }
+
+    private static boolean charEquals(char left, char right, boolean ignoreCase) {
+        return left == right || ignoreCase && Character.toLowerCase(left) == Character.toLowerCase(right);
+    }
+
+    @Test
+    public void testFindAndReplaceOverlappingPartialMatch() throws Exception {
+        assertEquals("x-=y", findAndReplace("x--->y", "-->", "=", -1));
+        assertEquals("+490X", findAndReplace("+49000123", "00123", "X", -1));
+        assertEquals("a=b-=c", findAndReplace("a-->b--->c", "-->", "=", -1));
+        assertEquals("a-=b-=c--->d", findAndReplace("a--->b--->c--->d", "-->", "=", 2));
+    }
+
+    private static String findAndReplace(String src, String search, String replace, int limit) throws Exception {
+        GrowableArray storage = new GrowableArray();
+        assertTrue(generateUTF8Pointable(src).findAndReplace(generateUTF8Pointable(search),
+                generateUTF8Pointable(replace), limit, new UTF8StringBuilder(), storage));
+        UTF8StringPointable result = new UTF8StringPointable();
+        result.set(storage.getByteArray(), 0, storage.getLength());
+        return result.toString();
+    }
+
+    @Test
+    public void testSubstrOverlappingPartialMatch() throws Exception {
+        UTF8StringPointable src = generateUTF8Pointable("x--->y");
+        UTF8StringPointable pattern = generateUTF8Pointable("-->");
+        UTF8StringBuilder builder = new UTF8StringBuilder();
+        GrowableArray storage = new GrowableArray();
+        UTF8StringPointable result = new UTF8StringPointable();
+
+        src.substrBefore(pattern, builder, storage);
+        result.set(storage.getByteArray(), 0, storage.getLength());
+        assertEquals("x-", result.toString());
+
+        storage.reset();
+        src.substrAfter(pattern, builder, storage);
+        result.set(storage.getByteArray(), 0, storage.getLength());
+        assertEquals("y", result.toString());
     }
 
     private int findReturnPos(String srcStr, String patternStr) throws Exception {
