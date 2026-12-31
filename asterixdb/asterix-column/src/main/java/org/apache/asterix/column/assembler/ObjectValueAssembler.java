@@ -135,8 +135,11 @@ public class ObjectValueAssembler extends AbstractNestedValueAssembler {
         int fieldIndex = value.getFieldIndex();
         if (fieldIndex >= 0) {
             recordBuilder.addField(fieldIndex, fieldValue);
-        } else {
+        } else if (value.getFieldName() != null) {
             recordBuilder.addField(value.getFieldName(), fieldValue);
+        } else {
+            // Read only to show whether this object is null (see ObjectSchemaNode#isNullWitness): leave the value out
+            assert !(value instanceof MapValueAssembler) : "a collapsed object's map has no value of its own";
         }
     }
 

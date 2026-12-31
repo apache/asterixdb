@@ -230,7 +230,7 @@ public class SchemaClipperVisitor implements IATypeVisitor<AbstractSchemaNode, A
             // An object with only a map has it read already; a requested first child keeps its own first column
             return;
         }
-        clippedObjectNode.addChild(firstColumnChild, witnessColumn(objectNode.getChild(firstColumnChild)));
+        clippedObjectNode.addNullWitness(firstColumnChild, witnessColumn(objectNode.getChild(firstColumnChild)));
     }
 
     /** The field name index of the object's first child other than its map, or the map's if it has no other. */
@@ -245,7 +245,8 @@ public class SchemaClipperVisitor implements IATypeVisitor<AbstractSchemaNode, A
 
     /**
      * One column of {@code node}: enough to tell whether it or a parent is null or missing, and what type its value
-     * has, which a type check the query pushed down to the read may look at. So a union is read whole.
+     * has, which a type check the query pushed down to the read may look at. So a union is read whole, except inside an
+     * object, whose fields the check does not see.
      */
     private static AbstractSchemaNode anyColumn(AbstractSchemaNode node) {
         return oneColumn(node, true);
@@ -264,8 +265,11 @@ public class SchemaClipperVisitor implements IATypeVisitor<AbstractSchemaNode, A
         if (node instanceof ObjectSchemaNode object) {
             ObjectSchemaNode clipped = new ObjectSchemaNode();
             int first = firstColumnChild(object);
-            clipped.addChild(first, first == MAP_FIELD_NAME_INDEX ? object.getMapNode().clip(List.of())
-                    : oneColumn(object.getChild(first), wholeUnion));
+            if (first == MAP_FIELD_NAME_INDEX) {
+                clipped.addChild(first, object.getMapNode().clip(List.of()));
+            } else {
+                clipped.addNullWitness(first, witnessColumn(object.getChild(first)));
+            }
             return clipped;
         }
         if (node instanceof AbstractCollectionSchemaNode collection) {

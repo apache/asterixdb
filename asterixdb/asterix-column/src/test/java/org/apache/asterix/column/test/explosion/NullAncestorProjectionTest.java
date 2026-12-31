@@ -88,8 +88,7 @@ public class NullAncestorProjectionTest {
         assertAcrossComponents(A_X,
                 List.of(List.of("{\"id\": 1, \"a\": null}", "{\"id\": 2, \"a\": {\"b\": 1}}"),
                         List.of("{\"id\": 3, \"a\": {\"x\": 5}}", "{\"id\": 4, \"a\": null}")),
-                "{\"id\":1,\"a\":null}", "{\"id\":2,\"a\":{\"b\":1}}", "{\"id\":3,\"a\":{\"x\":5}}",
-                "{\"id\":4,\"a\":null}");
+                "{\"id\":1,\"a\":null}", "{\"id\":2,\"a\":{}}", "{\"id\":3,\"a\":{\"x\":5}}", "{\"id\":4,\"a\":null}");
     }
 
     @Test
@@ -97,7 +96,7 @@ public class NullAncestorProjectionTest {
         assertAcrossComponents(A_X,
                 List.of(List.of("{\"id\": 1, \"a\": {\"b\": 1}}", "{\"id\": 2, \"a\": null}"),
                         List.of("{\"id\": 3, \"a\": {\"x\": 5}}")),
-                "{\"id\":1,\"a\":{\"b\":1}}", "{\"id\":2,\"a\":null}", "{\"id\":3,\"a\":{\"x\":5}}");
+                "{\"id\":1,\"a\":{}}", "{\"id\":2,\"a\":null}", "{\"id\":3,\"a\":{\"x\":5}}");
     }
 
     @Test
@@ -106,7 +105,7 @@ public class NullAncestorProjectionTest {
         assertAcrossComponents(A_X,
                 List.of(List.of("{\"id\": 1, \"a\": {\"b\": null}}", "{\"id\": 2, \"a\": null}"),
                         List.of("{\"id\": 3, \"a\": {\"b\": 1, \"x\": 5}}")),
-                "{\"id\":1,\"a\":{\"b\":null}}", "{\"id\":2,\"a\":null}", "{\"id\":3,\"a\":{\"x\":5,\"b\":1}}");
+                "{\"id\":1,\"a\":{}}", "{\"id\":2,\"a\":null}", "{\"id\":3,\"a\":{\"x\":5}}");
     }
 
     @Test
@@ -114,8 +113,7 @@ public class NullAncestorProjectionTest {
         assertAcrossComponents(ROOT,
                 List.of(List.of("{\"id\": 1, \"a\": {\"b\": null}}", "{\"id\": 2, \"a\": {\"b\": {\"d\": 1}}}"),
                         List.of("{\"id\": 3, \"a\": {\"b\": {\"c\": 5}}}")),
-                "{\"id\":1,\"a\":{\"b\":null}}", "{\"id\":2,\"a\":{\"b\":{\"d\":1}}}",
-                "{\"id\":3,\"a\":{\"b\":{\"c\":5}}}");
+                "{\"id\":1,\"a\":{\"b\":null}}", "{\"id\":2,\"a\":{\"b\":{}}}", "{\"id\":3,\"a\":{\"b\":{\"c\":5}}}");
     }
 
     @Test
@@ -124,7 +122,27 @@ public class NullAncestorProjectionTest {
         assertAcrossComponents(A_Y,
                 List.of(List.of("{\"id\": 1, \"a\": null}"), List.of("{\"id\": 2, \"a\": {\"x\": 5}}"),
                         List.of("{\"id\": 3, \"a\": {\"y\": 6}}")),
-                "{\"id\":1,\"a\":null}", "{\"id\":2,\"a\":{\"x\":5}}", "{\"id\":3,\"a\":{\"y\":6}}");
+                "{\"id\":1,\"a\":null}", "{\"id\":2,\"a\":{}}", "{\"id\":3,\"a\":{\"y\":6}}");
+    }
+
+    @Test
+    public void aFirstColumnNotAskedForIsReadButLeftOutOfTheRecord() throws Exception {
+        // Left in, it widens every item of an array the query unnests
+        ARecordType itemX = new ARecordType("ALL", new String[] { "arr" },
+                new IAType[] { new AOrderedListType(
+                        new ARecordType("item", new String[] { "x" }, new IAType[] { BuiltinType.ANY }, true), "arr") },
+                true);
+        ColumnFlushHarness harness = new ColumnFlushHarness();
+        ColumnFlushHarness.Component component = harness
+                .writeComponent(List.of("{\"arr\": [{\"b\": 1, \"x\": 5}, null, {\"b\": 2, \"x\": 6}, {\"b\": 3}]}"));
+        ColumnFlushHarness.Component xOnly =
+                harness.writeComponent(List.of("{\"arr\": [{\"x\": 5}, null, {\"x\": 6}, {}]}"));
+        IValueReference record = harness.assembleProjected(component, itemX, null).get(0);
+        assertEquals("{\"arr\":[{\"x\":5},null,{\"x\":6},{}]}",
+                ColumnFlushHarness.jsonMarkingMissing(record).replace(" ", ""));
+        assertEquals(harness.assembleProjected(xOnly, itemX, null).get(0).getLength(), record.getLength());
+        assertEquals("b must still be read, for its nulls", ColumnFlushHarness.projectedColumns(xOnly, itemX, null) + 1,
+                ColumnFlushHarness.projectedColumns(component, itemX, null));
     }
 
     @Test
@@ -132,7 +150,7 @@ public class NullAncestorProjectionTest {
         assertAcrossComponents(A_X,
                 List.of(List.of("{\"id\": 1}", "{\"id\": 2, \"a\": {\"b\": 1}}"),
                         List.of("{\"id\": 3, \"a\": {\"x\": 5}}")),
-                "{\"id\":1}", "{\"id\":2,\"a\":{\"b\":1}}", "{\"id\":3,\"a\":{\"x\":5}}");
+                "{\"id\":1}", "{\"id\":2,\"a\":{}}", "{\"id\":3,\"a\":{\"x\":5}}");
     }
 
     @Test
@@ -163,7 +181,7 @@ public class NullAncestorProjectionTest {
     @Test
     public void anIndexIntoANullBesideAnObject() throws Exception {
         assertScanned(A_ITEM, List.of("{\"id\": 1, \"a\": null}", "{\"id\": 2, \"a\": {\"b\": 1}}"),
-                "{\"id\":1,\"a\":null}", "{\"id\":2,\"a\":{\"b\":1}}");
+                "{\"id\":1,\"a\":null}", "{\"id\":2,\"a\":{}}");
     }
 
     @Test
@@ -171,7 +189,7 @@ public class NullAncestorProjectionTest {
         // a starts as an object, so its nulls are written there, not in the array the union gains next
         assertScanned(A_ITEM,
                 List.of("{\"id\": 1, \"a\": {\"b\": 1}}", "{\"id\": 2, \"a\": [1]}", "{\"id\": 3, \"a\": null}"),
-                "{\"id\":1,\"a\":{\"b\":1}}", "{\"id\":2,\"a\":[1]}", "{\"id\":3,\"a\":null}");
+                "{\"id\":1,\"a\":{}}", "{\"id\":2,\"a\":[1]}", "{\"id\":3,\"a\":null}");
     }
 
     @Test

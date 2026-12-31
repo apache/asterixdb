@@ -114,7 +114,9 @@ public class AssemblerBuilderVisitor implements ISchemaNodeVisitor<AbstractValue
                 if (fieldNameIdx == DUMMY_FIELD_NAME_INDEX || !declaredFields.get(fieldNameIdx)) {
                     numberOfAddedChildren++;
                     IAType childType = getChildType(childNode, BuiltinType.ANY);
-                    IValueReference fieldName = columnMetadata.getFieldNamesDictionary().getFieldName(fieldNameIdx);
+                    // Without a name, the child still shows if this object is null, but adds no field to the record
+                    IValueReference fieldName = objectNode.isNullWitness(childNode) ? null
+                            : columnMetadata.getFieldNamesDictionary().getFieldName(fieldNameIdx);
                     boolean delegate =
                             !objectNode.isCollapsed() && numberOfAddedChildren == childrenFieldNameIndexes.size();
                     AssemblerInfo childInfo = new AssemblerInfo(childType, objectAssembler, delegate, fieldName);
