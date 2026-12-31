@@ -38,6 +38,9 @@ public interface IAsterixListBuilder {
     public void addItem(IValueReference item) throws HyracksDataException;
 
     /**
+     * Writes the items added since the last {@link #reset}. It does not change the list, so it can be called again,
+     * with or without more items added in between.
+     *
      * @param out
      *            Stream to serialize the list into.
      * @param writeTypeTag
