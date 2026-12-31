@@ -33,14 +33,15 @@ import org.apache.hyracks.data.std.util.GrowableArray;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 
 public abstract class AbstractListBuilder implements IAsterixListBuilder {
+    // the type tags of the list and of its items
+    private static final int TYPE_TAGS_SIZE = 2;
+    // the total length of the list and its number of items
+    private static final int LENGTH_AND_COUNT_SIZE = 2 * Integer.BYTES;
     protected final ATypeTag listType;
     protected final GrowableArray outputStorage;
     protected final IntArrayList offsets;
     private final DataOutputStream outputStream;
-    private int metadataInfoSize;
     private byte[] offsetArray;
-    private int offsetPosition;
-    private int headerSize;
     private ATypeTag itemTypeTag;
     protected boolean fixedSize = false;
     protected int numberOfItems;
@@ -49,9 +50,7 @@ public abstract class AbstractListBuilder implements IAsterixListBuilder {
         this.outputStorage = new GrowableArray();
         this.outputStream = (DataOutputStream) outputStorage.getDataOutput();
         this.offsets = new IntArrayList(10);
-        this.metadataInfoSize = 0;
         this.offsetArray = null;
-        this.offsetPosition = 0;
         this.listType = listType;
     }
 
@@ -59,7 +58,6 @@ public abstract class AbstractListBuilder implements IAsterixListBuilder {
     public void reset(AbstractCollectionType listType) {
         this.outputStorage.reset();
         this.offsets.clear();
-        this.offsetPosition = 0;
         this.numberOfItems = 0;
         if (listType == null || listType.getItemType() == null) {
             this.itemTypeTag = ATypeTag.ANY;
@@ -68,8 +66,6 @@ public abstract class AbstractListBuilder implements IAsterixListBuilder {
             this.itemTypeTag = listType.getItemType().getTypeTag();
             fixedSize = NonTaggedFormatUtil.isFixedSizedCollection(listType.getItemType());
         }
-        headerSize = 2;
-        metadataInfoSize = 8;
     }
 
     @Override
@@ -108,23 +104,21 @@ public abstract class AbstractListBuilder implements IAsterixListBuilder {
     @Override
     public void write(DataOutput out, boolean writeTypeTag) throws HyracksDataException {
         try {
-            if (!fixedSize) {
-                metadataInfoSize += offsets.size() * 4;
-            }
+            int metadataInfoSize = LENGTH_AND_COUNT_SIZE + (fixedSize ? 0 : offsets.size() * Integer.BYTES);
             if (offsetArray == null || offsetArray.length < metadataInfoSize) {
                 offsetArray = new byte[metadataInfoSize];
             }
 
-            SerializerDeserializerUtil.writeIntToByteArray(offsetArray,
-                    headerSize + metadataInfoSize + outputStorage.getLength(), offsetPosition);
-            SerializerDeserializerUtil.writeIntToByteArray(offsetArray, this.numberOfItems, offsetPosition + 4);
+            int itemsStart = TYPE_TAGS_SIZE + metadataInfoSize;
+            SerializerDeserializerUtil.writeIntToByteArray(offsetArray, itemsStart + outputStorage.getLength(), 0);
+            SerializerDeserializerUtil.writeIntToByteArray(offsetArray, numberOfItems, Integer.BYTES);
 
             if (!fixedSize) {
-                offsetPosition += 8;
+                int offsetPosition = LENGTH_AND_COUNT_SIZE;
                 for (int i = 0; i < offsets.size(); i++) {
-                    SerializerDeserializerUtil.writeIntToByteArray(offsetArray,
-                            offsets.getInt(i) + metadataInfoSize + headerSize, offsetPosition);
-                    offsetPosition += 4;
+                    SerializerDeserializerUtil.writeIntToByteArray(offsetArray, offsets.getInt(i) + itemsStart,
+                            offsetPosition);
+                    offsetPosition += Integer.BYTES;
                 }
             }
             if (writeTypeTag) {
