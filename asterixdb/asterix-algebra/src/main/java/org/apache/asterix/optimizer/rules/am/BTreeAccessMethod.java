@@ -1734,7 +1734,7 @@ public class BTreeAccessMethod implements IAccessMethod {
     private boolean probeIsOnLhs(IOptimizableFuncExpr optFuncExpr, OptimizableOperatorSubTree probeSubTree) {
         if (probeSubTree == null) {
             if (optFuncExpr.getConstantExpressions().length == 0) {
-                return optFuncExpr.getLogicalExpr(0) == null;
+                return optFuncExpr.getMatchedExprContainingVar(0) == null;
             }
             // We are optimizing a selection query. Search key is a constant. Return true if constant is on lhs.
             return AccessMethodUtils.isConstantOnLhs(optFuncExpr);

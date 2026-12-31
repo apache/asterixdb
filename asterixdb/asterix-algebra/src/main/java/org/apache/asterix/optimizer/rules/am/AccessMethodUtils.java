@@ -777,7 +777,7 @@ public class AccessMethodUtils {
      * @param optFuncExpr a binary comparison with one logical variable
      */
     static boolean isConstantOnLhs(IOptimizableFuncExpr optFuncExpr) {
-        return optFuncExpr.getArgument(0) != optFuncExpr.getFuncExpr().getArguments().get(0);
+        return optFuncExpr.getExprRefContainingVar(0) != optFuncExpr.getFuncExpr().getArguments().get(0);
     }
 
     private static ComparisonKind swapOperands(ComparisonKind cKind) {
@@ -2864,7 +2864,7 @@ public class AccessMethodUtils {
                 sourceVar = ((VariableReferenceExpression) funcExprArg0).getVariableReference();
             }
             if (optFuncExpr != null) {
-                optFuncExpr.setLogicalExpr(funcVarIndex, parentFuncExpr);
+                optFuncExpr.setMatchedExprContainingVar(funcVarIndex, parentFuncExpr);
                 optFuncExpr.addStepExpr(funcVarIndex, funcExpr);
             }
             int[] assignAndExpressionIndexes = null;
@@ -3035,11 +3035,11 @@ public class AccessMethodUtils {
         if (lastMatchedDataSourceVar < 0) {
             return null;
         }
-        final ILogicalExpression optVarExpr = optFuncExpr.getArgument(lastMatchedDataSourceVar).getValue();
+        final ILogicalExpression optVarExpr = optFuncExpr.getExprRefContainingVar(lastMatchedDataSourceVar).getValue();
         if (optVarExpr.getExpressionTag() == LogicalExpressionTag.FUNCTION_CALL) {
             optFuncExpr.addStepExpr(lastMatchedDataSourceVar, ((AbstractFunctionCallExpression) optVarExpr));
         }
-        optFuncExpr.setLogicalExpr(lastMatchedDataSourceVar, optVarExpr);
+        optFuncExpr.setMatchedExprContainingVar(lastMatchedDataSourceVar, optVarExpr);
 
         for (Index index : datasetIndexes) {
             if (index.getIndexType() != IndexType.ARRAY) {

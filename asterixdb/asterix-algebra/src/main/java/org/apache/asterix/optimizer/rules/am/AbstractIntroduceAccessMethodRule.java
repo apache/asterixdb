@@ -473,7 +473,8 @@ public abstract class AbstractIntroduceAccessMethodRule implements IAlgebraicRew
 
                     //infer type of logicalExpr based on index keyType
                     matchedTypes.add((IAType) ExpressionTypeComputer.INSTANCE.getType(
-                            optFuncExpr.getLogicalExpr(exprAndVarIdx.getRight()), null, new IVariableTypeEnvironment() {
+                            optFuncExpr.getMatchedExprContainingVar(exprAndVarIdx.getRight()), null,
+                            new IVariableTypeEnvironment() {
 
                                 @Override
                                 public Object getVarType(LogicalVariable var) throws AlgebricksException {
@@ -1182,26 +1183,26 @@ public abstract class AbstractIntroduceAccessMethodRule implements IAlgebraicRew
         List<String> fieldName = null;
         int fieldSource = 0;
         if (subTree.getDataSourceType() == DataSourceType.COLLECTION_SCAN) {
-            ILogicalExpression expr = optFuncExpr.getArgument(funcVarIndex).getValue();
+            ILogicalExpression expr = optFuncExpr.getExprRefContainingVar(funcVarIndex).getValue();
             if (expr.getExpressionTag() == LogicalExpressionTag.FUNCTION_CALL) {
                 optFuncExpr.addStepExpr(funcVarIndex, ((AbstractFunctionCallExpression) expr));
             }
-            optFuncExpr.setLogicalExpr(funcVarIndex, expr);
+            optFuncExpr.setMatchedExprContainingVar(funcVarIndex, expr);
         } else {
             if (subTree.getDataSourceType() == DataSourceType.DATASOURCE_SCAN) {
                 subTree.setLastMatchedDataSourceVars(0, funcVarIndex);
             }
             Pair<List<String>, Integer> fieldNameAndSource =
                     AccessMethodUtils.getFieldNameSetStepsFromSubTree(optFuncExpr, subTree, assignOrUnnestIndex, 0,
-                            funcVarIndex, optFuncExpr.getArgument(funcVarIndex).getValue(), context);
+                            funcVarIndex, optFuncExpr.getExprRefContainingVar(funcVarIndex).getValue(), context);
             fieldName = fieldNameAndSource.getLeft();
             fieldSource = fieldNameAndSource.getRight();
             if (fieldName.isEmpty()) {
                 return;
             }
         }
-        IAType fieldType =
-                (IAType) context.getOutputTypeEnvironment(unnestOp).getType(optFuncExpr.getLogicalExpr(funcVarIndex));
+        IAType fieldType = (IAType) context.getOutputTypeEnvironment(unnestOp)
+                .getType(optFuncExpr.getMatchedExprContainingVar(funcVarIndex));
         // Set the fieldName in the corresponding matched function
         // expression.
         optFuncExpr.setFieldName(funcVarIndex, fieldName, fieldSource);
@@ -1244,9 +1245,9 @@ public abstract class AbstractIntroduceAccessMethodRule implements IAlgebraicRew
                 subTree.setLastMatchedDataSourceVars(varIndex, optVarIndex);
             }
 
-            Pair<List<String>, Integer> fieldNameAndSource =
-                    AccessMethodUtils.getFieldNameSetStepsFromSubTree(optFuncExpr, subTree, assignOrUnnestIndex,
-                            varIndex, optVarIndex, optFuncExpr.getArgument(optVarIndex).getValue(), context);
+            Pair<List<String>, Integer> fieldNameAndSource = AccessMethodUtils.getFieldNameSetStepsFromSubTree(
+                    optFuncExpr, subTree, assignOrUnnestIndex, varIndex, optVarIndex,
+                    optFuncExpr.getExprRefContainingVar(optVarIndex).getValue(), context);
             List<String> fieldName = fieldNameAndSource.getLeft();
             int fieldSource = fieldNameAndSource.getRight();
 
@@ -1324,11 +1325,11 @@ public abstract class AbstractIntroduceAccessMethodRule implements IAlgebraicRew
             optFuncExpr.setFieldName(funcVarIndex, fieldName, fieldSource);
             optFuncExpr.setOptimizableSubTree(funcVarIndex, subTree);
             optFuncExpr.setSourceVar(funcVarIndex, var);
-            ILogicalExpression expr = optFuncExpr.getArgument(funcVarIndex).getValue();
+            ILogicalExpression expr = optFuncExpr.getExprRefContainingVar(funcVarIndex).getValue();
             if (expr.getExpressionTag() == LogicalExpressionTag.FUNCTION_CALL) {
                 optFuncExpr.addStepExpr(funcVarIndex, ((AbstractFunctionCallExpression) expr));
             }
-            optFuncExpr.setLogicalExpr(funcVarIndex, expr);
+            optFuncExpr.setMatchedExprContainingVar(funcVarIndex, expr);
             setTypeTag(context, subTree, optFuncExpr, funcVarIndex);
             if (subTree.hasDataSourceScan()) {
                 fillIndexExprs(datasetIndexes, fieldName, fieldType, optFuncExpr, optFuncExprIndex, funcVarIndex,
