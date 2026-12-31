@@ -17381,6 +17381,11 @@
       </compilation-unit>
     </test-case>
     <test-case FilePath="column">
+      <compilation-unit name="filter/multiple-array-iterations">
+        <output-dir compare="Text">filter/multiple-array-iterations</output-dir>
+      </compilation-unit>
+    </test-case>
+    <test-case FilePath="column">
       <compilation-unit name="filter/not-in_every">
         <output-dir compare="Text">filter/not-in_every</output-dir>
       </compilation-unit>

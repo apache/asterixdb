@@ -28,9 +28,9 @@ import static org.apache.asterix.metadata.utils.PushdownUtil.isFilterPath;
 import static org.apache.asterix.metadata.utils.PushdownUtil.isSupportedFilterAggregateFunction;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
@@ -68,7 +68,8 @@ abstract class AbstractFilterPushdownProcessor extends AbstractPushdownProcessor
     public AbstractFilterPushdownProcessor(PushdownContext pushdownContext, IOptimizationContext context) {
         super(pushdownContext, context);
         visitedOperators = new HashSet<>();
-        subplanSelects = new HashMap<>();
+        // Ordered, as the first of the conflicting SELECTs is the one that gets pushed
+        subplanSelects = new LinkedHashMap<>();
         scanCandidateFilters = new ArrayList<>();
         subplanProducedVariables = new HashSet<>();
         subplanOpsQueue = new LinkedList<>();

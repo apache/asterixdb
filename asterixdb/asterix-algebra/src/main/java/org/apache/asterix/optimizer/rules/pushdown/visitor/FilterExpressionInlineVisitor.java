@@ -108,7 +108,12 @@ public class FilterExpressionInlineVisitor
             return visitSubplanSelects(selects, subplanSelects);
         }
 
-        return defineDescriptor.getExpression().accept(this, subplanSelects);
+        ILogicalExpression inlinedExpr = defExpr.accept(this, subplanSelects);
+        if (defExpr instanceof UnnestingFunctionCallExpression) {
+            // Inlining clones the function, hence this does not annotate the operator's expression
+            ((AbstractFunctionCallExpression) inlinedExpr).putAnnotation(new ArrayIterationAnnotation(variable));
+        }
+        return inlinedExpr;
     }
 
     @Override
