@@ -1587,15 +1587,10 @@ public class BTreeAccessMethod implements IAccessMethod {
             throw new CompilationException(ErrorCode.COMPILATION_FUNC_EXPRESSION_CANNOT_UTILIZE_INDEX,
                     funcExpr.getSourceLocation(), LogRedactionUtil.userData(funcExpr.toString()));
         }
-        // Clean the conjuncts.
+        // Every conjunct that was not replaced by the new index plan must still be applied. That includes the ones that
+        // are not function calls: a constant (e.g., NULL) or a variable (e.g., a boolean field).
         for (Mutable<ILogicalExpression> arg : funcExpr.getArguments()) {
-            ILogicalExpression argExpr = arg.getValue();
-            if (argExpr.getExpressionTag() != LogicalExpressionTag.FUNCTION_CALL) {
-                continue;
-            }
-            // If the function expression was not replaced by the new index
-            // plan, then add it to the list of remaining function expressions.
-            if (!replacedFuncExprs.contains(argExpr)) {
+            if (!replacedFuncExprs.contains(arg.getValue())) {
                 remainingFuncExprs.add(arg);
             }
         }

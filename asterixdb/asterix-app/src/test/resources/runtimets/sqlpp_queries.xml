@@ -6608,6 +6608,11 @@
       </compilation-unit>
     </test-case>
     <test-case FilePath="index-selection">
+      <compilation-unit name="primary-index-remaining-conjuncts">
+        <output-dir compare="Text">primary-index-remaining-conjuncts</output-dir>
+      </compilation-unit>
+    </test-case>
+    <test-case FilePath="index-selection">
       <compilation-unit name="btree-index-composite-key-mixed-intervals">
         <output-dir compare="Text">btree-index-composite-key-mixed-intervals</output-dir>
       </compilation-unit>
@@ -17149,6 +17154,11 @@
     <test-case FilePath="column">
       <compilation-unit name="filter/constant-left">
         <output-dir compare="Text">filter/constant-left</output-dir>
+      </compilation-unit>
+    </test-case>
+    <test-case FilePath="column">
+      <compilation-unit name="filter/constant-operand">
+        <output-dir compare="Text">filter/constant-operand</output-dir>
       </compilation-unit>
     </test-case>
     <test-case FilePath="column">
