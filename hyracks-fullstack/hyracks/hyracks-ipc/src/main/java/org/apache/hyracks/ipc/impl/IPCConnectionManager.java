@@ -22,6 +22,7 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.nio.ByteBuffer;
+import java.nio.channels.CancelledKeyException;
 import java.nio.channels.Channel;
 import java.nio.channels.SelectableChannel;
 import java.nio.channels.SelectionKey;
@@ -227,7 +228,7 @@ public class IPCConnectionManager {
         private void doRun() {
             while (!stopped) {
                 try {
-                    int n = selector.select();
+                    selector.select();
                     collectOutstandingWork();
                     if (!workingPendingConnections.isEmpty()) {
                         establishPendingConnections();
@@ -235,9 +236,9 @@ public class IPCConnectionManager {
                     if (!workingSendList.isEmpty()) {
                         sendPendingMessages();
                     }
-                    if (n > 0) {
-                        processSelectedKeys();
-                    }
+                    // select() returns the number of keys whose readiness changed, which does not count a key that is
+                    // still selected from an earlier pass; always process the selected set or such a key is stranded
+                    processSelectedKeys();
                 } catch (Exception e) {
                     LOGGER.error("Exception processing message", e);
                 }
@@ -249,11 +250,9 @@ public class IPCConnectionManager {
                 sendPendingMessages();
             }
             try {
-                int n = selector.selectNow();
-                LOGGER.trace("had {} keys remaining at stop time!", n);
-                if (n > 0) {
-                    processSelectedKeys();
-                }
+                selector.selectNow();
+                LOGGER.trace("had {} keys remaining at stop time!", selector.selectedKeys().size());
+                processSelectedKeys();
             } catch (Exception e) {
                 LOGGER.error("Exception processing message", e);
             }
@@ -263,18 +262,28 @@ public class IPCConnectionManager {
             for (Iterator<SelectionKey> i = selector.selectedKeys().iterator(); i.hasNext();) {
                 SelectionKey key = i.next();
                 i.remove();
-                final SelectableChannel sc = key.channel();
-                // do not attempt to read/write until handle is set (e.g. after handshake is completed)
-                if (key.isReadable() && key.attachment() != null) {
-                    read(key);
-                } else if (key.isWritable() && key.attachment() != null) {
-                    write(key);
-                } else if (key.isAcceptable()) {
-                    assert sc == serverSocketChannel;
-                    accept();
-                } else if (key.isConnectable()) {
-                    finishConnect(key);
+                try {
+                    processSelectedKey(key);
+                } catch (CancelledKeyException e) {
+                    // a failed handshake cancels its key from another thread, at any time; the other keys must still be
+                    // processed
+                    LOGGER.debug("ignoring key cancelled while being processed: {}", key);
                 }
+            }
+        }
+
+        private void processSelectedKey(SelectionKey key) {
+            final SelectableChannel sc = key.channel();
+            // do not attempt to read/write until handle is set (e.g. after handshake is completed)
+            if (key.isReadable() && key.attachment() != null) {
+                read(key);
+            } else if (key.isWritable() && key.attachment() != null) {
+                write(key);
+            } else if (key.isAcceptable()) {
+                assert sc == serverSocketChannel;
+                accept();
+            } else if (key.isConnectable()) {
+                finishConnect(key);
             }
         }
 
