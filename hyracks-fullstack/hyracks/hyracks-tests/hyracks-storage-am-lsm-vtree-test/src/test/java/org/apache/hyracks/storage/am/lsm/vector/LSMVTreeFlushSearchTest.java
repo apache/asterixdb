@@ -55,6 +55,9 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.junit.After;
 import org.junit.Before;
+import org.junit.runner.RunWith;
+import org.junit.runners.Parameterized;
+import org.junit.runners.Parameterized.Parameters;
 
 /**
  * Regression test for "flush persists a LEAF page as the component root": searches a flushed
@@ -72,15 +75,25 @@ import org.junit.Before;
  *
  * Data tuple format (standard): <distance, centroid_id, primary_key>
  */
+@RunWith(Parameterized.class)
 public class LSMVTreeFlushSearchTest extends VectorIndexTestDriver {
 
     private static final Logger LOGGER = LogManager.getLogger();
 
-    private final LSMVTreeTestHarness harness = new LSMVTreeTestHarness();
+    private final LSMVTreeTestHarness harness;
     private final VectorTreeTestUtils testUtils = new VectorTreeTestUtils();
 
     private static final int INSERT_RECORDS_PER_CLUSTER = 30;
     private static final int QUERY_K = 100;
+
+    @Parameters(name = "memory page size {0}, disk page size {1}")
+    public static Object[][] pageSizes() {
+        return new Object[][] { { 512, 512 }, { 512, 1024 } };
+    }
+
+    public LSMVTreeFlushSearchTest(int memPageSize, int diskPageSize) {
+        harness = new LSMVTreeTestHarness(memPageSize, diskPageSize);
+    }
 
     @Before
     public void setUp() throws HyracksDataException {

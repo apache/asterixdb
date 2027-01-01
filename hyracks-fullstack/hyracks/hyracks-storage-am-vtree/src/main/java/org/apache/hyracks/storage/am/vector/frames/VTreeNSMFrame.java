@@ -103,6 +103,25 @@ public abstract class VTreeNSMFrame extends TreeIndexNSMFrame implements IVTreeF
         }
     }
 
+    /**
+     * Copies a VTree page into a page that may be larger. Slots are addressed from the end of a page, so they move
+     * to the end of the larger one; tuples are addressed from its start and keep their offsets.
+     *
+     * @param from a heap buffer holding any VTree frame
+     * @param to a heap buffer at least as large
+     */
+    public static void copyPage(ByteBuffer from, ByteBuffer to) {
+        System.arraycopy(from.array(), 0, to.array(), 0, from.capacity());
+        int growth = to.capacity() - from.capacity();
+        int slotBytes = from.getInt(Constants.TUPLE_COUNT_OFFSET) * SLOT_SIZE;
+        // a page that was allocated but never initialized can hold anything, and nothing reads it
+        if (growth > 0 && slotBytes >= 0 && slotBytes <= from.capacity()) {
+            System.arraycopy(from.array(), from.capacity() - slotBytes, to.array(), to.capacity() - slotBytes,
+                    slotBytes);
+            to.putInt(TOTAL_FREE_SPACE_OFFSET, from.getInt(TOTAL_FREE_SPACE_OFFSET) + growth);
+        }
+    }
+
     @Override
     public ITreeIndexTupleReference createTupleReference() {
         return tupleWriter.createTupleReference();

@@ -89,10 +89,14 @@ public class LSMVTreeTestHarness {
     protected FileReference file;
 
     public LSMVTreeTestHarness() {
-        this.diskPageSize = 512;
+        this(512, 512);
+    }
+
+    public LSMVTreeTestHarness(int memPageSize, int diskPageSize) {
+        this.diskPageSize = diskPageSize;
         this.diskNumPages = AccessMethodTestsConfig.LSM_BTREE_DISK_NUM_PAGES;
         this.diskMaxOpenFiles = AccessMethodTestsConfig.LSM_BTREE_DISK_MAX_OPEN_FILES;
-        this.memPageSize = 512;
+        this.memPageSize = memPageSize;
         this.memNumPages = 200;
         this.hyracksFrameSize = AccessMethodTestsConfig.LSM_BTREE_HYRACKS_FRAME_SIZE;
         this.bloomFilterFalsePositiveRate = AccessMethodTestsConfig.LSM_BTREE_BLOOMFILTER_FALSE_POSITIVE_RATE;

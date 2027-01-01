@@ -163,7 +163,9 @@ public class StorageProperties extends AbstractProperties {
                     return "The size of memory allocated to the memory components.  The value should be a multiple "
                             + "of the memory component page size";
                 case STORAGE_MEMORYCOMPONENT_PAGESIZE:
-                    return "The page size in bytes for pages allocated to memory components";
+                    return "The page size in bytes for pages allocated to memory components, capped at the buffer "
+                            + "cache page size. The largest key an index accepts is just under half of this size, so "
+                            + "lowering it can cause keys that were accepted before to be rejected";
                 case STORAGE_MEMORYCOMPONENT_NUMCOMPONENTS:
                     return "The number of memory components to be used per lsm index";
                 case STORAGE_MEMORYCOMPONENT_MAX_SCHEDULED_FLUSHES:
