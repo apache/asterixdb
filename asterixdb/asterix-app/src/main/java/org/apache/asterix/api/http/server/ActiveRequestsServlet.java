@@ -62,7 +62,7 @@ public class ActiveRequestsServlet extends AbstractRequestsServlet {
         }
         final IRequestTracker requestTracker = appCtx.getRequestTracker();
         IClientRequest req = uuid != null ? requestTracker.get(uuid) : requestTracker.getByClientContextId(clientCtxId);
-        if (req == null) {
+        if (req == null || !isCancelAllowed(request, req)) {
             response.setStatus(HttpResponseStatus.NOT_FOUND);
             return;
         }
@@ -83,5 +83,13 @@ public class ActiveRequestsServlet extends AbstractRequestsServlet {
             // response: INTERNAL SERVER ERROR
             response.setStatus(HttpResponseStatus.INTERNAL_SERVER_ERROR);
         }
+    }
+
+    /**
+     * @return whether the caller of {@code request} may cancel {@code clientRequest}; a request the caller may not
+     *         cancel is reported as not found, the same as an unknown id
+     */
+    protected boolean isCancelAllowed(IServletRequest request, IClientRequest clientRequest) {
+        return true;
     }
 }
