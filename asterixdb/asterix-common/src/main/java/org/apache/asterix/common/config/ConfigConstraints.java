@@ -157,6 +157,11 @@ public final class ConfigConstraints {
         if (budget == null || pageSize == null || pageSize <= 0) {
             return;
         }
+        // StorageProperties.getMemoryComponentPageSize
+        Long bufferCachePageSize = longValue(config, StorageProperties.Option.STORAGE_BUFFERCACHE_PAGESIZE);
+        if (bufferCachePageSize != null && bufferCachePageSize > 0) {
+            pageSize = Math.min(pageSize, bufferCachePageSize);
+        }
         // GlobalVirtualBufferCache: VirtualBufferCache rejects a page budget of 0
         checkPageCount(violations, StorageProperties.Option.STORAGE_MEMORYCOMPONENT_GLOBALBUDGET, budget,
                 StorageProperties.Option.STORAGE_MEMORYCOMPONENT_PAGESIZE, pageSize, true);

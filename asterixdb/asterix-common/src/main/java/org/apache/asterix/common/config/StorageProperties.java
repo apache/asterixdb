@@ -339,8 +339,13 @@ public class StorageProperties extends AbstractProperties {
         return processLimit > 1 ? (int) Math.min(processLimit / 2, Integer.MAX_VALUE) : Integer.MAX_VALUE;
     }
 
+    /**
+     * @return the configured page size of memory components, capped at the buffer cache page size: the largest key a
+     *         tree accepts depends on its page size, so a memory component with larger pages than its disk component
+     *         could accept a key that its flush would then reject
+     */
     public int getMemoryComponentPageSize() {
-        return accessor.getInt(Option.STORAGE_MEMORYCOMPONENT_PAGESIZE);
+        return Math.min(accessor.getInt(Option.STORAGE_MEMORYCOMPONENT_PAGESIZE), getBufferCachePageSize());
     }
 
     public double getMemoryComponentFlushThreshold() {

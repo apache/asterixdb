@@ -662,8 +662,8 @@ public class DatasetLifecycleManager implements IDatasetLifecycleManager, ILifeC
         StringBuilder sb = new StringBuilder();
 
         sb.append(String.format("Memory budget = %d%n", storageProperties.getMemoryComponentGlobalBudget()));
-        long avaialbleMemory = storageProperties.getMemoryComponentGlobalBudget()
-                - (long) vbc.getUsage() * storageProperties.getMemoryComponentPageSize();
+        long avaialbleMemory =
+                storageProperties.getMemoryComponentGlobalBudget() - (long) vbc.getUsage() * vbc.getPageSize();
         sb.append(String.format("Memory available = %d%n", avaialbleMemory));
         sb.append("\n");
 
