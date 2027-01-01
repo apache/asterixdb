@@ -124,9 +124,15 @@ public final class HyracksConnection implements Closeable, IHyracksClientConnect
         ipc = new IPCSystem(new InetSocketAddress(0), socketChannelFactory, rpci,
                 new JavaSerializationBasedPayloadSerializerDeserializer(), executor);
         ipc.start();
-        hci = new HyracksClientInterfaceRemoteProxy(ipc.getReconnectingHandle(new InetSocketAddress(ccHost, ccPort)),
-                rpci);
-        ccInfo = hci.getClusterControllerInfo();
+        try {
+            hci = new HyracksClientInterfaceRemoteProxy(
+                    ipc.getReconnectingHandle(new InetSocketAddress(ccHost, ccPort)), rpci);
+            ccInfo = hci.getClusterControllerInfo();
+        } catch (Throwable th) { // NOSONAR: rethrown
+            // the caller never gets an instance to close, so the network thread and its sockets would be leaked
+            close();
+            throw th;
+        }
         uninterruptibleExecutor.execute(new UninterrubtileRequestHandler());
         uninterruptibleExecutor.execute(new UninterrubtileHandlerWatcher());
     }
