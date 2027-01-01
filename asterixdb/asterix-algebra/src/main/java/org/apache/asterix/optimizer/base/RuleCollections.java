@@ -85,6 +85,7 @@ import org.apache.asterix.optimizer.rules.PushLimitIntoPrimarySearchRule;
 import org.apache.asterix.optimizer.rules.PushProperJoinThroughProduct;
 import org.apache.asterix.optimizer.rules.PushSimilarityFunctionsBelowJoin;
 import org.apache.asterix.optimizer.rules.PushValueAccessAndFilterDownRule;
+import org.apache.asterix.optimizer.rules.QuantileExactParameterCheckAndSetRule;
 import org.apache.asterix.optimizer.rules.RemoveDuplicateFieldsRule;
 import org.apache.asterix.optimizer.rules.RemoveLeftOuterUnnestForLeftOuterJoinRule;
 import org.apache.asterix.optimizer.rules.RemoveOrReplaceDefaultNullCastRule;
@@ -235,6 +236,9 @@ public final class RuleCollections {
         normalization.add(new IntroduceEnforcedListTypeRule());
         // Perform constant folding before common expression extraction
         normalization.add(new ConstantFoldingRule(appCtx));
+        // after constant folding, which makes the level of an exact quantile a constant, and before
+        // PushAggFuncIntoStandaloneAggregateRule, so that the aggregate it makes takes a single input
+        normalization.add(new QuantileExactParameterCheckAndSetRule());
         normalization.add(new ExtractCommonExpressionsRule());
 
         // Let PushAggFuncIntoStandaloneAggregateRule run after ExtractCommonExpressionsRule

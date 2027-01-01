@@ -40,6 +40,7 @@ import org.apache.asterix.om.typecomputer.impl.LocalAvgTypeComputer;
 import org.apache.asterix.om.typecomputer.impl.LocalCentroidTypeComputer;
 import org.apache.asterix.om.typecomputer.impl.LocalMedianTypeComputer;
 import org.apache.asterix.om.typecomputer.impl.LocalSingleVarStatisticsTypeComputer;
+import org.apache.asterix.om.typecomputer.impl.LocalSortedValuesTypeComputer;
 import org.apache.asterix.om.typecomputer.impl.NullableDoubleTypeComputer;
 import org.apache.asterix.om.typecomputer.impl.OpenRecordConstructorResultType;
 import org.apache.asterix.om.typecomputer.impl.RecordAddFieldsTypeComputer;
@@ -205,6 +206,7 @@ public class TypeComputerTest {
         // partial record {sum, count}, not a nullable scalar, so the nullable/missable rule does not apply.
         differentBehaviorFunctions.add(LocalCentroidTypeComputer.class.getSimpleName());
         differentBehaviorFunctions.add(LocalMedianTypeComputer.class.getSimpleName());
+        differentBehaviorFunctions.add(LocalSortedValuesTypeComputer.class.getSimpleName());
         differentBehaviorFunctions.add(BooleanOnlyTypeComputer.class.getSimpleName());
         //        differentBehaviorFunctions.add("AMissingTypeComputer"); // TODO What type computer is this?
         differentBehaviorFunctions.add(NullableDoubleTypeComputer.class.getSimpleName());

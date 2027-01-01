@@ -18,6 +18,7 @@
  */
 package org.apache.asterix.lang.sqlpp.rewrites.visitor;
 
+import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -56,6 +57,9 @@ import org.apache.hyracks.algebricks.core.algebra.functions.FunctionIdentifier;
  * an aggregate: it can use a group key, a LET or WITH variable or an outer variable, but not the rows being
  * aggregated.
  * <p>
+ * {@code quantile_exact(x, level)} and {@code array_quantile_exact(arr, level)} are not rewritten here; only a literal
+ * {@code level} is checked, for the same reason as a literal {@code q}.
+ * <p>
  * Runs right after function-call resolution, so every later step sees an ordinary SQL-92 or core aggregate call.
  */
 public final class SqlppApproxFunctionRewriteVisitor extends AbstractSqlppSimpleExpressionVisitor {
@@ -92,7 +96,7 @@ public final class SqlppApproxFunctionRewriteVisitor extends AbstractSqlppSimple
         boolean arrayPercentile = BuiltinFunctions.ARRAY_APPROX_PERCENTILE.equals(fid);
         if (arrayPercentile || BuiltinFunctions.APPROX_PERCENTILE.equals(fid)) {
             Expression percentile = call.getExprList().get(1);
-            checkLiteralPercentile(call, fid, percentile);
+            checkLiteralPercentile(call, fid, percentile, false);
             List<Expression> sketchArgs = new ArrayList<>(1);
             sketchArgs.add(call.getExprList().get(0));
             call.setExprList(sketchArgs);
@@ -100,6 +104,10 @@ public final class SqlppApproxFunctionRewriteVisitor extends AbstractSqlppSimple
             return wrapSketch(call, arrayPercentile ? FunctionMapUtil.sql92ToCoreAggregateFunction(sketch) : sketch,
                     arrayPercentile ? BuiltinFunctions.ARRAY_KLL_PERCENTILE : BuiltinFunctions.KLL_PERCENTILE,
                     percentile);
+        }
+        if (BuiltinFunctions.SCALAR_QUANTILE_EXACT.equals(fid) || BuiltinFunctions.SCALAR_SQL_QUANTILE_EXACT
+                .equals(FunctionMapUtil.findInternalCoreAggregateFunction(fs))) {
+            checkLiteralPercentile(call, fid, call.getExprList().get(1), true);
         }
         return call;
     }
@@ -110,9 +118,11 @@ public final class SqlppApproxFunctionRewriteVisitor extends AbstractSqlppSimple
      * parameters; it is repeated here because CREATE VIEW and CREATE FUNCTION only rewrite their body and never
      * compile it, so a stored view or function would otherwise be accepted and fail every query that uses it. The
      * range is that of {@code KllSketchUtil.isValidPercentile}, in asterix-sketch, which this module cannot see.
+     *
+     * @param numberRequired whether a literal that is not a number fails too, rather than being left to the runtime
      */
-    private static void checkLiteralPercentile(AbstractCallExpression call, FunctionIdentifier fid, Expression q)
-            throws CompilationException {
+    private static void checkLiteralPercentile(AbstractCallExpression call, FunctionIdentifier fid, Expression q,
+            boolean numberRequired) throws CompilationException {
         // a sign is parsed as a unary expression over the literal, so -0.5 arrives as NEGATIVE(0.5)
         UnaryExprType sign = null;
         if (q.getKind() == Expression.Kind.UNARY_EXPRESSION) {
@@ -131,14 +141,22 @@ public final class SqlppApproxFunctionRewriteVisitor extends AbstractSqlppSimple
             case INTEGER:
                 break;
             default:
+                if (numberRequired) {
+                    throw percentileOutOfRange(call, fid, literal.getStringValue());
+                }
                 return;
         }
         double value = ExpressionUtils
                 .getDoubleValue(sign == UnaryExprType.NEGATIVE ? ExpressionUtils.reverseSign(literal) : literal);
         if (!(value >= 0 && value <= 1)) {
-            throw new CompilationException(ErrorCode.VALUE_OUT_OF_RANGE, call.getSourceLocation(),
-                    fid.getName().replace('-', '_'), ExceptionUtil.indexToPosition(1), 0, 1, value);
+            throw percentileOutOfRange(call, fid, value);
         }
+    }
+
+    private static CompilationException percentileOutOfRange(AbstractCallExpression call, FunctionIdentifier fid,
+            Serializable received) {
+        return new CompilationException(ErrorCode.VALUE_OUT_OF_RANGE, call.getSourceLocation(),
+                fid.getName().replace('-', '_'), ExceptionUtil.indexToPosition(1), 0, 1, received);
     }
 
     /**

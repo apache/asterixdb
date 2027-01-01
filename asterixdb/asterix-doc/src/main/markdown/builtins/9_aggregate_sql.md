@@ -311,6 +311,46 @@ Refer to [OVER Clauses](manual.html#Over_clauses) for details.
         "v2": 2.0,
         "v3": 4.0 }
 
+### array_quantile_exact ###
+ * Syntax:
+
+        array_quantile_exact(num_collection, level)
+
+ * Gets the quantile at `level` of the numeric items in the given collection, ignoring null, missing, and
+   non-numeric items.
+
+   The function starts by sorting the numeric items. Then, with `n` numeric items:
+
+     - The function returns the item at position `floor(level * n)`, counting from 0
+       (the last item when that position is past the end).
+
+   The `quantile_exact_high` aggregation pseudo-function is another name for `quantile_exact`.
+   It has no `array_` form.
+
+ * Note: You cannot use the `DISTINCT` keyword with this function, or with the corresponding aggregation
+   pseudo-function. The aggregation pseudo-function does support the `FILTER` clause.
+   There is no `strict_` function corresponding to this function.
+   This function cannot be used as a window function.
+ * Arguments:
+    * `num_collection` could be:
+        * an `array` or `multiset` of numbers,
+        * or, a `null` value,
+        * or, a `missing` value.
+    * `level`: a constant number from 0 to 1. Any other level is an error.
+ * Return Value:
+    * a `double` value representing the quantile of the numeric items in the given collection,
+    * `null` is returned if the input is `null` or `missing`,
+    * `null` is returned if the given collection does not contain any numeric items,
+    * `null` is returned if the input is not an array or a multiset,
+    * any other non-numeric value in the input collection will be ignored.
+ * Example:
+
+       { "v1": array_quantile_exact( [10, 20, 30, 40], 0.5 ) };
+
+ * The expected result is:
+
+       { "v1": 30.0 }
+
 
 ### array_stddev_samp ###
 

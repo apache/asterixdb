@@ -546,6 +546,7 @@ public final class VectorIncludeFilterPushdown {
         if (changed) {
             ScalarFunctionCallExpression newFunc =
                     new ScalarFunctionCallExpression(funcExpr.getFunctionInfo(), newArgs);
+            newFunc.setOpaqueParameters(funcExpr.getOpaqueParameters());
             newFunc.setSourceLocation(funcExpr.getSourceLocation());
             return newFunc;
         }
