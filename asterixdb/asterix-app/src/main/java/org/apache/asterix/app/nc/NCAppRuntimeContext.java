@@ -154,8 +154,9 @@ import org.apache.logging.log4j.Logger;
 
 public class NCAppRuntimeContext implements INcApplicationContext {
     private static final Logger LOGGER = LogManager.getLogger();
-    // a ceiling on the files of a component being flushed which are open at once, each holding a cloud write buffer
-    private static final int CLOUD_FILES_PER_FLUSH = 3;
+    // the most files any component type writes in one flush (an inverted index: its inverted lists, dictionary,
+    // deleted keys and bloom filter); each holds a cloud write buffer from its first write until the flush ends
+    private static final int CLOUD_FILES_PER_FLUSH = 4;
     public static final long INVALID_BUFFER_POOL_MAX_MEMORY = 0;
 
     private ILSMMergePolicyFactory metadataMergePolicyFactory;
