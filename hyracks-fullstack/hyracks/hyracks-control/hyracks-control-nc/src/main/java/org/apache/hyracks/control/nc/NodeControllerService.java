@@ -39,6 +39,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
 
 import org.apache.commons.lang3.mutable.Mutable;
 import org.apache.commons.lang3.mutable.MutableObject;
@@ -51,6 +52,7 @@ import org.apache.hyracks.api.control.CcId;
 import org.apache.hyracks.api.deployment.DeploymentId;
 import org.apache.hyracks.api.exceptions.ErrorCode;
 import org.apache.hyracks.api.exceptions.HyracksException;
+import org.apache.hyracks.api.exceptions.IFormattedException;
 import org.apache.hyracks.api.io.IODeviceHandle;
 import org.apache.hyracks.api.job.ActivityClusterGraph;
 import org.apache.hyracks.api.job.DeployedJobSpecId;
@@ -97,6 +99,7 @@ import org.apache.hyracks.ipc.security.NetworkSecurityManager;
 import org.apache.hyracks.net.protocols.muxdemux.FullFrameChannelInterfaceFactory;
 import org.apache.hyracks.util.ExitUtil;
 import org.apache.hyracks.util.MaintainedThreadNameExecutorService;
+import org.apache.hyracks.util.Span;
 import org.apache.hyracks.util.trace.ITracer;
 import org.apache.hyracks.util.trace.TraceUtils;
 import org.apache.hyracks.util.trace.Tracer;
@@ -110,6 +113,9 @@ public class NodeControllerService implements IControllerService {
 
     private static final double MEMORY_FUDGE_FACTOR = 0.8;
     private static final int HEARTBEAT_REFRESH_MILLIS = 60000;
+    // has to outlast what is left of the shutdown of the CC, plus its restart
+    private static final long CC_RESTART_TIMEOUT_MINUTES = 5;
+    private static final long CC_RESTART_POLL_MILLIS = 1000;
 
     private final NCConfig ncConfig;
 
@@ -350,7 +356,12 @@ public class NodeControllerService implements IControllerService {
                 @Override
                 public void ipcHandleRestored(IIPCHandle handle) throws IPCException {
                     // we need to re-register in case of NC -> CC connection reset
-                    final CcConnection ccConnection = getCcConnection(ccAddressMap.get(ccAddress));
+                    final CcId ccId = ccAddressMap.get(ccAddress);
+                    if (ccId == null) {
+                        // our first registration is what is being sent
+                        return;
+                    }
+                    final CcConnection ccConnection = getCcConnection(ccId);
                     try {
                         ccConnection.forceReregister(NodeControllerService.this);
                     } catch (InterruptedException e) {
@@ -359,9 +370,31 @@ public class NodeControllerService implements IControllerService {
                     }
                 }
             };
-            ClusterControllerRemoteProxy ccProxy = new ClusterControllerRemoteProxy(
-                    ipc.getHandle(ccAddress, ncConfig.getClusterConnectRetries(), 1, ipcEventListener));
-            return registerNode(new CcConnection(ccProxy, ccAddress));
+            return registerWithNewCc(ccAddress, ipcEventListener);
+        }
+    }
+
+    /**
+     * Registers with a CC for the first time. If that CC is shutting down, e.g. as we restarted faster than it did
+     * during a cluster restart, waits for the one which replaces it.
+     */
+    private CcId registerWithNewCc(InetSocketAddress ccAddress, IIPCEventListener ipcEventListener) throws Exception {
+        Span restartSpan = Span.start(CC_RESTART_TIMEOUT_MINUTES, TimeUnit.MINUTES);
+        boolean ccRestarting = false;
+        while (true) {
+            try {
+                // the handle of a CC which went away cannot be reused, as it would not retry to connect long enough
+                IIPCHandle handle = ipc.getHandle(ccAddress, ncConfig.getClusterConnectRetries(), 1, ipcEventListener);
+                CcConnection ccc = new CcConnection(new ClusterControllerRemoteProxy(handle), ccAddress);
+                return registerNode(ccc, handle::isConnected);
+            } catch (HyracksException | IPCException e) {
+                ccRestarting |= IFormattedException.matches(e, ErrorCode.CLUSTER_CONTROLLER_UNAVAILABLE);
+                if (!ccRestarting || isStopping() || restartSpan.elapsed()) {
+                    throw e;
+                }
+                LOGGER.warn("CC {} is restarting; will retry to register with it: {}", ccAddress, String.valueOf(e));
+            }
+            TimeUnit.MILLISECONDS.sleep(CC_RESTART_POLL_MILLIS);
         }
     }
 
@@ -413,10 +446,23 @@ public class NodeControllerService implements IControllerService {
     }
 
     public CcId registerNode(CcConnection ccc) throws Exception {
+        int registrationId = addPendingRegistration(ccc);
+        return registrationSucceeded(ccc, ccc.registerNode(nodeRegistration, registrationId));
+    }
+
+    private CcId registerNode(CcConnection ccc, BooleanSupplier connected) throws Exception {
+        int registrationId = addPendingRegistration(ccc);
+        return registrationSucceeded(ccc, ccc.registerNode(nodeRegistration, registrationId, connected));
+    }
+
+    private int addPendingRegistration(CcConnection ccc) {
         LOGGER.info("Registering with Cluster Controller {}", ccc);
         int registrationId = nextRegistrationId.incrementAndGet();
         pendingRegistrations.put(registrationId, ccc);
-        CcId ccId = ccc.registerNode(nodeRegistration, registrationId);
+        return registrationId;
+    }
+
+    private CcId registrationSucceeded(CcConnection ccc, CcId ccId) {
         ccMap.put(ccId, ccc);
         ccAddressMap.put(ccc.getCcAddress(), ccId);
         Serializable distributedState = ccc.getNodeParameters().getDistributedState();

@@ -213,6 +213,10 @@ public class NodeControllerData {
         touchHeartbeat();
     }
 
+    public long getPid() {
+        return pid;
+    }
+
     public synchronized void notifyHeartbeat(HeartbeatData hbData) {
         touchHeartbeat();
         hbTime[rrdPtr] = System.currentTimeMillis();
