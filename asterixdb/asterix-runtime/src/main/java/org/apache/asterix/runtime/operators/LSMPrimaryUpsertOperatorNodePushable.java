@@ -385,6 +385,11 @@ public class LSMPrimaryUpsertOperatorNodePushable extends LSMIndexInsertUpdateDe
                 public void open() throws HyracksDataException {
                     callback.open();
                 }
+
+                @Override
+                public void beforeClose() throws HyracksDataException {
+                    callback.beforeClose();
+                }
             };
             frameOpCallbacks[i].open();
         }
@@ -555,7 +560,7 @@ public class LSMPrimaryUpsertOperatorNodePushable extends LSMIndexInsertUpdateDe
     public void close() throws HyracksDataException {
         traceLastRecordIn();
         reportModifiedTuples();
-        Throwable failure = CleanupUtils.close(null, frameOpCallbacks);
+        Throwable failure = CleanupUtils.close(beforeCloseFrameOpCallbacks(), frameOpCallbacks);
         failure = CleanupUtils.destroy(failure, cursors);
         failure = CleanupUtils.close(writer, failure);
         failure = closeIndexHelpers(failure);
@@ -567,6 +572,21 @@ public class LSMPrimaryUpsertOperatorNodePushable extends LSMIndexInsertUpdateDe
 
         if (failure != null) {
             throw HyracksDataException.create(failure);
+        }
+    }
+
+    @SuppressWarnings("squid:S1181")
+    private Throwable beforeCloseFrameOpCallbacks() {
+        try {
+            for (IFrameOperationCallback frameOpCallback : frameOpCallbacks) {
+                if (frameOpCallback != null) {
+                    frameOpCallback.beforeClose();
+                }
+            }
+            return null;
+        } catch (Throwable th) {
+            // the callbacks not reached are still closed, which does not depend on this
+            return th;
         }
     }
 
