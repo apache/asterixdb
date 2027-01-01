@@ -22,12 +22,14 @@ package org.apache.asterix.test.common;
 import static org.apache.asterix.api.http.server.QueryServiceRequestParameters.Parameter.CLIENT_ID;
 import static org.apache.asterix.test.common.ComparisonException.Type.DIFFERENT_RESULT;
 
+import java.io.File;
 import java.io.InputStream;
 import java.net.URI;
 import java.nio.charset.Charset;
 import java.util.BitSet;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
@@ -38,6 +40,7 @@ import java.util.function.Predicate;
 import org.apache.asterix.common.utils.Servlets;
 import org.apache.asterix.test.runtime.SqlppExecutionWithCancellationTest;
 import org.apache.asterix.testframework.context.TestCaseContext;
+import org.apache.asterix.testframework.context.TestFileContext;
 import org.apache.asterix.testframework.xml.ParameterTypeEnum;
 import org.apache.asterix.testframework.xml.TestCase;
 import org.apache.commons.lang3.mutable.MutableInt;
@@ -94,6 +97,21 @@ public class CancellationTestExecutor extends TestExecutor {
         // TODO(yingyi): investigate if we need synchronized cancellation.
         Thread.sleep(50);
         return inputStream;
+    }
+
+    @Override
+    public void executeTestFile(TestCaseContext testCaseCtx, TestFileContext ctx, Map<String, Object> variableCtx,
+            String statement, boolean isDmlRecoveryTest, ProcessBuilder pb, TestCase.CompilationUnit cUnit,
+            MutableInt queryCount, List<TestFileContext> expectedResultFileCtxs, File testFile, String actualPath)
+            throws Exception {
+        // A cancelled statement is counted as having a result file even if it was expected to fail and has none, which
+        // can move the count past the last file and fail the next statement that completes.
+        int numResultFiles = expectedResultFileCtxs.size();
+        if (numResultFiles > 0 && queryCount.intValue() >= numResultFiles) {
+            queryCount.setValue(numResultFiles - 1);
+        }
+        super.executeTestFile(testCaseCtx, ctx, variableCtx, statement, isDmlRecoveryTest, pb, cUnit, queryCount,
+                expectedResultFileCtxs, testFile, actualPath);
     }
 
     // Cancels a submitted query through the cancellation REST API.
