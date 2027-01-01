@@ -35,5 +35,17 @@ public interface ILSMIOOperationSchedulerFactory {
                 maxNumRunningMerges);
     }
 
+    /**
+     * Creates a scheduler which, in addition, allows up to {@code maxNumDrainFlushes} flushes to run at once while
+     * a flush drain is open (see {@link ILSMIOOperationScheduler#beginFlushDrain()}). A scheduler without a limit on
+     * running flushes ignores it.
+     */
+    default ILSMIOOperationScheduler createIoScheduler(ThreadFactory threadFactory, IIoOperationFailedCallback callback,
+            int maxNumRunningFlushes, int maxNumDrainFlushes, IntSupplier maxNumScheduledMerges,
+            int maxNumRunningMerges) {
+        return createIoScheduler(threadFactory, callback, maxNumRunningFlushes, maxNumScheduledMerges,
+                maxNumRunningMerges);
+    }
+
     String getName();
 }

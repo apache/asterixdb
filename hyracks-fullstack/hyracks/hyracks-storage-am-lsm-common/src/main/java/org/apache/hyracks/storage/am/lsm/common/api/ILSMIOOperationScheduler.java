@@ -38,4 +38,22 @@ public interface ILSMIOOperationScheduler {
      * @throws HyracksDataException
      */
     void completeOperation(ILSMIOOperation operation) throws HyracksDataException;
+
+    /**
+     * Declares that the caller is about to wait for a batch of flushes it has scheduled, such as those of every
+     * partition of an index it is closing. Until the matching {@link #endFlushDrain()}, a scheduler which limits
+     * the number of concurrently running flushes may apply a higher limit, so that the wait is not bounded by a
+     * limit meant for flushes which run alongside ingestion. Drains nest: the higher limit applies while any is
+     * open. Every call must be matched by one call of {@link #endFlushDrain()}.
+     */
+    default void beginFlushDrain() {
+        // no limit to raise by default
+    }
+
+    /**
+     * Ends a drain begun with {@link #beginFlushDrain()}. Flushes already running are not affected.
+     */
+    default void endFlushDrain() {
+        // no limit to restore by default
+    }
 }

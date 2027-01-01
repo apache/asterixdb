@@ -37,6 +37,9 @@ public abstract class AbstractAsynchronousScheduler implements ILSMIOOperationSc
     protected final ExecutorService executor;
 
     private final int maxNumFlushes;
+    private final int maxNumDrainFlushes;
+    // guarded by executor
+    private int openFlushDrains;
     protected final Map<String, ILSMIOOperation> runningFlushOperations = new HashMap<>();
     protected final Map<String, ILSMIOOperation> runningReplicateOperations = new HashMap<>();
     protected final Deque<ILSMIOOperation> waitingFlushOperations = new ArrayDeque<>();
@@ -46,8 +49,43 @@ public abstract class AbstractAsynchronousScheduler implements ILSMIOOperationSc
 
     public AbstractAsynchronousScheduler(ThreadFactory threadFactory, final IIoOperationFailedCallback callback,
             int maxNumFlushes) {
+        this(threadFactory, callback, maxNumFlushes, maxNumFlushes);
+    }
+
+    /**
+     * @param maxNumDrainFlushes
+     *            the number of flushes which may run at once while a flush drain is open; never applied as less than
+     *            {@code maxNumFlushes}
+     */
+    public AbstractAsynchronousScheduler(ThreadFactory threadFactory, final IIoOperationFailedCallback callback,
+            int maxNumFlushes, int maxNumDrainFlushes) {
         executor = new IoOperationExecutor(threadFactory, this, callback, runningFlushOperations, failedGroups);
         this.maxNumFlushes = maxNumFlushes;
+        this.maxNumDrainFlushes = Math.max(maxNumFlushes, maxNumDrainFlushes);
+    }
+
+    @Override
+    public void beginFlushDrain() {
+        synchronized (executor) {
+            if (openFlushDrains++ == 0) {
+                // flushes queued under the lower limit do not wait for one of the running ones to complete
+                admitWaitingFlushes();
+            }
+        }
+    }
+
+    @Override
+    public void endFlushDrain() {
+        synchronized (executor) {
+            if (openFlushDrains == 0) {
+                throw new IllegalStateException("no flush drain is open");
+            }
+            openFlushDrains--;
+        }
+    }
+
+    private int flushLimit() {
+        return openFlushDrains > 0 ? maxNumDrainFlushes : maxNumFlushes;
     }
 
     @Override
@@ -105,7 +143,7 @@ public abstract class AbstractAsynchronousScheduler implements ILSMIOOperationSc
             if (checkFailedFlush(operation)) {
                 return;
             }
-            if (runningFlushOperations.size() >= maxNumFlushes || runningFlushOperations.containsKey(id)) {
+            if (runningFlushOperations.size() >= flushLimit() || runningFlushOperations.containsKey(id)) {
                 waitingFlushOperations.add(operation);
             } else {
                 runningFlushOperations.put(id, operation);
@@ -132,31 +170,35 @@ public abstract class AbstractAsynchronousScheduler implements ILSMIOOperationSc
         String id = operation.getIndexIdentifier();
         synchronized (executor) {
             runningFlushOperations.remove(id);
+            admitWaitingFlushes();
+        }
+    }
 
-            // Schedule flushes in FIFO order. Must make sure that there is at most one scheduled flush for each index.
-            for (ILSMIOOperation flushOp : waitingFlushOperations) {
-                String flushOpId = flushOp.getIndexIdentifier();
-                if (runningFlushOperations.size() < maxNumFlushes) {
-                    if (!runningFlushOperations.containsKey(flushOpId) && !flushOp.isCompleted()
-                            && !checkFailedFlush(flushOp)) {
-                        runningFlushOperations.put(flushOpId, flushOp);
-                        executor.submit(flushOp);
-                    }
-                } else {
-                    break;
+    // must be called with the executor's monitor held
+    private void admitWaitingFlushes() {
+        // Schedule flushes in FIFO order. Must make sure that there is at most one scheduled flush for each index.
+        int limit = flushLimit();
+        for (ILSMIOOperation flushOp : waitingFlushOperations) {
+            String flushOpId = flushOp.getIndexIdentifier();
+            if (runningFlushOperations.size() < limit) {
+                if (!runningFlushOperations.containsKey(flushOpId) && !flushOp.isCompleted()
+                        && !checkFailedFlush(flushOp)) {
+                    runningFlushOperations.put(flushOpId, flushOp);
+                    executor.submit(flushOp);
                 }
+            } else {
+                break;
             }
+        }
 
-            // cleanup scheduled flushes
-            while (!waitingFlushOperations.isEmpty()) {
-                ILSMIOOperation top = waitingFlushOperations.peek();
-                if (top.isCompleted() || runningFlushOperations.get(top.getIndexIdentifier()) == top) {
-                    waitingFlushOperations.poll();
-                } else {
-                    break;
-                }
+        // cleanup scheduled flushes
+        while (!waitingFlushOperations.isEmpty()) {
+            ILSMIOOperation top = waitingFlushOperations.peek();
+            if (top.isCompleted() || runningFlushOperations.get(top.getIndexIdentifier()) == top) {
+                waitingFlushOperations.poll();
+            } else {
+                break;
             }
-
         }
     }
 

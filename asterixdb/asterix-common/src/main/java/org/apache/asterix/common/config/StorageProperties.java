@@ -69,6 +69,7 @@ public class StorageProperties extends AbstractProperties {
         STORAGE_IO_SCHEDULER(STRING, "greedy"),
         STORAGE_WRITE_RATE_LIMIT(LONG_BYTE_UNIT, 0L),
         STORAGE_MAX_CONCURRENT_FLUSHES_PER_PARTITION(NONNEGATIVE_INTEGER, 1),
+        STORAGE_MAX_CONCURRENT_DRAIN_FLUSHES_PER_PARTITION(POSITIVE_INTEGER, 8),
         STORAGE_MAX_SCHEDULED_MERGES_PER_PARTITION(NONNEGATIVE_INTEGER, 8),
         STORAGE_MAX_CONCURRENT_MERGES_PER_PARTITION(NONNEGATIVE_INTEGER, 1),
         STORAGE_GLOBAL_CLEANUP(BOOLEAN, true),
@@ -186,6 +187,11 @@ public class StorageProperties extends AbstractProperties {
                     return "The I/O scheduler for LSM flush and merge operations";
                 case STORAGE_MAX_CONCURRENT_FLUSHES_PER_PARTITION:
                     return "The maximum number of concurrently executed flushes per partition (0 means unlimited)";
+                case STORAGE_MAX_CONCURRENT_DRAIN_FLUSHES_PER_PARTITION:
+                    return "The maximum number of concurrently executed flushes per partition while an operation"
+                            + " that is closing waits for the flushes of all of its partitions. Not applied as less"
+                            + " than the maximum number of concurrently executed flushes, and limited on cloud"
+                            + " storage by the memory their write buffers need";
                 case STORAGE_MAX_SCHEDULED_MERGES_PER_PARTITION:
                     return "The maximum number of scheduled merges per partition (0 means unlimited)";
                 case STORAGE_MAX_CONCURRENT_MERGES_PER_PARTITION:
@@ -306,6 +312,7 @@ public class StorageProperties extends AbstractProperties {
     }
 
     public static final long MAX_HEAP_BYTES = Runtime.getRuntime().maxMemory();
+    public static final double DRAIN_FLUSH_HEAP_FRACTION = 0.125;
     public static final long SMALL_JVM_HEAP_SIZE = StorageUtil.getByteValue("8 GB");
     private static final int SYSTEM_RESERVED_DATASETS = 0;
 
@@ -435,6 +442,24 @@ public class StorageProperties extends AbstractProperties {
     public int getMaxConcurrentFlushes(int numPartitions) {
         int value = accessor.getInt(Option.STORAGE_MAX_CONCURRENT_FLUSHES_PER_PARTITION);
         return value != 0 ? value * numPartitions : Integer.MAX_VALUE;
+    }
+
+    /**
+     * @param flushWriteBufferBytes
+     *            the heap each running flush holds in write buffers, beyond what it flushes, or 0 if none
+     * @return the number of flushes that may run at once while a flush drain is open: at least
+     *         {@link #getMaxConcurrentFlushes(int)}, and otherwise no more than have write buffers fitting in
+     *         {@link #DRAIN_FLUSH_HEAP_FRACTION} of the heap, as those are not part of any memory budget
+     */
+    public int getMaxConcurrentDrainFlushes(int numPartitions, long flushWriteBufferBytes) {
+        int maxConcurrentFlushes = getMaxConcurrentFlushes(numPartitions);
+        long drainFlushes =
+                (long) accessor.getInt(Option.STORAGE_MAX_CONCURRENT_DRAIN_FLUSHES_PER_PARTITION) * numPartitions;
+        if (flushWriteBufferBytes > 0) {
+            drainFlushes =
+                    Math.min(drainFlushes, (long) (MAX_HEAP_BYTES * DRAIN_FLUSH_HEAP_FRACTION) / flushWriteBufferBytes);
+        }
+        return (int) Math.max(maxConcurrentFlushes, Math.min(drainFlushes, Integer.MAX_VALUE));
     }
 
     public int getMaxScheduledMerges(int numPartitions) {
