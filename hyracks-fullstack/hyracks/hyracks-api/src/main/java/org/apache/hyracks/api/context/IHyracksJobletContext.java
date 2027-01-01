@@ -49,4 +49,11 @@ public interface IHyracksJobletContext extends IWorkspaceFileFactory, IDeallocat
     long nextUniqueId();
 
     JobKind getJobKind();
+
+    /**
+     * @return true if the job has failed and is being cleaned up on this node, which lasts until its tasks end
+     */
+    default boolean isFailed() {
+        return false;
+    }
 }

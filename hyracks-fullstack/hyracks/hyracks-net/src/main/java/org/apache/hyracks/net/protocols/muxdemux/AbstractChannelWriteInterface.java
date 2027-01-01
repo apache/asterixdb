@@ -75,7 +75,7 @@ public abstract class AbstractChannelWriteInterface implements IChannelWriteInte
 
     @GuardedBy("ChannelControlBlock")
     private boolean computeWritability() {
-        if (!ecodeSent && ecode.get() == REMOTE_ERROR_CODE) {
+        if (isPendingErrorWrite()) {
             return true;
         }
         boolean writableDataPresent = !ecodeSent && (currentWriteBuffer != null || !wiFullQueue.isEmpty());
@@ -120,6 +120,15 @@ public abstract class AbstractChannelWriteInterface implements IChannelWriteInte
     @Override
     public int getCredits() {
         return credits;
+    }
+
+    /**
+     * An error may follow our close: a receiver closes its sending side up front, and later reports an error to stop
+     * the sender. But once we have also acked the peer's close, the peer may have given the channel's slot to another
+     * channel, which the error would hit, so it is dropped.
+     */
+    protected boolean isPendingErrorWrite() {
+        return ecode.get() == REMOTE_ERROR_CODE && !ecodeSent && !(eosSent && ccb.isRemotelyClosed());
     }
 
     protected boolean isPendingCloseWrite() {

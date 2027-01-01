@@ -26,8 +26,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
+import org.apache.hyracks.api.comm.IFrameWriter;
 import org.apache.hyracks.api.control.CcId;
 import org.apache.hyracks.api.dataflow.TaskAttemptId;
+import org.apache.hyracks.api.exceptions.ErrorCode;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.io.IWorkspaceFileFactory;
 import org.apache.hyracks.api.job.JobId;
@@ -60,6 +62,12 @@ public class PartitionManager {
 
     private final Map<JobId, List<NetworkOutputChannel>> fileRequests = new HashMap<>();
 
+    /**
+     * The channels of non-reusable partitions, which the producing task writes to itself. Those of reusable partitions
+     * are written to by an executor thread, which the job does not wait for.
+     */
+    private final Map<JobId, Map<PartitionId, NetworkOutputChannel>> boundChannels = new HashMap<>();
+
     private final Cache<JobId, JobId> failedJobsCache;
 
     public PartitionManager(NodeControllerService ncs) {
@@ -72,14 +80,20 @@ public class PartitionManager {
 
     public synchronized void registerPartition(PartitionId pid, CcId ccId, TaskAttemptId taId, IPartition partition,
             PartitionState state, boolean updateToCC) throws HyracksDataException {
+        // the cache entry may expire while the job still has tasks, so ask the joblet too; the joblet alone is not
+        // enough, as it learns of the failure after we do
+        if (!partition.isReusable() && (failedJobsCache.getIfPresent(pid.getJobId()) != null
+                || partition.getTaskContext().getJobletContext().isFailed())) {
+            // the job's requests are being turned away, so the task would wait for one that never comes
+            throw HyracksDataException.create(ErrorCode.TASK_ABORTED, taId);
+        }
         try {
             /*
              * process pending requests
              */
             NetworkOutputChannel writer = partitionRequests.remove(pid);
             if (writer != null) {
-                writer.setFrameSize(partition.getTaskContext().getInitialFrameSize());
-                partition.writeTo(writer);
+                bind(pid, partition, writer);
                 if (!partition.isReusable()) {
                     return;
                 }
@@ -114,13 +128,31 @@ public class PartitionManager {
         List<IPartition> pList = availablePartitionMap.get(partitionId);
         if (pList != null && !pList.isEmpty()) {
             IPartition partition = pList.get(0);
-            writer.setFrameSize(partition.getTaskContext().getInitialFrameSize());
-            partition.writeTo(writer);
+            bind(partitionId, partition, writer);
             if (!partition.isReusable()) {
                 availablePartitionMap.remove(partitionId);
             }
         } else {
             partitionRequests.put(partitionId, writer);
+        }
+    }
+
+    private void bind(PartitionId pid, IPartition partition, NetworkOutputChannel channel) {
+        channel.setFrameSize(partition.getTaskContext().getInitialFrameSize());
+        if (!partition.isReusable()) {
+            boundChannels.computeIfAbsent(pid.getJobId(), k -> new HashMap<>()).put(pid, channel);
+        }
+        partition.writeTo(channel);
+    }
+
+    /**
+     * Called once the task writing to the channel of a non-reusable partition has closed it, so that the channel and
+     * its buffers are not held until the job completes.
+     */
+    synchronized void unbind(PartitionId pid, IFrameWriter channel) {
+        Map<PartitionId, NetworkOutputChannel> jobChannels = boundChannels.get(pid.getJobId());
+        if (jobChannels != null && jobChannels.remove(pid, channel) && jobChannels.isEmpty()) {
+            boundChannels.remove(pid.getJobId());
         }
     }
 
@@ -151,11 +183,17 @@ public class PartitionManager {
             failedJobsCache.put(jobId, jobId);
         }
         final List<IPartition> jobPartitions = unregisterPartitions(jobId);
-        final List<NetworkOutputChannel> pendingRequests = removePendingRequests(jobId, status);
-        if (!jobPartitions.isEmpty() || !pendingRequests.isEmpty()) {
+        final List<NetworkOutputChannel> channelsToAbort = removePendingRequests(jobId, status);
+        final Map<PartitionId, NetworkOutputChannel> jobChannels = boundChannels.remove(jobId);
+        if (status == JobStatus.FAILURE && jobChannels != null) {
+            // a task whose abort interrupt was consumed before it got to wait for a buffer waits forever once its
+            // consumer is gone, and the job cannot complete until the task does
+            channelsToAbort.addAll(jobChannels.values());
+        }
+        if (!jobPartitions.isEmpty() || !channelsToAbort.isEmpty()) {
             ncs.getExecutor().execute(() -> {
                 jobPartitions.forEach(IDeallocatable::deallocate);
-                pendingRequests.forEach(networkOutputChannel -> networkOutputChannel
+                channelsToAbort.forEach(networkOutputChannel -> networkOutputChannel
                         .abort(AbstractChannelWriteInterface.REMOTE_ERROR_CODE));
             });
         }
