@@ -46,10 +46,10 @@ public class HyracksConnectionTest {
 
     private static final String UNINTERRUPTIBLE_THREAD_PREFIX = "HyracksConnection Uninterrubtible thread";
 
-    private static final JobId UNANSWERED_JOB = new JobId(99);
+    private static final JobId HELD_JOB = new JobId(99);
 
-    private final CountDownLatch unansweredCancelReceived = new CountDownLatch(1);
-    private final CountDownLatch releaseServer = new CountDownLatch(1);
+    private final CountDownLatch heldCancelReceived = new CountDownLatch(1);
+    private final CountDownLatch releaseHeldCancel = new CountDownLatch(1);
 
     private final ExecutorService serverExecutor = Executors.newCachedThreadPool();
     private IPCSystem server;
@@ -63,7 +63,7 @@ public class HyracksConnectionTest {
 
     @After
     public void stopServer() {
-        releaseServer.countDown();
+        releaseHeldCancel.countDown();
         server.stop();
         serverExecutor.shutdownNow();
     }
@@ -89,41 +89,57 @@ public class HyracksConnectionTest {
         try {
             connection.cancelJob(new JobId(2));
             Assert.fail("Expected cancelJob to fail on a closed connection");
-        } catch (Exception e) {
+        } catch (IPCException e) {
             // expected
         }
     }
 
     @Test(timeout = 30000)
-    public void closeReleasesRunningAndQueuedRequests() throws Exception {
+    public void closeLetsTheRunningRequestFinishAndFailsTheQueuedOne() throws Exception {
         HyracksConnection connection = connect();
-        ExecutorService callers = Executors.newFixedThreadPool(2);
+        ExecutorService callers = Executors.newFixedThreadPool(3);
         try {
             Future<?> running = callers.submit(() -> {
-                connection.cancelJob(UNANSWERED_JOB);
+                connection.cancelJob(HELD_JOB);
                 return null;
             });
-            unansweredCancelReceived.await();
+            heldCancelReceived.await();
             Future<?> queued = callers.submit(() -> {
                 connection.cancelJob(new JobId(2));
                 return null;
             });
-            // let the second request reach the queue behind the unanswered one
+            // let the second request reach the queue behind the held one
             Thread.sleep(500);
-            connection.close();
-            assertFails(running);
-            assertFails(queued);
+            Future<?> closing = callers.submit(() -> {
+                connection.close();
+                return null;
+            });
+            assertFailsWithIPCException(queued);
+            // close() must not interrupt a request already sent to the CC, and waits for its reply
+            Thread.sleep(500);
+            Assert.assertFalse(running.isDone());
+            Assert.assertFalse(closing.isDone());
+            releaseHeldCancel.countDown();
+            running.get();
+            closing.get();
+            // nothing left in the queue blocks a later request
+            try {
+                connection.cancelJob(new JobId(3));
+                Assert.fail("Expected cancelJob to fail on a closed connection");
+            } catch (IPCException e) {
+                // expected
+            }
         } finally {
             callers.shutdownNow();
         }
     }
 
-    private static void assertFails(Future<?> call) throws InterruptedException {
+    private static void assertFailsWithIPCException(Future<?> call) throws InterruptedException {
         try {
             call.get();
             Assert.fail("Expected the request to fail once the connection was closed");
         } catch (ExecutionException e) {
-            // expected
+            Assert.assertTrue(String.valueOf(e.getCause()), e.getCause() instanceof IPCException);
         }
     }
 
@@ -148,11 +164,9 @@ public class HyracksConnectionTest {
                         handle.send(mid, new ClusterControllerInfo(CcId.valueOf(0), address.getHostString(),
                                 address.getPort(), 0), null);
                     } else if (payload instanceof HyracksClientInterfaceFunctions.CancelJobFunction) {
-                        if (UNANSWERED_JOB
-                                .equals(((HyracksClientInterfaceFunctions.CancelJobFunction) payload).getJobId())) {
-                            unansweredCancelReceived.countDown();
-                            releaseServer.await();
-                            return;
+                        if (HELD_JOB.equals(((HyracksClientInterfaceFunctions.CancelJobFunction) payload).getJobId())) {
+                            heldCancelReceived.countDown();
+                            releaseHeldCancel.await();
                         }
                         handle.send(mid, null, null);
                     } else {
