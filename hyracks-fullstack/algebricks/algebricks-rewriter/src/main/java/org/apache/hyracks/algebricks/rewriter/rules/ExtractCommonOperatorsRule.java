@@ -154,6 +154,13 @@ public class ExtractCommonOperatorsRule implements IAlgebraicRewriteRule {
     // that causes hang during execution of the plan.
     private boolean isUnionAllSink(List<Mutable<ILogicalOperator>> group) {
         if (group.size() != 2) {
+            for (int i = 0; i < group.size(); i++) {
+                for (int j = i + 1; j < group.size(); j++) {
+                    if (isUnionAllSink(List.of(group.get(i), group.get(j)))) {
+                        return true;
+                    }
+                }
+            }
             return false;
         }
         List<MutablePair<Mutable<ILogicalOperator>, Integer>> operators = new ArrayList<>();
@@ -169,10 +176,8 @@ public class ExtractCommonOperatorsRule implements IAlgebraicRewriteRule {
             MutablePair<Mutable<ILogicalOperator>, Integer> entry = operators.remove(0);
             if (entry.getLeft().getValue() instanceof UnionAllOperator) {
                 unionAllOps.add(entry);
-            } else if (entry.getLeft().getValue() instanceof ExchangeOperator
-                    && ((ExchangeOperator) entry.getLeft().getValue()).getPhysicalOperator()
-                            .getOperatorTag() == PhysicalOperatorTag.HASH_PARTITION_EXCHANGE) {
-                entry.setRight(entry.getRight() + 1);
+            } else if (isBlockingExchange(entry.getLeft().getValue())) {
+                entry.setRight(1);
             }
             if (childrenToParents.containsKey(entry.getLeft())) {
                 for (Mutable<ILogicalOperator> op : childrenToParents.get(entry.getLeft())) {
@@ -195,10 +200,8 @@ public class ExtractCommonOperatorsRule implements IAlgebraicRewriteRule {
                         return true;
                     }
                 }
-            } else if (entry.getLeft().getValue() instanceof ExchangeOperator
-                    && ((ExchangeOperator) entry.getLeft().getValue()).getPhysicalOperator()
-                            .getOperatorTag() == PhysicalOperatorTag.HASH_PARTITION_EXCHANGE) {
-                entry.setRight(entry.getRight() + 1);
+            } else if (isBlockingExchange(entry.getLeft().getValue())) {
+                entry.setRight(1);
             }
             if (childrenToParents.containsKey(entry.getLeft())) {
                 for (Mutable<ILogicalOperator> op : childrenToParents.get(entry.getLeft())) {
@@ -207,6 +210,17 @@ public class ExtractCommonOperatorsRule implements IAlgebraicRewriteRule {
             }
         }
         return false;
+    }
+
+    private static boolean isBlockingExchange(ILogicalOperator op) {
+        if (!(op instanceof ExchangeOperator)) {
+            return false;
+        }
+        PhysicalOperatorTag exchangeTag = ((ExchangeOperator) op).getPhysicalOperator().getOperatorTag();
+        // a merge above a local aggregate only carries one tuple per partition, so it cannot fill up and block
+        return exchangeTag == PhysicalOperatorTag.HASH_PARTITION_EXCHANGE
+                || (exchangeTag == PhysicalOperatorTag.RANDOM_MERGE_EXCHANGE
+                        && op.getInputs().get(0).getValue().getOperatorTag() != LogicalOperatorTag.AGGREGATE);
     }
 
     private boolean rewriteForOneEquivalentClass(List<Mutable<ILogicalOperator>> members, IOptimizationContext context)

@@ -1,0 +1,46 @@
+distribute result [$$60]
+-- DISTRIBUTE_RESULT  |PARTITIONED|
+  exchange
+  -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+    union ($$51, $$66, $$60)
+    -- UNION_ALL  |PARTITIONED|
+      exchange
+      -- RANDOM_PARTITION_EXCHANGE  |PARTITIONED|
+        assign [$$51] <- [{"v": $$63}] project: [$$51]
+        -- ASSIGN  |UNPARTITIONED|
+          aggregate [$$63] <- [agg-sql-sum($$65)]
+          -- AGGREGATE  |UNPARTITIONED|
+            exchange
+            -- RANDOM_MERGE_EXCHANGE  |PARTITIONED|
+              aggregate [$$65] <- [agg-sql-count(1)]
+              -- AGGREGATE  |PARTITIONED|
+                exchange
+                -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+                  replicate
+                  -- REPLICATE  |PARTITIONED|
+                    exchange
+                    -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+                      data-scan []<-[$$61, $$e] <- test.events
+                      -- DATASOURCE_SCAN  |PARTITIONED|
+                        exchange
+                        -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+                          empty-tuple-source
+                          -- EMPTY_TUPLE_SOURCE  |PARTITIONED|
+      exchange
+      -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+        assign [$$66] <- [cast({"v": $$62})] project: [$$66]
+        -- ASSIGN  |PARTITIONED|
+          assign [$$62, $$e] <- [$$61, $$e] project: [$$62]
+          -- ASSIGN  |PARTITIONED|
+            exchange
+            -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+              replicate
+              -- REPLICATE  |PARTITIONED|
+                exchange
+                -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+                  data-scan []<-[$$61, $$e] <- test.events
+                  -- DATASOURCE_SCAN  |PARTITIONED|
+                    exchange
+                    -- ONE_TO_ONE_EXCHANGE  |PARTITIONED|
+                      empty-tuple-source
+                      -- EMPTY_TUPLE_SOURCE  |PARTITIONED|
