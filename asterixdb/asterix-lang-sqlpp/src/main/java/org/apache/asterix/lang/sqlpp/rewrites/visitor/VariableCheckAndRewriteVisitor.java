@@ -60,7 +60,10 @@ import org.apache.commons.lang3.tuple.Pair;
 import org.apache.hyracks.algebricks.common.exceptions.AlgebricksException;
 import org.apache.hyracks.algebricks.common.utils.Quadruple;
 import org.apache.hyracks.algebricks.core.algebra.functions.FunctionIdentifier;
+import org.apache.hyracks.api.exceptions.IWarningCollector;
 import org.apache.hyracks.api.exceptions.SourceLocation;
+import org.apache.hyracks.api.exceptions.Warning;
+import org.apache.hyracks.util.LogRedactionUtil;
 
 public class VariableCheckAndRewriteVisitor extends AbstractSqlppExpressionScopingVisitor {
 
@@ -115,7 +118,7 @@ public class VariableCheckAndRewriteVisitor extends AbstractSqlppExpressionScopi
                 if (datasetExpr != null) {
                     return datasetExpr;
                 } else {
-                    fa.setExpr(resolveAsFieldAccessOverContextVar(leadingVarExpr));
+                    fa.setExpr(resolveLeadingIdentifierAsFieldAccess(leadingVarExpr));
                     return fa;
                 }
             }
@@ -145,7 +148,7 @@ public class VariableCheckAndRewriteVisitor extends AbstractSqlppExpressionScopi
                         return datasetExpr;
                     }
                     FieldAccessor topFaExpr = topExprs.getRight(); // = a.b
-                    topFaExpr.setExpr(resolveAsFieldAccessOverContextVar(topVarExpr));
+                    topFaExpr.setExpr(resolveLeadingIdentifierAsFieldAccess(topVarExpr));
                     return fa;
                 }
             } else {
@@ -235,6 +238,35 @@ public class VariableCheckAndRewriteVisitor extends AbstractSqlppExpressionScopi
                 SqlppVariableAnnotation.CONTEXT_VARIABLE, localVars, varExpr.getSourceLocation());
         VariableExpr contextVar = pickContextVar(contextVars, varExpr);
         return generateFieldAccess(contextVar, varExpr.getVar(), varExpr.getSourceLocation());
+    }
+
+    /**
+     * Resolves {@code a} of {@code a.b} as a field of the context variable, like
+     * {@link #resolveAsFieldAccessOverContextVar}, and warns when a collection is also named {@code a}, as the query
+     * then most likely meant the collection but did not bring it into the FROM clause. A bare identifier is not checked:
+     * it is a field reference far more often, and the check can cost a metadata lookup.
+     */
+    private FieldAccessor resolveLeadingIdentifierAsFieldAccess(VariableExpr varExpr) throws CompilationException {
+        FieldAccessor fieldAccess = resolveAsFieldAccessOverContextVar(varExpr);
+        Namespace defaultNamespace = metadataProvider.getDefaultNamespace();
+        DataverseName dataverseName = defaultNamespace.getDataverseName();
+        if (dataverseName == null) {
+            return fieldAccess;
+        }
+        String databaseName = defaultNamespace.getDatabaseName();
+        String name = SqlppVariableUtil.toUserDefinedVariableName(varExpr.getVar().getValue()).getValue();
+        boolean isCollectionName = findDeclaredView(databaseName, dataverseName, name) != null
+                || findDeclaredDataset(databaseName, dataverseName, name) != null
+                || findDataset(databaseName, dataverseName, name, true, varExpr.getSourceLocation()) != null;
+        IWarningCollector warningCollector = context.getWarningCollector();
+        if (isCollectionName && warningCollector.shouldWarn()) {
+            VariableExpr contextVar = (VariableExpr) fieldAccess.getExpr();
+            String contextVarName =
+                    SqlppVariableUtil.toUserDefinedVariableName(contextVar.getVar().getValue()).getValue();
+            warningCollector.warn(Warning.of(varExpr.getSourceLocation(), ErrorCode.COLLECTION_NAME_RESOLVED_AS_FIELD,
+                    LogRedactionUtil.userData(name), LogRedactionUtil.userData(contextVarName)));
+        }
+        return fieldAccess;
     }
 
     // Rewrites for a field access by name
