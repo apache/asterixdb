@@ -1,0 +1,1 @@
+{ "boundedProperties": true, "additionalProperties": { "type": "integer" }, "id": { "type": "integer" }, "required": [ "id" ] }
