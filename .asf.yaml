@@ -3,7 +3,7 @@ github:
     squash: true
     squash_commit_message: PR_TITLE_AND_DESC
     merge: true
-    rebase: false
+    rebase: true
   rulesets:
     - name: "Default Branch Protection"
       type: branch
