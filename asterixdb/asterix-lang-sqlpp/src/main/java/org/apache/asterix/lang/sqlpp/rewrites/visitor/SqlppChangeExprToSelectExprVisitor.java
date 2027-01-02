@@ -91,8 +91,8 @@ import org.apache.hyracks.api.exceptions.SourceLocation;
  *    (DELETE FROM u.addresses AT number WHERE number IN [0,1])
  *    WHERE u.userId =11;
  * it gets rewritten to:
- *    SET u.addresses = CASE check-list(u.addresses) WHEN true THEN (SELECT element $addresses FROM u.addresses AS $addresses WHERE $number
- *    NOT IN [0,1]) ELSE u.addresses END
+ *    SET u.addresses = CASE check-list(u.addresses) WHEN true THEN (SELECT element $addresses FROM u.addresses AS $addresses WHERE
+ *    NOT if-missing-or-null($number IN [0,1], false)) ELSE u.addresses END
  * </pre>
  * <p>3. UPDATE UserTypes As u
  * <pre>
@@ -300,8 +300,13 @@ public final class SqlppChangeExprToSelectExprVisitor extends VariableCheckAndRe
         Expression condition =
                 changeExpr.getCondition() != null ? changeExpr.getCondition() : new LiteralExpr(TrueLiteral.INSTANCE);
         rewriteNegativeAtIndexLiterals(condition, pathExpr, changeExpr.getPosVar());
-        FunctionSignature funcSignature = new FunctionSignature(BuiltinFunctions.NOT);
-        CallExpr callExpr = new CallExpr(funcSignature, Collections.singletonList(condition));
+        // An unknown condition must keep the item, but NOT(unknown) is unknown. Only unknown is defaulted to false so that
+        // a condition that is not a boolean still fails, as in any other WHERE clause.
+        CallExpr conditionOrFalse = new CallExpr(new FunctionSignature(BuiltinFunctions.IF_MISSING_OR_NULL),
+                Arrays.asList(condition, new LiteralExpr(FalseLiteral.INSTANCE)));
+        conditionOrFalse.setSourceLocation(condition.getSourceLocation());
+        CallExpr callExpr =
+                new CallExpr(new FunctionSignature(BuiltinFunctions.NOT), Collections.singletonList(conditionOrFalse));
         callExpr.setSourceLocation(condition.getSourceLocation());
         whereClause = new WhereClause(callExpr);
         whereClause.setSourceLocation(callExpr.getSourceLocation());
