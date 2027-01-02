@@ -29,6 +29,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -59,6 +60,7 @@ import org.apache.hyracks.api.topology.ClusterTopology;
 import org.apache.hyracks.api.util.InvokeUtil;
 import org.apache.hyracks.api.util.JavaSerializationUtils;
 import org.apache.hyracks.ipc.api.RPCInterface;
+import org.apache.hyracks.ipc.exceptions.IPCException;
 import org.apache.hyracks.ipc.sockets.PlainSocketChannelFactory;
 import org.apache.hyracks.util.ExitUtil;
 import org.apache.hyracks.util.InterruptibleAction;
@@ -90,10 +92,28 @@ public final class HyracksConnection implements Closeable, IHyracksClientConnect
 
     private volatile long reqId = 0L;
 
-    private final ExecutorService uninterruptibleExecutor =
-            Executors.newFixedThreadPool(2, r -> new Thread(r, "HyracksConnection Uninterrubtible thread: "));
+    private volatile boolean closed = false;
+
+    private final ExecutorService uninterruptibleExecutor = Executors.newFixedThreadPool(2, r -> {
+        Thread t = new Thread(r, "HyracksConnection Uninterrubtible thread: ");
+        t.setDaemon(true);
+        return t;
+    });
 
     private final BlockingQueue<UnInterruptibleRequest<?>> uninterruptibles = new ArrayBlockingQueue<>(1);
+
+    // queued by close() to wake the handler if it is waiting for a request; never sent to the CC
+    private final UnInterruptibleRequest<Void> wakeUp = new UnInterruptibleRequest<Void>() {
+        @Override
+        protected Void doHandle() {
+            return null;
+        }
+    };
+
+    private final CountDownLatch handlerExited = new CountDownLatch(1);
+
+    // set once the handler and the watcher are started; close() must not wait for a handler that never ran
+    private volatile boolean handlerStarted = false;
 
     // non-null only when the handshake executor was created by this instance, and so must be shut down by close()
     private final ExecutorService ownedExecutor;
@@ -135,6 +155,7 @@ public final class HyracksConnection implements Closeable, IHyracksClientConnect
         }
         uninterruptibleExecutor.execute(new UninterrubtileRequestHandler());
         uninterruptibleExecutor.execute(new UninterrubtileHandlerWatcher());
+        handlerStarted = true;
     }
 
     /**
@@ -160,6 +181,19 @@ public final class HyracksConnection implements Closeable, IHyracksClientConnect
 
     @Override
     public void close() {
+        closed = true;
+        abandonQueuedRequests();
+        // a request already sent to the CC is not interrupted: its caller must learn the outcome, e.g. the JobId
+        if (uninterruptibles.offer(wakeUp) && handlerExited.getCount() == 0) {
+            // the handler has already exited, and a wake-up left in the queue would block later submitters
+            uninterruptibles.remove(wakeUp);
+        }
+        uninterruptibleExecutor.shutdown();
+        // stopping the IPC system would leave the reply to a request in progress undelivered; if that request
+        // never completes, the watcher halts the process, as it did before close() stopped the handler
+        if (handlerStarted) {
+            InvokeUtil.doUninterruptibly(handlerExited::await);
+        }
         ipc.stop();
         if (ownedExecutor != null) {
             ownedExecutor.shutdownNow();
@@ -369,6 +403,7 @@ public final class HyracksConnection implements Closeable, IHyracksClientConnect
 
     private <T> T uninterruptiblySubmitAndExecute(UnInterruptibleRequest<T> request) throws Exception {
         InvokeUtil.doUninterruptibly(() -> uninterruptibles.put(request));
+        abandonIfClosed(request);
         return uninterruptiblyExecute(request);
     }
 
@@ -379,7 +414,24 @@ public final class HyracksConnection implements Closeable, IHyracksClientConnect
 
     private <T> T interruptiblySubmitAndExecute(UnInterruptibleRequest<T> request) throws Exception {
         uninterruptibles.put(request);
+        abandonIfClosed(request);
         return uninterruptiblyExecute(request);
+    }
+
+    /**
+     * A request queued once the handler has stopped would never be taken, so its submitter would wait forever.
+     * Whoever removes the request from the queue, this method or the stopping handler, fails it.
+     */
+    private void abandonIfClosed(UnInterruptibleRequest<?> request) {
+        if (closed && uninterruptibles.remove(request)) {
+            request.abandon();
+        }
+    }
+
+    private void abandonQueuedRequests() {
+        List<UnInterruptibleRequest<?>> abandoned = new ArrayList<>();
+        uninterruptibles.drainTo(abandoned);
+        abandoned.forEach(UnInterruptibleRequest::abandon);
     }
 
     private abstract class UnInterruptibleRequest<T> implements InterruptibleAction {
@@ -400,6 +452,15 @@ public final class HyracksConnection implements Closeable, IHyracksClientConnect
                     completed = true;
                     notifyAll();
                 }
+            }
+        }
+
+        private void abandon() {
+            failed = true;
+            failure = new IPCException("Connection to " + ccHost + ":" + ccPort + " is closed");
+            synchronized (this) {
+                completed = true;
+                notifyAll();
             }
         }
 
@@ -495,20 +556,26 @@ public final class HyracksConnection implements Closeable, IHyracksClientConnect
             String nameBefore = Thread.currentThread().getName();
             Thread.currentThread().setName(nameBefore + getClass().getSimpleName());
             try {
-                while (true) {
+                while (!closed) {
                     try {
                         UnInterruptibleRequest<?> current = uninterruptibles.take();
+                        if (current == wakeUp) {
+                            continue;
+                        }
                         reqId++;
                         running = true;
                         current.handle();
                     } catch (InterruptedException e) {
                         LOGGER.log(Level.WARN, "Ignoring interrupt. This thread should never be interrupted.");
-                        continue;
                     } finally {
                         running = false;
                     }
                 }
             } finally {
+                // count down before draining, so that close() either sees the latch released or has its wake-up
+                // drained here
+                handlerExited.countDown();
+                abandonQueuedRequests();
                 Thread.currentThread().setName(nameBefore);
             }
         }
@@ -525,7 +592,9 @@ public final class HyracksConnection implements Closeable, IHyracksClientConnect
                 long currentTime = System.nanoTime();
                 while (true) {
                     try {
-                        TimeUnit.MINUTES.sleep(1);
+                        if (handlerExited.await(1, TimeUnit.MINUTES)) {
+                            break;
+                        }
                     } catch (InterruptedException e) {
                         LOGGER.log(Level.WARN, "Ignoring interrupt. This thread should never be interrupted.");
                         continue;
