@@ -819,7 +819,9 @@ public class PersistentLocalResourceRepository implements ILocalResourceReposito
             Collection<FileReference> onDiskPartitions = getOnDiskPartitions();
             IIOBulkOperation bulkDelete = ioManager.createDeleteBulkOperation();
             for (FileReference onDiskPartition : onDiskPartitions) {
-                int partitionNum = StoragePathUtil.getPartitionNumFromRelativePath(onDiskPartition.getAbsolutePath());
+                // an unparseable directory yields INVALID_PARTITION_ID, which is deliberately distinct from
+                // every real partition id -- METADATA_PARTITION included -- so it can never match here
+                int partitionNum = StoragePathUtil.getPartitionNumFromRelativePath(onDiskPartition.getRelativePath());
                 if (partitionNum == partitionId) {
                     LOGGER.warn("deleting partition {}", partitionNum);
                     bulkDelete.add(onDiskPartition);

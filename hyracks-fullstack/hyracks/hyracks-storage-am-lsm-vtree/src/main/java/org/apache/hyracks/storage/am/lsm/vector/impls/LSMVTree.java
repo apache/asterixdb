@@ -174,8 +174,7 @@ public class LSMVTree extends AbstractLSMIndex implements ITreeIndex {
 
         int i = 0;
         for (IVirtualBufferCache virtualBufferCache : virtualBufferCaches) {
-            String baseDirPath = fileManager.getBaseDir() + "_virtual_" + i;
-            FileReference virtualFileRef = ioManager.resolve(baseDirPath);
+            FileReference virtualFileRef = fileManager.getBaseDir().getWithSuffix("_virtual_" + i);
             // Memory components use insertDataFrameFactory for normal inserts
             VTree vTree = new VTree(virtualBufferCache, new VirtualFreePageManager(virtualBufferCache),
                     interiorFrameFactory, leafFrameFactory, metadataFrameFactory, insertDataFrameFactory, cmpFactories,

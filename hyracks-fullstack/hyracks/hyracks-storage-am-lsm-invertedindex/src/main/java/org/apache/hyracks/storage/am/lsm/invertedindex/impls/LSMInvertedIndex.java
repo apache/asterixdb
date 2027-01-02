@@ -28,6 +28,7 @@ import org.apache.hyracks.api.dataflow.value.IBinaryComparatorFactory;
 import org.apache.hyracks.api.dataflow.value.ITypeTraits;
 import org.apache.hyracks.api.exceptions.ErrorCode;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
+import org.apache.hyracks.api.io.FileReference;
 import org.apache.hyracks.api.io.IIOManager;
 import org.apache.hyracks.control.common.controllers.NCConfig;
 import org.apache.hyracks.data.std.primitive.IntegerPointable;
@@ -130,11 +131,10 @@ public class LSMInvertedIndex extends AbstractLSMIndex implements IInvertedIndex
         for (IVirtualBufferCache virtualBufferCache : virtualBufferCaches) {
             InMemoryInvertedIndex memInvIndex =
                     createInMemoryInvertedIndex(virtualBufferCache, new VirtualFreePageManager(virtualBufferCache), i);
-            BTree deleteKeysBTree =
-                    BTreeUtils.createBTree(virtualBufferCache, new VirtualFreePageManager(virtualBufferCache),
-                            invListTypeTraits, invListCmpFactories, BTreeLeafFrameType.REGULAR_NSM,
-                            ioManager.resolveAbsolutePath(fileManager.getBaseDir() + "_virtual_del_" + i), false,
-                            nullTypeTraits, nullIntrospector);
+            BTree deleteKeysBTree = BTreeUtils.createBTree(virtualBufferCache,
+                    new VirtualFreePageManager(virtualBufferCache), invListTypeTraits, invListCmpFactories,
+                    BTreeLeafFrameType.REGULAR_NSM, fileManager.getBaseDir().getWithSuffix("_virtual_del_" + i), false,
+                    nullTypeTraits, nullIntrospector);
             LSMInvertedIndexMemoryComponent mutableComponent = new LSMInvertedIndexMemoryComponent(this, memInvIndex,
                     deleteKeysBTree, virtualBufferCache, filterHelper == null ? null : filterHelper.createFilter());
             memoryComponents.add(mutableComponent);
@@ -441,9 +441,8 @@ public class LSMInvertedIndex extends AbstractLSMIndex implements IInvertedIndex
             VirtualFreePageManager virtualFreePageManager, int id) throws HyracksDataException {
         return InvertedIndexUtils.createInMemoryBTreeInvertedindex(virtualBufferCache, virtualFreePageManager,
                 invListTypeTraits, invListCmpFactories, tokenTypeTraits, tokenCmpFactories, tokenizerFactory,
-                fullTextConfigEvaluatorFactory,
-                ioManager.resolveAbsolutePath(fileManager.getBaseDir() + "_virtual_vocab_" + id), nullTypeTraits,
-                nullIntrospector);
+                fullTextConfigEvaluatorFactory, fileManager.getBaseDir().getWithSuffix("_virtual_vocab_" + id),
+                nullTypeTraits, nullIntrospector);
     }
 
     @Override
@@ -513,9 +512,7 @@ public class LSMInvertedIndex extends AbstractLSMIndex implements IInvertedIndex
         return new LSMInvertedIndexFlushOperation(new LSMInvertedIndexAccessor(getHarness(), opCtx),
                 componentFileRefs.getInsertIndexFileReference(), componentFileRefs.getDeleteIndexFileReference(),
                 componentFileRefs.getBloomFilterFileReference(),
-                ioManager.resolve(
-                        getInvListsFilePath(componentFileRefs.getInsertIndexFileReference().getAbsolutePath())),
-                callback, getIndexIdentifier());
+                getInvListsFileRef(componentFileRefs.getInsertIndexFileReference()), callback, getIndexIdentifier());
     }
 
     @Override
@@ -526,8 +523,17 @@ public class LSMInvertedIndex extends AbstractLSMIndex implements IInvertedIndex
         IIndexCursor cursor = new LSMInvertedIndexMergeCursor(opCtx, stats);
         return new LSMInvertedIndexMergeOperation(accessor, cursor, stats, mergeFileRefs.getInsertIndexFileReference(),
                 mergeFileRefs.getDeleteIndexFileReference(), mergeFileRefs.getBloomFilterFileReference(),
-                ioManager.resolve(getInvListsFilePath(mergeFileRefs.getInsertIndexFileReference().getAbsolutePath())),
-                callback, getIndexIdentifier());
+                getInvListsFileRef(mergeFileRefs.getInsertIndexFileReference()), callback, getIndexIdentifier());
+    }
+
+    /**
+     * The inverted lists file that accompanies the given dictionary BTree file, on the same IO device.
+     * {@link #getInvListsFilePath(String)} only rewrites the name after the last {@code DELIMITER}, so it
+     * gives the same answer for a relative path as for an absolute one -- and staying relative keeps the
+     * device this component is already on instead of re-deriving it from the path.
+     */
+    private FileReference getInvListsFileRef(FileReference dictBTreeFile) {
+        return dictBTreeFile.getDeviceHandle().createFileRef(getInvListsFilePath(dictBTreeFile.getRelativePath()));
     }
 
     public String getInvListsFilePath(String dictBTreeFilePath) {

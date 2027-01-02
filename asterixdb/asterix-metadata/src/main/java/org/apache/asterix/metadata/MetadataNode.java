@@ -710,9 +710,8 @@ public class MetadataNode implements IMetadataNode {
             IIndexAccessParameters iap = new IndexAccessParameters(modCallback, NoOpOperationCallback.INSTANCE);
             ILSMIndexAccessor indexAccessor = lsmIndex.createAccessor(iap);
             txnCtx.acquireExclusiveWriteLock(metadataModificationLock);
-            txnCtx.register(metadataIndex.getResourceId(),
-                    StoragePathUtil.getPartitionNumFromRelativePath(resourceName), lsmIndex, modCallback,
-                    metadataIndex.isPrimaryIndex());
+            txnCtx.register(metadataIndex.getResourceId(), StoragePathUtil.requirePartitionNum(resourceName), lsmIndex,
+                    modCallback, metadataIndex.isPrimaryIndex());
             LSMIndexUtil.checkAndSetFirstLSN((AbstractLSMIndex) lsmIndex, transactionSubsystem.getLogManager());
             switch (op) {
                 case INSERT:

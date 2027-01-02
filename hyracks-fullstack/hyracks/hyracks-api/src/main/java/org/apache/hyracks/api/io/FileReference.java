@@ -102,6 +102,20 @@ public class FileReference implements Serializable {
         return new FileReference(dev, getChildPath(name));
     }
 
+    /**
+     * Returns a reference on the same IO device whose relative path is this one's with {@code suffix}
+     * appended directly. Unlike {@link #getChild(String)} no separator is inserted, so the result names a
+     * variant of this file -- its in-memory counterpart, a companion index file -- rather than something
+     * inside it.
+     * <p>
+     * Prefer this to rebuilding the path by hand: {@link #toString()} yields the <em>absolute</em> path, so
+     * concatenating onto it and resolving the result again both loses the device this file is already on and
+     * feeds an absolute path to an API that expects a relative one.
+     */
+    public FileReference getWithSuffix(String suffix) {
+        return new FileReference(dev, path + suffix);
+    }
+
     public String getChildPath(String name) {
         return path + File.separator + name;
     }

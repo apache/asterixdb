@@ -24,6 +24,7 @@ import java.util.List;
 import org.apache.asterix.common.cloud.IPartitionBootstrapper;
 import org.apache.asterix.common.transactions.IRecoveryManager;
 import org.apache.asterix.common.utils.Partitions;
+import org.apache.asterix.common.utils.StorageConstants;
 import org.apache.asterix.common.utils.StoragePathUtil;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.io.FileReference;
@@ -51,7 +52,13 @@ public class LocalPartitionBootstrapper implements IPartitionBootstrapper {
     public void bootstrap(Partitions activePartitions, List<FileReference> currentOnDiskPartitions,
             boolean metadataNode, int metadataPartition, boolean ensureCompleteBootstrap) throws HyracksDataException {
         for (FileReference onDiskPartition : currentOnDiskPartitions) {
-            int partitionNum = StoragePathUtil.getPartitionNumFromRelativePath(onDiskPartition.getAbsolutePath());
+            int partitionNum = StoragePathUtil.getPartitionNumFromRelativePath(onDiskPartition.getRelativePath());
+            if (partitionNum == StorageConstants.INVALID_PARTITION_ID) {
+                // getOnDiskPartitions matches any name that starts with the partition prefix, so this may be
+                // an operator's partition_3.bak rather than anything storage wrote; not ours to delete
+                LOGGER.warn("skipping {} since it is not a valid partition directory", onDiskPartition);
+                continue;
+            }
             if (!activePartitions.contains(partitionNum)) {
                 LOGGER.warn("deleting partition {} since it is not on partitions to keep {}", partitionNum,
                         activePartitions);

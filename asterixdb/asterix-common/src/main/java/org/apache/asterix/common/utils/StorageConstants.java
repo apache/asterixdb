@@ -53,6 +53,12 @@ public class StorageConstants {
     public static final String DEFAULT_FILTERED_DATASET_COMPACTION_POLICY_NAME = "correlated-prefix";
     public static final Map<String, String> DEFAULT_COMPACTION_POLICY_PROPERTIES;
     public static final int METADATA_PARTITION = -1;
+    /**
+     * Returned when a path carries no partition directory at all. Deliberately not a small negative
+     * number: {@link #METADATA_PARTITION} is -1, so -1 cannot double as "unknown" without an unparseable
+     * path being mistaken for the metadata partition.
+     */
+    public static final int INVALID_PARTITION_ID = Integer.MIN_VALUE;
     public static final String BOOTSTRAP_FILE_NAME = ".bootstrap";
 
     /**

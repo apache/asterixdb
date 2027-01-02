@@ -52,7 +52,7 @@ public class DatasetLSMComponentIdGeneratorFactory implements ILSMComponentIdGen
             throws HyracksDataException {
         IDatasetLifecycleManager dslcManager =
                 ((INcApplicationContext) serviceCtx.getApplicationContext()).getDatasetLifecycleManager();
-        int partition = StoragePathUtil.getPartitionNumFromRelativePath(resource.getPath());
+        int partition = StoragePathUtil.requirePartitionNum(resource.getPath());
         return dslcManager.getComponentIdGenerator(datasetId, partition, resource.getPath());
     }
 
