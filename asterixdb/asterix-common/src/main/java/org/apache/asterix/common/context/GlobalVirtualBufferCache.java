@@ -102,10 +102,9 @@ public class GlobalVirtualBufferCache implements IVirtualBufferCache, ILifeCycle
      */
     public GlobalVirtualBufferCache(ICacheMemoryAllocator allocator, StorageProperties storageProperties,
             IntSupplier maxConcurrentFlushes) {
-        this.globalBudgetPages = (double) storageProperties.getMemoryComponentGlobalBudget()
-                / storageProperties.getMemoryComponentPageSize();
-        this.vbc =
-                new VirtualBufferCache(allocator, storageProperties.getBufferCachePageSize(), (int) globalBudgetPages);
+        int pageSize = storageProperties.getMemoryComponentPageSize();
+        this.globalBudgetPages = (double) storageProperties.getMemoryComponentGlobalBudget() / pageSize;
+        this.vbc = new VirtualBufferCache(allocator, pageSize, (int) globalBudgetPages);
         this.storageProperties = storageProperties;
         this.filteredMemoryComponentMaxNumPages = storageProperties.getFilteredMemoryComponentMaxNumPages();
         this.maxConcurrentFlushes = maxConcurrentFlushes;

@@ -48,6 +48,9 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.junit.After;
 import org.junit.Before;
+import org.junit.runner.RunWith;
+import org.junit.runners.Parameterized;
+import org.junit.runners.Parameterized.Parameters;
 
 /**
  * LSMVTree insert test (standard, non-quantized).
@@ -62,14 +65,24 @@ import org.junit.Before;
  * Data tuple format (standard): <distance, centroid_id, primary_key>
  * No vector field is stored in data tuples.
  */
+@RunWith(Parameterized.class)
 public class LSMVTreeInsertTest extends VectorIndexTestDriver {
 
     private static final Logger LOGGER = LogManager.getLogger();
 
-    private final LSMVTreeTestHarness harness = new LSMVTreeTestHarness();
+    private final LSMVTreeTestHarness harness;
     private final VectorTreeTestUtils testUtils = new VectorTreeTestUtils();
 
     private static final int INSERT_RECORDS_PER_CLUSTER = 30;
+
+    @Parameters(name = "memory page size {0}, disk page size {1}")
+    public static Object[][] pageSizes() {
+        return new Object[][] { { 512, 512 }, { 512, 1024 } };
+    }
+
+    public LSMVTreeInsertTest(int memPageSize, int diskPageSize) {
+        harness = new LSMVTreeTestHarness(memPageSize, diskPageSize);
+    }
 
     @Before
     public void setUp() throws HyracksDataException {

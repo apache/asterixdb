@@ -45,7 +45,7 @@ import org.apache.hyracks.storage.common.file.BufferedFileHandle;
  * then appends the static structure pages at the end.
  * <p>
  * The identity mapping (VBC page N -&gt; disk page N) applies only to {@link #copyPage} — the
- * data/directory pages copied verbatim. {@link #copyStaticStructure} is NOT identity: it appends
+ * data/directory pages, copied with their tuples unchanged. {@link #copyStaticStructure} is NOT identity: it appends
  * the static pages at an offset and rewrites their pointers accordingly.
  */
 public class VTreeFlushLoader extends PageWriteFailureCallback implements IIndexBulkLoader {
@@ -79,14 +79,13 @@ public class VTreeFlushLoader extends PageWriteFailureCallback implements IIndex
     }
 
     /**
-     * Copy a VBC page to disk with identity mapping (VBC page N -> disk page N).
+     * Copy a VBC page to disk with identity mapping (VBC page N -> disk page N). The disk page may be the larger.
      */
     public void copyPage(ICachedPage sourcePage) throws HyracksDataException {
         int diskPageId = freePageManager.takePage(metaFrame);
         long dpid = BufferedFileHandle.getDiskPageId(fileId, diskPageId);
         ICachedPage targetPage = bufferCache.confiscatePage(dpid);
-        System.arraycopy(sourcePage.getBuffer().array(), 0, targetPage.getBuffer().array(), 0,
-                sourcePage.getBuffer().capacity());
+        VTreeNSMFrame.copyPage(sourcePage.getBuffer(), targetPage.getBuffer());
         write(targetPage);
     }
 

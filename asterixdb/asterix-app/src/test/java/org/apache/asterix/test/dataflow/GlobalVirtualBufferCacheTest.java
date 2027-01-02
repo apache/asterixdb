@@ -21,6 +21,8 @@ package org.apache.asterix.test.dataflow;
 import java.io.File;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
@@ -63,6 +65,7 @@ import org.apache.hyracks.storage.am.common.impls.NoOpIndexAccessParameters;
 import org.apache.hyracks.storage.am.lsm.btree.impl.TestLsmBtree;
 import org.apache.hyracks.storage.am.lsm.common.api.ILSMDiskComponent;
 import org.apache.hyracks.storage.am.lsm.common.api.ILSMIndexAccessor;
+import org.apache.hyracks.storage.am.lsm.common.api.IVirtualBufferCache;
 import org.apache.hyracks.storage.am.lsm.common.impls.NoMergePolicyFactory;
 import org.apache.hyracks.storage.common.buffercache.IBufferCache;
 import org.apache.logging.log4j.LogManager;
@@ -72,7 +75,10 @@ import org.junit.Assert;
 import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.junit.runners.Parameterized;
 
+@RunWith(Parameterized.class)
 public class GlobalVirtualBufferCacheTest {
     public static final Logger LOGGER = LogManager.getLogger();
     private static TestNodeController nc;
@@ -94,10 +100,8 @@ public class GlobalVirtualBufferCacheTest {
     private static RecordTupleGenerator tupleGenerator;
 
     private static final int NUM_PARTITIONS = 2;
+    private static final long GLOBAL_BUDGET = 128 * 1024L;
     private static final long FILTERED_MEMORY_COMPONENT_SIZE = 16 * 1024l;
-    // On-disk page = configured buffer-cache page (1KB in this test) + 8B reserved header
-    // (IBufferCache.RESERVED_HEADER_BYTES). A component's file length is always a multiple of this.
-    private static final int DISK_PAGE_SIZE = 1024 + IBufferCache.RESERVED_HEADER_BYTES;
     // A filtered memory component flushes on writer-exit, not the instant it hits the cap. With concurrent
     // writers a component keeps growing between tripping the cap and the flush firing, so the flushed on-disk
     // size overshoots the 16KB budget by a variable amount (observed up to ~19 disk pages vs a ~14-page mode).
@@ -107,8 +111,8 @@ public class GlobalVirtualBufferCacheTest {
     // (up to ~51 disk pages here). So 2x the cap cleanly separates legitimate concurrent-writer overshoot from a
     // broken per-component cap.
     //
-    // Example (this test's config: 16KB per-component cap, 128KB shared global budget, 1KB buffer-cache page
-    // => 1032B on-disk page incl. 8B header):
+    // Example (16KB per-component cap, 128KB shared global budget, 1KB memory and buffer-cache pages => 1032B
+    // on-disk page incl. 8B header):
     //   cap in disk pages         = 16KB / 1024 = 16 pages
     //   typical flushed component ~= 14 pages    = 14 * 1032 = 14448 B  (bulk-load packs tighter than memory)
     //   worst observed overshoot  =  19 pages    = 19 * 1032 = 19608 B  (concurrent writers)
@@ -116,6 +120,23 @@ public class GlobalVirtualBufferCacheTest {
     //   => 19608 passes (real overshoot), 52632 would fail (broken cap). On-disk sizes are always a
     //      multiple of 1032, e.g. 2064, 4128, ..., 14448, 15480, 19608.
     private static final long FILTERED_COMPONENT_SIZE_LIMIT = 2L * FILTERED_MEMORY_COMPONENT_SIZE;
+
+    private final int memoryPageSize;
+    private final int bufferCachePageSize;
+    // On-disk page = configured buffer-cache page + 8B reserved header (IBufferCache.RESERVED_HEADER_BYTES).
+    // A component's file length is always a multiple of this.
+    private final int diskPageSize;
+
+    public GlobalVirtualBufferCacheTest(int memoryPageSize, int bufferCachePageSize) {
+        this.memoryPageSize = memoryPageSize;
+        this.bufferCachePageSize = bufferCachePageSize;
+        this.diskPageSize = bufferCachePageSize + IBufferCache.RESERVED_HEADER_BYTES;
+    }
+
+    @Parameterized.Parameters(name = "memory page {0}, buffer cache page {1}")
+    public static Collection<Object[]> pageSizes() {
+        return Arrays.asList(new Object[][] { { 1024, 1024 }, { 1024, 2048 }, { 2048, 1024 } });
+    }
 
     @BeforeClass
     public static void setUp() {
@@ -160,6 +181,13 @@ public class GlobalVirtualBufferCacheTest {
     }
 
     @Test
+    public void testPagesFillGlobalBudget() {
+        IVirtualBufferCache vbc = ncAppCtx.getVirtualBufferCache();
+        Assert.assertEquals(GLOBAL_BUDGET, (long) vbc.getPageSize() * vbc.getPageBudget());
+        Assert.assertEquals(Math.min(memoryPageSize, bufferCachePageSize), vbc.getPageSize());
+    }
+
+    @Test
     public void testFlushes() {
         try {
             List<Thread> threads = new ArrayList<>();
@@ -195,19 +223,19 @@ public class GlobalVirtualBufferCacheTest {
                 for (ILSMDiskComponent c : filteredDiskComponents) {
                     long len = ((AbstractTreeIndex) c.getIndex()).getFileReference().getFile().length();
                     filteredSizes.add(len);
-                    filteredPageCounts.add(len / DISK_PAGE_SIZE);
+                    filteredPageCounts.add(len / diskPageSize);
                 }
                 List<Long> unfilteredSizes = new ArrayList<>();
                 for (ILSMDiskComponent c : diskComponents) {
                     unfilteredSizes.add(((AbstractTreeIndex) c.getIndex()).getFileReference().getFile().length());
                 }
-                LOGGER.info("Partition {} filtered component page counts (disk page = {}B): {}", i, DISK_PAGE_SIZE,
+                LOGGER.info("Partition {} filtered component page counts (disk page = {}B): {}", i, diskPageSize,
                         filteredPageCounts);
 
                 int cIdx = 0;
                 for (ILSMDiskComponent c : filteredDiskComponents) {
                     long fileLength = ((AbstractTreeIndex) c.getIndex()).getFileReference().getFile().length();
-                    long pageCount = fileLength / DISK_PAGE_SIZE;
+                    long pageCount = fileLength / diskPageSize;
                     Assert.assertTrue(
                             "Partition " + i + " Filtered disk component " + cIdx + " length " + fileLength + " ("
                                     + pageCount + " pages) exceeds limit " + FILTERED_COMPONENT_SIZE_LIMIT
@@ -221,6 +249,9 @@ public class GlobalVirtualBufferCacheTest {
 
             nc.getTransactionManager().commitTransaction(txnCtx.getTxnId());
             nc.getTransactionManager().commitTransaction(filteredTxnCtx.getTxnId());
+            for (int i = 0; i < NUM_PARTITIONS; i++) {
+                StorageTestUtils.searchAndAssertCount(nc, dataset, i, threadsPerPartition * records);
+            }
         } catch (Throwable e) {
             LOGGER.error("testFlushes failed", e);
             Assert.fail(e.getMessage());
@@ -266,9 +297,9 @@ public class GlobalVirtualBufferCacheTest {
 
     private void initializeNc() throws Exception {
         List<Pair<IOption, Object>> opts = new ArrayList<>();
-        opts.add(Pair.of(Option.STORAGE_MEMORYCOMPONENT_GLOBALBUDGET, 128 * 1024L));
-        opts.add(Pair.of(Option.STORAGE_MEMORYCOMPONENT_PAGESIZE, 1 * 1024));
-        opts.add(Pair.of(Option.STORAGE_BUFFERCACHE_PAGESIZE, 1 * 1024));
+        opts.add(Pair.of(Option.STORAGE_MEMORYCOMPONENT_GLOBALBUDGET, GLOBAL_BUDGET));
+        opts.add(Pair.of(Option.STORAGE_MEMORYCOMPONENT_PAGESIZE, memoryPageSize));
+        opts.add(Pair.of(Option.STORAGE_BUFFERCACHE_PAGESIZE, bufferCachePageSize));
         opts.add(Pair.of(Option.STORAGE_FILTERED_MEMORYCOMPONENT_MAX_SIZE, FILTERED_MEMORY_COMPONENT_SIZE));
         opts.add(Pair.of(Option.STORAGE_FILTERED_MEMORYCOMPONENT_MAX_SIZE, FILTERED_MEMORY_COMPONENT_SIZE));
 
