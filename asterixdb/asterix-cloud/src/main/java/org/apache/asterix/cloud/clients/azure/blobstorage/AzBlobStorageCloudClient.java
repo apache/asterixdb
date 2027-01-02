@@ -397,8 +397,13 @@ public class AzBlobStorageCloudClient implements ICloudClient {
     @Override
     public void close() {
         retiredClients.closeAll();
-        syncConnProvider.dispose();
-        asyncConnProvider.dispose();
+        // a client built from given service clients has no connection providers of its own
+        if (syncConnProvider != null) {
+            syncConnProvider.dispose();
+        }
+        if (asyncConnProvider != null) {
+            asyncConnProvider.dispose();
+        }
     }
 
     @Override

@@ -23,6 +23,7 @@ import static org.apache.hyracks.api.util.ExceptionUtils.getMessageOrToString;
 import static org.apache.hyracks.cloud.util.CloudRetryableRequestUtil.runWithNoRetryOnInterruption;
 
 import java.io.IOException;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Random;
@@ -38,8 +39,12 @@ import org.apache.asterix.external.util.ExternalDataConstants;
 import org.apache.asterix.runtime.writer.ExternalFileWriterConfiguration;
 import org.apache.asterix.runtime.writer.IExternalFileWriterFactory;
 import org.apache.hyracks.algebricks.common.exceptions.AlgebricksException;
+import org.apache.hyracks.api.context.IHyracksJobletContext;
+import org.apache.hyracks.api.context.IHyracksTaskContext;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.exceptions.SourceLocation;
+import org.apache.hyracks.api.job.JobId;
+import org.apache.hyracks.api.resources.IDeallocatableRegistry;
 import org.apache.hyracks.cloud.io.request.ICloudReturnableRequest;
 import org.apache.hyracks.data.std.primitive.LongPointable;
 import org.apache.logging.log4j.LogManager;
@@ -53,7 +58,8 @@ abstract class AbstractCloudExternalFileWriterFactory<T extends Throwable> imple
     protected final SourceLocation pathSourceLocation;
     protected final String staticPath;
     protected final int writeBufferSize;
-    protected transient ICloudClient cloudClient;
+    // one client per job on this node, closed when the job ends here
+    private transient Map<JobId, ICloudClient> jobClients;
 
     AbstractCloudExternalFileWriterFactory(ExternalFileWriterConfiguration externalConfig) {
         configuration = externalConfig.getConfiguration();
@@ -78,21 +84,52 @@ abstract class AbstractCloudExternalFileWriterFactory<T extends Throwable> imple
      */
     abstract Optional<T> getSdkException(Throwable ex);
 
-    final void buildClient(IApplicationContext appCtx) throws HyracksDataException {
-        try {
-            synchronized (this) {
-                if (cloudClient == null) {
-                    cloudClient = createCloudClient(appCtx);
-                }
+    /**
+     * @param context the writer's task
+     * @return the client of the task's job on this node: the job's writers share it, and it is closed when the job
+     * ends here, since it holds connections and shared credentials
+     */
+    final ICloudClient jobClient(IHyracksTaskContext context) throws HyracksDataException {
+        IHyracksJobletContext joblet = context.getJobletContext();
+        IApplicationContext appCtx = (IApplicationContext) joblet.getServiceContext().getApplicationContext();
+        return jobClient(appCtx, joblet.getJobId(), joblet);
+    }
+
+    final synchronized ICloudClient jobClient(IApplicationContext appCtx, JobId jobId,
+            IDeallocatableRegistry jobResources) throws HyracksDataException {
+        if (jobClients == null) {
+            jobClients = new HashMap<>();
+        }
+        ICloudClient client = jobClients.get(jobId);
+        if (client == null) {
+            try {
+                client = createCloudClient(appCtx);
+            } catch (CompilationException e) {
+                throw HyracksDataException.create(e);
             }
-        } catch (CompilationException e) {
-            throw HyracksDataException.create(e);
+            try {
+                jobResources.registerDeallocatable(() -> closeJobClient(jobId));
+            } catch (Throwable th) {
+                closeClient(client);
+                throw th;
+            }
+            jobClients.put(jobId, client);
+        }
+        return client;
+    }
+
+    private void closeJobClient(JobId jobId) {
+        ICloudClient client;
+        synchronized (this) {
+            client = jobClients.remove(jobId);
+        }
+        if (client != null) {
+            closeClient(client);
         }
     }
 
     @Override
     public final void validate(IApplicationContext appCtx) throws AlgebricksException {
-        ICloudClient testClient = createCloudClient(appCtx);
         String bucket = configuration.get(ExternalDataConstants.CONTAINER_NAME_FIELD_NAME);
 
         if (bucket == null || bucket.isEmpty()) {
@@ -100,6 +137,7 @@ abstract class AbstractCloudExternalFileWriterFactory<T extends Throwable> imple
                     ExternalDataConstants.CONTAINER_NAME_FIELD_NAME);
         }
 
+        ICloudClient testClient = createCloudClient(appCtx);
         try {
             doValidate(testClient, bucket);
         } catch (Throwable e) {
@@ -113,6 +151,17 @@ abstract class AbstractCloudExternalFileWriterFactory<T extends Throwable> imple
                 throw algebricksException;
             }
             throw CompilationException.create(ErrorCode.EXTERNAL_SINK_ERROR, e, getMessageOrToString(e));
+        } finally {
+            // the client holds shared credentials until closed
+            closeClient(testClient);
+        }
+    }
+
+    private static void closeClient(ICloudClient client) {
+        try {
+            client.close();
+        } catch (Throwable th) {
+            LOGGER.warn("failed to close the sink's cloud client", th);
         }
     }
 

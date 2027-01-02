@@ -81,6 +81,7 @@ public class AwsAssumeRoleFailureReasonTest {
 
     @After
     public void tearDown() {
+        AwsCredentialsCache.reset();
         System.clearProperty(STS_ENDPOINT_PROPERTY);
         server.stop(0);
     }
@@ -132,6 +133,8 @@ public class AwsAssumeRoleFailureReasonTest {
     }
 
     private List<AwsAssumeRoleFailureReason> assumeRole() throws Exception {
+        // every scenario has the same link and settings, so it would otherwise reuse the first scenario's provider
+        AwsCredentialsCache.reset();
         List<String> names = Collections.synchronizedList(new ArrayList<>());
         List<AwsAssumeRoleFailureReason> reasons = Collections.synchronizedList(new ArrayList<>());
         IExternalStatsTracker tracker = new IExternalStatsTracker() {

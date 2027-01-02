@@ -22,13 +22,25 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.apache.asterix.cloud.clients.ICloudClient;
 import org.apache.asterix.cloud.clients.ICloudWriter;
+import org.apache.asterix.common.api.IApplicationContext;
 import org.apache.asterix.common.exceptions.ErrorCode;
+import org.apache.asterix.runtime.writer.ExternalFileWriterConfiguration;
+import org.apache.asterix.runtime.writer.IExternalFileWriter;
 import org.apache.asterix.runtime.writer.IExternalPrinter;
+import org.apache.asterix.runtime.writer.IExternalPrinterFactory;
+import org.apache.hyracks.api.context.IHyracksTaskContext;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.exceptions.IWarningCollector;
+import org.apache.hyracks.api.job.JobId;
+import org.apache.hyracks.api.resources.IDeallocatable;
 import org.apache.hyracks.data.std.api.IValueReference;
 import org.apache.hyracks.data.std.util.ByteArrayAccessibleOutputStream;
 import org.junit.Assert;
@@ -60,6 +72,30 @@ public class AbstractCloudExternalFileWriterTest {
         HyracksDataException e =
                 Assert.assertThrows(HyracksDataException.class, () -> writer.write(new Value("a record")));
         assertSinkError(e);
+    }
+
+    /** A job's writers on a node share one client, which stays open until the job ends there. */
+    @Test
+    public void jobClientIsSharedByTheJobAndClosedWhenItEnds() throws Exception {
+        TestFactory factory = new TestFactory();
+        JobId job = new JobId(1);
+        List<IDeallocatable> jobResources = new ArrayList<>();
+        ICloudClient client = factory.jobClient(null, job, jobResources::add);
+        // a Parquet sink closes and reopens its writers at every partition, so closing a writer must not close it
+        Assert.assertSame(client, factory.jobClient(null, job, jobResources::add));
+        Assert.assertEquals(1, factory.created.get());
+        Assert.assertEquals("closed once, when the job ends", 1, jobResources.size());
+
+        List<IDeallocatable> otherJobResources = new ArrayList<>();
+        ICloudClient otherJobClient = factory.jobClient(null, new JobId(2), otherJobResources::add);
+        Assert.assertNotSame(client, otherJobClient);
+
+        jobResources.forEach(IDeallocatable::deallocate);
+        Assert.assertEquals(1, factory.closed.get());
+        Assert.assertSame("another job's client stays open", otherJobClient,
+                factory.jobClient(null, new JobId(2), otherJobResources::add));
+        otherJobResources.forEach(IDeallocatable::deallocate);
+        Assert.assertEquals(2, factory.closed.get());
     }
 
     private static void assertSinkError(HyracksDataException e) {
@@ -103,6 +139,55 @@ public class AbstractCloudExternalFileWriterTest {
         };
         return (ICloudClient) Proxy.newProxyInstance(ICloudClient.class.getClassLoader(),
                 new Class<?>[] { ICloudClient.class }, handler);
+    }
+
+    private static final class TestFactory extends AbstractCloudExternalFileWriterFactory<RuntimeException> {
+        private static final long serialVersionUID = 1L;
+        private final AtomicInteger created = new AtomicInteger();
+        private final AtomicInteger closed = new AtomicInteger();
+
+        private TestFactory() {
+            super(new ExternalFileWriterConfiguration(Collections.emptyMap(), null, null, false, 64));
+        }
+
+        @Override
+        ICloudClient createCloudClient(IApplicationContext appCtx) {
+            int id = created.incrementAndGet();
+            return (ICloudClient) Proxy.newProxyInstance(ICloudClient.class.getClassLoader(),
+                    new Class<?>[] { ICloudClient.class }, (proxy, method, args) -> switch (method.getName()) {
+                        case "toString" -> "client " + id;
+                        case "close" -> {
+                            closed.incrementAndGet();
+                            yield null;
+                        }
+                        default -> throw new UnsupportedOperationException(method.getName());
+                    });
+        }
+
+        @Override
+        String getAdapterName() {
+            return "test";
+        }
+
+        @Override
+        int getPathMaxLengthInBytes() {
+            return 1024;
+        }
+
+        @Override
+        Optional<RuntimeException> getSdkException(Throwable ex) {
+            return Optional.empty();
+        }
+
+        @Override
+        public IExternalFileWriter createWriter(IHyracksTaskContext context, IExternalPrinterFactory printerFactory) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public char getSeparator() {
+            return '/';
+        }
     }
 
     private static final class NoWarnings implements IWarningCollector {

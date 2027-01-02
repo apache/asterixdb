@@ -152,28 +152,34 @@ public class S3Utils {
         String serviceEndpoint = configuration.get(SERVICE_END_POINT_FIELD_NAME);
 
         Region region = getRegion(regionId);
-        AwsCredentialsProvider credentialsProvider = buildCredentialsProvider(appCtx, configuration, awsClients);
+        // the credentials are held from here on, so a setting that fails below must release them
+        try {
+            AwsCredentialsProvider credentialsProvider = buildCredentialsProvider(appCtx, configuration, awsClients);
 
-        boolean crossRegion = getCrossRegion(configuration);
-        SdkHttpClient httpClient = AwsUtils.buildHttpClient(configuration);
-
-        S3ClientBuilder builder = S3Client.builder();
-        builder.region(region);
-        builder.crossRegionAccessEnabled(crossRegion);
-        builder.credentialsProvider(credentialsProvider);
-        AwsUtils.setEndpoint(builder, serviceEndpoint);
-
-        boolean pathStyleAddressing = getPathStyleAddressing(configuration);
-        builder.forcePathStyle(pathStyleAddressing);
-        if (httpClient != null) {
-            builder.httpClient(httpClient);
+            boolean crossRegion = getCrossRegion(configuration);
+            SdkHttpClient httpClient = AwsUtils.buildHttpClient(configuration);
             awsClients.setHttpClient(httpClient);
+
+            S3ClientBuilder builder = S3Client.builder();
+            builder.region(region);
+            builder.crossRegionAccessEnabled(crossRegion);
+            builder.credentialsProvider(credentialsProvider);
+            AwsUtils.setEndpoint(builder, serviceEndpoint);
+
+            boolean pathStyleAddressing = getPathStyleAddressing(configuration);
+            builder.forcePathStyle(pathStyleAddressing);
+            if (httpClient != null) {
+                builder.httpClient(httpClient);
+            }
+            applyChecksumBehavior(builder, resolveChecksumBehavior(configuration));
+            builder.overrideConfiguration(
+                    c -> c.addExecutionInterceptor(new S3TrafficInterceptor(ObjectStoreTraffic.EXTERNAL_STORAGE)));
+            awsClients.setConsumingClient(builder.build());
+            return awsClients;
+        } catch (Throwable th) {
+            AwsUtils.closeClients(awsClients);
+            throw th;
         }
-        applyChecksumBehavior(builder, resolveChecksumBehavior(configuration));
-        builder.overrideConfiguration(
-                c -> c.addExecutionInterceptor(new S3TrafficInterceptor(ObjectStoreTraffic.EXTERNAL_STORAGE)));
-        awsClients.setConsumingClient(builder.build());
-        return awsClients;
     }
 
     public static void applyChecksumBehavior(S3ClientBuilder builder, S3ChecksumBehavior behavior) {
