@@ -54,6 +54,7 @@ import org.apache.asterix.external.util.iceberg.IcebergConstants;
 import org.apache.asterix.external.util.iceberg.IcebergSnapshotUtils;
 import org.apache.asterix.external.util.iceberg.IcebergUtils;
 import org.apache.asterix.external.util.iceberg.NumericLiteralPredicateRewriter;
+import org.apache.asterix.external.util.iceberg.TemporalAsNumberPredicateRewriter;
 import org.apache.asterix.external.util.iceberg.TemporalReadOptions;
 import org.apache.asterix.external.util.iceberg.TimestampZonePredicateRewriter;
 import org.apache.asterix.external.util.iceberg.VariantBoundsEvaluator;
@@ -313,6 +314,15 @@ public class IcebergParquetRecordReaderFactory implements IIcebergRecordReaderFa
             Expression variantFilter = null;
             TemporalReadOptions temporalOptions = null;
             if (filterExpression != null) {
+                // date-to-int, time-to-int and timestamp-to-long return a temporal column as a number, and Iceberg
+                // reads a number on a time or timestamp_ns column in a different unit from the one returned, so
+                // WHERE t = 1000 under time-to-int would skip the files holding 00:00:01. Put such literals into
+                // Iceberg's unit, and give up any comparison the engine finds incomparable, first: the rewrites below
+                // read a literal as being in the column's own unit.
+                filterExpression = TemporalAsNumberPredicateRewriter.rewrite(filterExpression, schemaAtSnapshot,
+                        ((IcebergTableFilterEvaluatorFactory) filterEvaluatorFactory).getLiteralKinds(),
+                        IcebergConverterContext.isDateAsInt(originalConfiguration),
+                        IcebergConverterContext.isTimeAsInt(originalConfiguration), isTimestampAsLong());
                 // A configured timezone makes the read path shift every UTC-adjusted timestamp, so the value the
                 // engine compares is not the value the manifest holds. Convert the pushed literals back into the
                 // stored frame first — before any other rewrite — or Iceberg prunes on a comparison the engine never

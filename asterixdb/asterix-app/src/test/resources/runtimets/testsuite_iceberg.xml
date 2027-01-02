@@ -374,5 +374,29 @@
         <output-dir compare="Text">temporal-zone-boundary</output-dir>
       </compilation-unit>
     </test-case>
+    <test-case FilePath="iceberg">
+      <compilation-unit name="temporal-as-number-time">
+        <placeholder name="adapter" value="S3" />
+        <output-dir compare="Text">temporal-as-number-time</output-dir>
+      </compilation-unit>
+    </test-case>
+    <test-case FilePath="iceberg">
+      <compilation-unit name="temporal-as-number-tsn">
+        <placeholder name="adapter" value="S3" />
+        <output-dir compare="Text">temporal-as-number-tsn</output-dir>
+      </compilation-unit>
+    </test-case>
+    <test-case FilePath="iceberg">
+      <compilation-unit name="temporal-as-number-incomparable">
+        <placeholder name="adapter" value="S3" />
+        <output-dir compare="Text">temporal-as-number-incomparable</output-dir>
+      </compilation-unit>
+    </test-case>
+    <test-case FilePath="iceberg">
+      <compilation-unit name="temporal-as-number-row-groups">
+        <placeholder name="adapter" value="S3" />
+        <output-dir compare="Text">temporal-as-number-row-groups</output-dir>
+      </compilation-unit>
+    </test-case>
   </test-group>
 </test-suite>
