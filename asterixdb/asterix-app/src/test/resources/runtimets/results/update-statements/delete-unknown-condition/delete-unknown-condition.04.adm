@@ -1,0 +1,10 @@
+{ "id": 1, "items": [ { "sku": "pen", "price": 2 }, { "sku": "cup" }, { "sku": "mug", "price": null } ] }
+{ "id": 2, "items": [ { "sku": "pen" }, { "sku": "cup", "gift": false } ] }
+{ "id": 3, "numbers": [ 1, null, 3 ] }
+{ "id": 4, "items": [ { "sku": "cup" }, { "sku": "lamp", "price": 40 } ] }
+{ "id": 5, "items": [ { "sku": "pen", "gift": "yes" }, { "sku": "cup" }, { "sku": "lamp", "gift": true } ] }
+{ "id": 6, "items": [ { "sku": "pen", "tags": [ "a" ] }, { "sku": "cup" } ] }
+{ "id": 7, "items": [ { "sku": "pen", "prices": [ 1, 2 ] }, { "sku": "cup" } ] }
+{ "id": 8, "items": [ { "sku": "pen", "price": 2 }, { "sku": "cup" } ] }
+{ "id": 9, "items": [  ] }
+{ "id": 10, "orders": [ { "items": [ { "sku": "cup" } ], "no": 1 }, { "items": [ { "sku": "pen", "price": 2 } ], "no": 2 } ] }

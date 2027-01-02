@@ -15705,6 +15705,12 @@
     </compilation-unit>
   </test-case>
     <test-case FilePath="update-statements">
+      <compilation-unit name="delete-unknown-condition">
+        <output-dir compare="Text">delete-unknown-condition</output-dir>
+        <expected-error>ASX0002: Type mismatch: function not expects its 1st input parameter to be of type boolean, but the actual input type is string (in line 23, at column 55)</expected-error>
+      </compilation-unit>
+    </test-case>
+    <test-case FilePath="update-statements">
       <compilation-unit name="all-cases">
         <output-dir compare="Text">all-cases</output-dir>
       </compilation-unit>
