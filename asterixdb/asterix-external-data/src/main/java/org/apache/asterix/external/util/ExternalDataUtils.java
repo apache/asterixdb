@@ -1392,8 +1392,8 @@ public class ExternalDataUtils {
     }
 
     public static void validateType(Map<String, String> properties, ARecordType itemType) throws CompilationException {
-        boolean embedValues = Boolean.parseBoolean(
-                properties.getOrDefault(ExternalDataConstants.KEY_EMBED_FILTER_VALUES, ExternalDataConstants.FALSE));
+        boolean embedValues = validateAndGetBooleanProperty(ExternalDataConstants.KEY_EMBED_FILTER_VALUES,
+                properties.get(ExternalDataConstants.KEY_EMBED_FILTER_VALUES));
         if (ExternalDataPrefix.containsComputedFields(properties) && embedValues && !itemType.isOpen()) {
             throw new CompilationException(ErrorCode.COMPILATION_ERROR, "A closed type cannot be used when '"
                     + ExternalDataConstants.KEY_EMBED_FILTER_VALUES + "' is enabled");

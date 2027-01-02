@@ -27,6 +27,7 @@ import static org.apache.asterix.external.util.ExternalDataUtils.getFirstProvide
 import static org.apache.asterix.external.util.ExternalDataUtils.getPrefix;
 import static org.apache.asterix.external.util.ExternalDataUtils.isAuthFlagSet;
 import static org.apache.asterix.external.util.ExternalDataUtils.isDeltaTable;
+import static org.apache.asterix.external.util.ExternalDataUtils.validateAndGetBooleanProperty;
 import static org.apache.asterix.external.util.ExternalDataUtils.validateDeltaTableProperties;
 import static org.apache.asterix.external.util.ExternalDataUtils.validateIncludeExclude;
 import static org.apache.asterix.external.util.azure.AzureConstants.ACCOUNT_KEY_FIELD_NAME;
@@ -251,6 +252,9 @@ public class DatalakeUtils {
             IWarningCollector warningCollector, ExternalDataPrefix externalDataPrefix,
             IExternalFilterEvaluator evaluator) throws CompilationException {
         String container = configuration.get(ExternalDataConstants.CONTAINER_NAME_FIELD_NAME);
+        boolean recursive = configuration.containsKey(RECURSIVE_FIELD_NAME)
+                ? validateAndGetBooleanProperty(RECURSIVE_FIELD_NAME, configuration.get(RECURSIVE_FIELD_NAME))
+                : DEFAULT_RECUSRIVE_VALUE;
         List<PathItem> filesOnly = new ArrayList<>();
 
         try {
@@ -258,8 +262,6 @@ public class DatalakeUtils {
 
             // Get all objects in a container and extract the paths to files
             ListPathsOptions listOptions = new ListPathsOptions();
-            boolean recursive = configuration.containsKey(RECURSIVE_FIELD_NAME)
-                    ? Boolean.parseBoolean(configuration.get(RECURSIVE_FIELD_NAME)) : DEFAULT_RECUSRIVE_VALUE;
             listOptions.setRecursive(recursive);
             listOptions.setPath(getPrefix(configuration, false, false));
             PagedIterable<PathItem> pathItems = fileSystemClient.listPaths(listOptions, null);
@@ -329,6 +331,7 @@ public class DatalakeUtils {
         }
 
         validateIncludeExclude(configuration);
+        validateAndGetBooleanProperty(RECURSIVE_FIELD_NAME, configuration.get(RECURSIVE_FIELD_NAME));
 
         // Check if the bucket is present
         DataLakeServiceClient dataLakeServiceClient;
