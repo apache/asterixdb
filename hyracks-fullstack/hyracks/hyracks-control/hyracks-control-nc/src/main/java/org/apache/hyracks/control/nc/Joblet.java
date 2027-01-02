@@ -66,6 +66,7 @@ import org.apache.hyracks.control.common.job.profiling.StatsCollector;
 import org.apache.hyracks.control.common.job.profiling.om.JobletProfile;
 import org.apache.hyracks.control.common.job.profiling.om.TaskProfile;
 import org.apache.hyracks.control.nc.io.WorkspaceFileFactory;
+import org.apache.hyracks.control.nc.resources.CleanupUtil;
 import org.apache.hyracks.control.nc.resources.DefaultDeallocatableRegistry;
 import org.apache.hyracks.control.nc.resources.memory.FrameManager;
 import org.apache.hyracks.control.nc.result.ResultSetMap;
@@ -289,7 +290,7 @@ public class Joblet implements IHyracksJobletContext, ICounterContext {
             LOGGER.trace(() -> "Freeing leaked " + stillAllocated + " bytes");
             serviceCtx.getMemoryManager().deallocate(stillAllocated);
         }
-        nodeController.getExecutor().execute(() -> {
+        CleanupUtil.executeOrRun(nodeController.getExecutor(), () -> {
             try {
                 InvokeUtil.tryWithCleanups(deallocatableRegistry::close, () -> {
                     IResultPartitionManager resultPartitionManager = nodeController.getResultPartitionManager();
@@ -428,15 +429,24 @@ public class Joblet implements IHyracksJobletContext, ICounterContext {
         }
     }
 
-    @SuppressWarnings("squid:S1166") // Either log or rethrow this exception
     private void performCleanup() {
         nodeController.getJobletMap().remove(jobId);
         IJobletEventListener listener = getJobletEventListener();
         if (listener != null) {
             listener.jobletFinish(cleanupStatus);
         }
-        close();
-        cleanupPending = false;
+        // the CC waits for this notification to complete the job, so a failure to release resources must not prevent it.
+        // A failure of the listener above must: the job's changes may not have been committed on this node
+        try {
+            close();
+        } finally {
+            cleanupPending = false;
+            notifyCleanup();
+        }
+    }
+
+    @SuppressWarnings("squid:S1166") // Either log or rethrow this exception
+    private void notifyCleanup() {
         try {
             nodeController.getClusterController(jobId.getCcId()).notifyJobletCleanup(jobId, nodeController.getId());
         } catch (Exception e) {

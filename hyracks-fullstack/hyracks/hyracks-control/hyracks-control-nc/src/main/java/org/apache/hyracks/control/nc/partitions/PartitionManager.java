@@ -42,6 +42,7 @@ import org.apache.hyracks.control.common.job.PartitionDescriptor;
 import org.apache.hyracks.control.common.job.PartitionState;
 import org.apache.hyracks.control.nc.NodeControllerService;
 import org.apache.hyracks.control.nc.io.WorkspaceFileFactory;
+import org.apache.hyracks.control.nc.resources.CleanupUtil;
 import org.apache.hyracks.control.nc.resources.DefaultDeallocatableRegistry;
 import org.apache.hyracks.net.protocols.muxdemux.AbstractChannelWriteInterface;
 
@@ -178,20 +179,29 @@ public class PartitionManager {
         deallocatableRegistry.close();
     }
 
-    public synchronized void jobCompleted(JobId jobId, JobStatus status) {
-        if (status == JobStatus.FAILURE) {
-            failedJobsCache.put(jobId, jobId);
+    public void jobCompleted(JobId jobId, JobStatus status) {
+        final List<IPartition> jobPartitions;
+        final List<NetworkOutputChannel> channelsToAbort;
+        synchronized (this) {
+            if (status == JobStatus.FAILURE) {
+                failedJobsCache.put(jobId, jobId);
+            }
+            jobPartitions = unregisterPartitions(jobId);
+            channelsToAbort = removePendingRequests(jobId, status);
+            final Map<PartitionId, NetworkOutputChannel> jobChannels = boundChannels.remove(jobId);
+            if (status == JobStatus.FAILURE && jobChannels != null) {
+                // a task whose abort interrupt was consumed before it got to wait for a buffer waits forever once its
+                // consumer is gone, and the job cannot complete until the task does
+                channelsToAbort.addAll(jobChannels.values());
+            }
         }
-        final List<IPartition> jobPartitions = unregisterPartitions(jobId);
-        final List<NetworkOutputChannel> channelsToAbort = removePendingRequests(jobId, status);
-        final Map<PartitionId, NetworkOutputChannel> jobChannels = boundChannels.remove(jobId);
-        if (status == JobStatus.FAILURE && jobChannels != null) {
-            // a task whose abort interrupt was consumed before it got to wait for a buffer waits forever once its
-            // consumer is gone, and the job cannot complete until the task does
-            channelsToAbort.addAll(jobChannels.values());
-        }
+        // Keep this outside the lock. If the executor is shut down, the clean-up runs on this thread, and holding the
+        // lock then:
+        // - could deadlock: aborting a channel takes the channel's lock, while the network thread, already holding that
+        //   lock, may be waiting for this one in registerPartitionRequest()
+        // - would block the other users of this class while partition files are deleted
         if (!jobPartitions.isEmpty() || !channelsToAbort.isEmpty()) {
-            ncs.getExecutor().execute(() -> {
+            CleanupUtil.executeOrRun(ncs.getExecutor(), () -> {
                 jobPartitions.forEach(IDeallocatable::deallocate);
                 channelsToAbort.forEach(networkOutputChannel -> networkOutputChannel
                         .abort(AbstractChannelWriteInterface.REMOTE_ERROR_CODE));
