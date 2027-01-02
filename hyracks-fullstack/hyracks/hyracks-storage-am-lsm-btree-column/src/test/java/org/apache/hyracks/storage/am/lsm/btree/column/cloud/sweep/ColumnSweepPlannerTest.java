@@ -18,6 +18,7 @@
  */
 package org.apache.hyracks.storage.am.lsm.btree.column.cloud.sweep;
 
+import static org.apache.hyracks.storage.am.lsm.btree.column.api.projection.ColumnProjectorType.MODIFY;
 import static org.apache.hyracks.storage.am.lsm.btree.column.api.projection.ColumnProjectorType.QUERY;
 import static org.apache.hyracks.util.StorageUtil.getIntSizeInBytes;
 
@@ -77,6 +78,33 @@ public class ColumnSweepPlannerTest {
         computeKeptColumns(planner.getPlanCopy(), newKeptColumns, numberOfColumns);
 
         Assert.assertNotEquals(keptColumns, newKeptColumns);
+    }
+
+    @Test
+    public void resetForgetsOldColumns() {
+        int oldColumns = 11;
+        ColumnSweepPlanner planner = new ColumnSweepPlanner(1, REEVALUATE_PLAN_THRESHOLD, clock);
+        clock.advance(10);
+        planner.adjustColumnSizes(createNormalColumnSizes(1, oldColumns), oldColumns);
+        planner.setIndexedColumns(new DummyColumnProjectionInfo(1, MODIFY, IntList.of(1)));
+        planner.access(new DummyColumnProjectionInfo(1, QUERY, IntList.of(2)));
+        Assert.assertTrue(planner.plan());
+
+        planner.reset();
+        Assert.assertTrue(planner.getPlanCopy().isEmpty());
+        Assert.assertTrue(planner.getIndexedColumnsCopy().isEmpty());
+        Assert.assertFalse("no column is left to evict", planner.plan());
+
+        // a scan that entered the deleted components before the reset still has their column indexes
+        planner.access(new DummyColumnProjectionInfo(1, QUERY, IntList.of(oldColumns - 1)));
+
+        int newColumns = 3;
+        planner.adjustColumnSizes(new int[] { 0, 100, 100 }, newColumns);
+        clock.advance(10);
+        planner.access(new DummyColumnProjectionInfo(1, QUERY, IntList.of(1)));
+        Assert.assertTrue(planner.plan());
+        // only the new column that was not read: not the one indexed before the reset, nor any past the new columns
+        Assert.assertEquals(BitSet.valueOf(new long[] { 0b100 }), planner.getPlanCopy());
     }
 
     private void computeKeptColumns(BitSet plan, BitSet keptColumns, int numberOfColumns) {

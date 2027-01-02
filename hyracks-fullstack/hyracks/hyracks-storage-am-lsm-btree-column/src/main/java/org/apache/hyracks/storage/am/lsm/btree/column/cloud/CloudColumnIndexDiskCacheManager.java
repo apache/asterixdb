@@ -63,6 +63,11 @@ public final class CloudColumnIndexDiskCacheManager implements IColumnIndexDiskC
     }
 
     @Override
+    public void schemaReset() {
+        planner.reset();
+    }
+
+    @Override
     public IColumnWriteContext createWriteContext(int numberOfColumns, LSMIOOperationType operationType) {
         return new CloudColumnWriteContext(drive, planner, numberOfColumns);
     }

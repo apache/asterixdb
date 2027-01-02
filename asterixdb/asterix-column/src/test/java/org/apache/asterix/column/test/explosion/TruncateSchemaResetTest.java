@@ -31,9 +31,10 @@ import org.junit.Test;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
- * Deleting every component of an index, as truncating it does, leaves no value in any column, so the schema the next
- * flush writes holds only the columns of what was ingested since. Deleting only the newest components keeps the
- * schema, which the remaining components' columns must stay numbered in.
+ * Deleting every component of an index, as truncating it, clearing it or aborting its first atomic statement does,
+ * leaves no value in any column, so the schema the next flush writes holds only the columns of what was ingested since.
+ * While a component is left, or one yet to be added has taken the schema, the schema stays, as that component's columns
+ * are numbered in it.
  */
 public class TruncateSchemaResetTest {
     private static final ARecordType META_TYPE = new ARecordType("MetaType", new String[0], new IAType[0], true);
@@ -122,6 +123,85 @@ public class TruncateSchemaResetTest {
             assertTrue(lsm.newestSchema().getNumberOfColumns() > wide);
             lsm.mergeAll();
             assertJsonEquals(expected, lsm.scan());
+        }
+    }
+
+    @Test
+    public void flushDuringTruncateKeepsTheSchema() throws Exception {
+        try (ColumnLsmHarness lsm = new ColumnLsmHarness()) {
+            lsm.insert(wideRecords());
+            lsm.flush();
+            int wide = lsm.newestSchema().getNumberOfColumns();
+
+            lsm.truncateDuringFlush(wideRecords());
+            assertEquals(1, lsm.diskComponents().size());
+            lsm.insert(otherRecords());
+            lsm.flush();
+            List<String> expected = new ArrayList<>(wideRecords());
+            expected.addAll(otherRecords());
+            assertJsonEquals(expected, lsm.scan());
+            assertTrue(lsm.newestSchema().getNumberOfColumns() > wide);
+            lsm.mergeAll();
+            assertJsonEquals(expected, lsm.scan());
+        }
+    }
+
+    @Test
+    public void columnsStartOverAfterAbort() throws Exception {
+        int narrow = columnsOf(narrowRecords(), null);
+        try (ColumnLsmHarness lsm = new ColumnLsmHarness(32 * 1024, null, true)) {
+            lsm.insert(narrowRecords());
+            lsm.flush();
+            lsm.insert(wideRecords());
+            lsm.flush();
+            assertTrue(lsm.schemaStats().getColumns() > narrow);
+
+            lsm.abort();
+            lsm.insert(narrowRecords());
+            lsm.flush();
+            lsm.commit();
+            assertEquals(1, lsm.diskComponents().size());
+            assertEquals(narrow, lsm.newestSchema().getNumberOfColumns());
+            assertEquals(narrow, lsm.schemaStats().getColumns());
+            assertEquals(narrowRecords(), lsm.scan());
+        }
+    }
+
+    @Test
+    public void abortKeepsTheSchemaOfCommittedComponents() throws Exception {
+        try (ColumnLsmHarness lsm = new ColumnLsmHarness(32 * 1024, null, true)) {
+            lsm.insert(wideRecords());
+            lsm.flush();
+            lsm.commit();
+            int wide = lsm.newestSchema().getNumberOfColumns();
+
+            lsm.insert(narrowRecords());
+            lsm.flush();
+            lsm.abort();
+            lsm.insert(otherRecords());
+            lsm.flush();
+            lsm.commit();
+            List<String> expected = new ArrayList<>(wideRecords());
+            expected.addAll(otherRecords());
+            assertJsonEquals(expected, lsm.scan());
+            assertTrue(lsm.newestSchema().getNumberOfColumns() > wide);
+        }
+    }
+
+    @Test
+    public void columnsStartOverAfterClear() throws Exception {
+        int narrow = columnsOf(narrowRecords(), null);
+        try (ColumnLsmHarness lsm = new ColumnLsmHarness()) {
+            lsm.insert(wideRecords());
+            lsm.flush();
+            lsm.insert(wideRecords());
+
+            lsm.clear();
+            assertTrue(lsm.diskComponents().isEmpty());
+            lsm.insert(narrowRecords());
+            lsm.flush();
+            assertEquals(narrow, lsm.newestSchema().getNumberOfColumns());
+            assertEquals(narrowRecords(), lsm.scan());
         }
     }
 

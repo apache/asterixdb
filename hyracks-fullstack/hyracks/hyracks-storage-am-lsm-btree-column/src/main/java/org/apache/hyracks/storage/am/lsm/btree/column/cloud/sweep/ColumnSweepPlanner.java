@@ -21,6 +21,7 @@ package org.apache.hyracks.storage.am.lsm.btree.column.cloud.sweep;
 import static org.apache.hyracks.storage.am.lsm.common.util.LSMComponentIdUtils.isMergedComponent;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.BitSet;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -61,6 +62,7 @@ public final class ColumnSweepPlanner {
     private final ISweepClock clock;
     private final IntSupplier evictionPlanReevaluationThreshold;
     private final List<ICachedPage> pageZeroSegmentsTempHolder;
+    /** Columns the stats describe, primary keys included; the arrays can be longer, see {@link #reset()}. */
     private int numberOfColumns;
     private long lastAccess;
     private int maxSize;
@@ -111,6 +113,26 @@ public final class ColumnSweepPlanner {
         lastAccess = clock.getCurrentTime();
     }
 
+    /**
+     * Starts over once the index's schema has: the stats, the indexed columns and the plan are all by column index,
+     * and a column index now stands for another field.
+     */
+    public synchronized void reset() {
+        // the arrays keep their length, as a scan of the deleted components can still report an access to any of the
+        // old columns
+        Arrays.fill(sizes, 0);
+        Arrays.fill(lastAccesses, 0L);
+        numberOfColumns = 0;
+        maxSize = 0;
+        indexedColumns.clear();
+        plan.clear();
+        reevaluatedPlan.clear();
+        punchableThreshold = INITIAL_PUNCHABLE_THRESHOLD;
+        numberOfSweptColumns = 0;
+        numberOfCloudRequests = 0;
+        lastAccess = clock.getCurrentTime();
+    }
+
     public synchronized void setIndexedColumns(IColumnProjectionInfo projectionInfo) {
         indexedColumns.clear();
         for (int i = 0; i < projectionInfo.getNumberOfProjectedColumns(); i++) {
@@ -156,7 +178,7 @@ public final class ColumnSweepPlanner {
         int numberOfEvictableColumns = 0;
         int iter = 0;
         // Calculate weights: Ensure the plan contains new columns that never been swept
-        while (iter < MAX_ITERATION_COUNT && numberOfEvictableColumns < numberOfColumns) {
+        while (iter < MAX_ITERATION_COUNT && numberOfEvictableColumns < numberOfColumns - numberOfPrimaryKeys) {
             if (numberOfEvictableColumns > 0) {
                 // Do not reiterate if we found columns to evict
                 break;
@@ -196,12 +218,12 @@ public final class ColumnSweepPlanner {
     }
 
     private void resizeStatsArrays(int numberOfColumns) {
-        if (numberOfColumns <= sizes.length) {
+        if (numberOfColumns <= this.numberOfColumns) {
             return;
         }
         sizes = IntArrays.ensureCapacity(sizes, numberOfColumns);
         lastAccesses = LongArrays.ensureCapacity(lastAccesses, numberOfColumns);
-        this.numberOfColumns = numberOfColumns - numberOfPrimaryKeys;
+        this.numberOfColumns = numberOfColumns;
     }
 
     private void setInitialSizes(List<ILSMDiskComponent> diskComponents, IColumnTupleProjector sweepProjector,
@@ -251,7 +273,7 @@ public final class ColumnSweepPlanner {
 
     private int findEvictableColumns(BitSet plan) {
         int numberOfEvictableColumns = 0;
-        for (int i = 0; i < sizes.length; i++) {
+        for (int i = 0; i < numberOfColumns; i++) {
             if (!plan.get(i) && getWeight(i, indexedColumns, numberOfPrimaryKeys) >= punchableThreshold) {
                 // Column reached a punchable threshold; include it in the eviction plan.
                 plan.set(i);

@@ -72,6 +72,8 @@ import org.apache.hyracks.storage.am.lsm.btree.util.LSMBTreeTestHarness;
 import org.apache.hyracks.storage.am.lsm.common.api.ILSMComponent.LSMComponentType;
 import org.apache.hyracks.storage.am.lsm.common.api.ILSMDiskComponent;
 import org.apache.hyracks.storage.am.lsm.common.api.ILSMIOOperation;
+import org.apache.hyracks.storage.am.lsm.common.api.ILSMIOOperation.LSMIOOperationType;
+import org.apache.hyracks.storage.am.lsm.common.api.ILSMIOOperationScheduler;
 import org.apache.hyracks.storage.am.lsm.common.api.ILSMIndexAccessor;
 import org.apache.hyracks.storage.am.lsm.common.api.IVirtualBufferCache;
 import org.apache.hyracks.storage.am.lsm.common.impls.VirtualBufferCache;
@@ -121,6 +123,10 @@ public final class ColumnLsmHarness implements AutoCloseable {
     /** Column buffers the flush holds now, and the most it has held at once. */
     private int reservedBuffers;
     private int largestReservation;
+    /** Whether the next merge is held back until {@link #runHeldMerge()}; see {@link #truncateDuringFlush}. */
+    private boolean holdNextMerge;
+    private ILSMIOOperation heldMerge;
+    private List<String> recordsToFlush;
 
     /**
      * The most column buffers the flushes have held at once. A leaf's first tuple reserves its buffers, and each later
@@ -178,6 +184,7 @@ public final class ColumnLsmHarness implements AutoCloseable {
             public void reserve(int requestedBuffers) throws InterruptedException {
                 super.reserve(requestedBuffers);
                 onReserved(requestedBuffers);
+                runHeldMerge();
             }
 
             @Override
@@ -214,7 +221,7 @@ public final class ColumnLsmHarness implements AutoCloseable {
         lsmBtree = LSMColumnBTreeUtil.createLSMTree(harness.getNCConfig(), ioManager, virtualBufferCaches,
                 harness.getFileReference(), diskBufferCache, columnBufferPool, typeTraits, KEY_COMPARATORS,
                 new int[] { 0 }, 0.01, harness.getMergePolicy(), harness.getOperationTracker(),
-                harness.getIOScheduler(), harness.getIOOperationCallbackFactory(),
+                new MergeHoldingScheduler(), harness.getIOOperationCallbackFactory(),
                 harness.getPageWriteCallbackFactory(), null, harness.getMetadataPageManagerFactory(), false,
                 ITracer.NONE, NoOpCompressorDecompressorFactory.INSTANCE,
                 TypeTraitProvider.INSTANCE.getTypeTrait(BuiltinType.ANULL), NullIntrospector.INSTANCE,
@@ -285,6 +292,72 @@ public final class ColumnLsmHarness implements AutoCloseable {
     /** Deletes every component, as truncating the index does: the in-memory records are dropped, not flushed. */
     public void truncate() throws HyracksDataException {
         accessor.deleteComponents(component -> true);
+    }
+
+    /**
+     * Truncates the index while a flush of {@code records}, inserted once the in-memory records were dropped, is
+     * writing: the disk components go after the flush has taken the index's schema and before it adds its component.
+     */
+    public void truncateDuringFlush(List<String> records) throws Exception {
+        ILSMIndexAccessor deleteAccessor = lsmBtree.createAccessor(NoOpIndexAccessParameters.INSTANCE);
+        try {
+            holdNextMerge = true;
+            recordsToFlush = records;
+            deleteAccessor.deleteComponents(component -> true);
+        } finally {
+            holdNextMerge = false;
+            recordsToFlush = null;
+            deleteAccessor.destroy();
+        }
+    }
+
+    private void runHeldMerge() {
+        if (heldMerge != null) {
+            ILSMIOOperation merge = heldMerge;
+            heldMerge = null;
+            try {
+                harness.getIOScheduler().scheduleOperation(merge);
+            } catch (HyracksDataException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+    }
+
+    /** The synchronous scheduler, except for a merge that {@link #truncateDuringFlush} has it run within a flush. */
+    private final class MergeHoldingScheduler implements ILSMIOOperationScheduler {
+        @Override
+        public void scheduleOperation(ILSMIOOperation operation) throws HyracksDataException {
+            if (!holdNextMerge || operation.getIOOperationType() != LSMIOOperationType.MERGE) {
+                harness.getIOScheduler().scheduleOperation(operation);
+                return;
+            }
+            holdNextMerge = false;
+            heldMerge = operation;
+            try {
+                insert(recordsToFlush);
+                flush();
+            } catch (Exception e) {
+                throw HyracksDataException.create(e);
+            }
+            if (heldMerge != null) {
+                throw new IllegalStateException("the flush reserved no column buffers, so the merge never ran");
+            }
+        }
+
+        @Override
+        public void completeOperation(ILSMIOOperation operation) throws HyracksDataException {
+            harness.getIOScheduler().completeOperation(operation);
+        }
+    }
+
+    /** Destroys the components an atomic index flushed since the last commit, as aborting its statement does. */
+    public void abort() throws HyracksDataException {
+        lsmBtree.abort();
+    }
+
+    /** Drops the in-memory records and every disk component without an IO operation. */
+    public void clear() throws HyracksDataException {
+        lsmBtree.clear();
     }
 
     /** Deletes the newest disk component, and the in-memory records with it, keeping the older components. */

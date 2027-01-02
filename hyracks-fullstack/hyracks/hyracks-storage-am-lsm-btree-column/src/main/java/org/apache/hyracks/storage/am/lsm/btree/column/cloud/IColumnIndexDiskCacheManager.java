@@ -48,6 +48,13 @@ public interface IColumnIndexDiskCacheManager extends IIndexDiskCacheManager {
             throws HyracksDataException;
 
     /**
+     * Forgets what was gathered about the stored columns: the index has no disk components left and its schema started
+     * over, so a column index no longer stands for the field it did. A scan that entered the deleted components before
+     * this may still create read contexts with the old column indexes.
+     */
+    void schemaReset();
+
+    /**
      * Create {@link IBufferCacheWriteContext} context for {@link ColumnBTreeBulkloader}
      *
      * @param numberOfColumns a hint of the known current number of columns
