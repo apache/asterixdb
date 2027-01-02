@@ -74,7 +74,7 @@ public class ReplaceableCloudAccessor extends AbstractLazyAccessor {
     @Override
     public void doOnOpen(CloudFileHandle fileHandle) throws HyracksDataException {
         FileReference fileRef = fileHandle.getFileReference();
-        // whether the file exists locally does not matter: a download that failed part way leaves one that does
+        // whether the file exists locally does not matter: an open cut short while creating empty files leaves some
         if (cacher.isCacheable(fileRef)) {
             boolean shouldReplace = fileRef.areHolesAllowed() ? cacher.createEmptyDataFiles(fileRef)
                     : cacher.downloadDataFiles(fileRef);

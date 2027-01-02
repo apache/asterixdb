@@ -21,18 +21,16 @@ package org.apache.asterix.cloud.clients.aws.s3;
 import java.io.IOException;
 import java.net.URI;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 
 import org.apache.asterix.cloud.clients.AbstractParallelDownloader;
+import org.apache.asterix.cloud.clients.DownloadStaging;
 import org.apache.asterix.cloud.clients.profiler.IRequestProfilerLimiter;
 import org.apache.asterix.common.storage.ObjectStoreTraffic;
 import org.apache.asterix.external.util.traffic.S3TrafficInterceptor;
@@ -74,7 +72,6 @@ class S3ParallelDownloader extends AbstractParallelDownloader {
     static final String CRT_CERTIFICATES_MESSAGE =
             "The crt S3 parallel downloader client cannot use custom certificates; use the async or sync client type";
     private final String bucket;
-    private final IOManager ioManager;
     private final S3AsyncClient s3AsyncClient;
     private final S3TransferManager transferManager;
     // true when the client counts nothing itself and each download must be reported by a transfer listener; set
@@ -88,7 +85,6 @@ class S3ParallelDownloader extends AbstractParallelDownloader {
 
     S3ParallelDownloader(String bucket, IOManager ioManager, S3ClientConfig config, IRequestProfilerLimiter profiler) {
         this.bucket = bucket;
-        this.ioManager = ioManager;
         this.config = config;
         this.profiler = profiler;
         DownloadClient client = createAsyncClient(config);
@@ -110,8 +106,11 @@ class S3ParallelDownloader extends AbstractParallelDownloader {
     @Override
     public Set<FileReference> downloadDirectories(Collection<FileReference> toDownload)
             throws HyracksDataException, ExecutionException, InterruptedException {
-        List<CompletableFuture<CompletedDirectoryDownload>> downloads = startDownloadingDirectories(toDownload);
-        return waitForDirectoryDownloads(downloads);
+        try (DownloadStaging staging = new DownloadStaging()) {
+            Map<FileReference, CompletableFuture<CompletedDirectoryDownload>> downloads =
+                    startDownloadingDirectories(toDownload, staging);
+            return waitForDirectoryDownloads(downloads, staging);
+        }
     }
 
     @Override
@@ -128,10 +127,17 @@ class S3ParallelDownloader extends AbstractParallelDownloader {
 
     private Map<FileReference, Throwable> downloadFilesAndWait(Collection<FileReference> toDownload)
             throws IOException, InterruptedException {
+        try (DownloadStaging staging = new DownloadStaging()) {
+            return downloadFilesAndWait(toDownload, staging);
+        }
+    }
+
+    private Map<FileReference, Throwable> downloadFilesAndWait(Collection<FileReference> toDownload,
+            DownloadStaging staging) throws IOException, InterruptedException {
         Map<FileReference, Throwable> failed = new HashMap<>();
         Map<FileReference, CompletableFuture<CompletedFileDownload>> downloads = new HashMap<>();
         int maxPending = config.getRequestsMaxPendingHttpConnections();
-        createParentDirectories(toDownload);
+        staging.createDirectories(toDownload);
         for (FileReference fileReference : toDownload) {
             // multipart download
             profiler.objectGet();
@@ -144,7 +150,7 @@ class S3ParallelDownloader extends AbstractParallelDownloader {
             // Download object
             DownloadFileRequest.Builder builder = DownloadFileRequest.builder();
             builder.getObjectRequest(requestBuilder.build());
-            builder.destination(fileReference.getFile());
+            builder.destination(staging.getPath(fileReference));
             if (reportDownloads) {
                 builder.addTransferListener(new S3DownloadMetricsListener());
             }
@@ -152,42 +158,42 @@ class S3ParallelDownloader extends AbstractParallelDownloader {
             FileDownload fileDownload = transferManager.downloadFile(builder.build());
             downloads.put(fileReference, fileDownload.completionFuture());
             if (maxPending > 0 && downloads.size() >= maxPending) {
-                waitForFileDownloads(downloads, failed);
+                waitForFileDownloads(downloads, failed, staging);
                 downloads.clear();
             }
         }
         if (!downloads.isEmpty()) {
-            waitForFileDownloads(downloads, failed);
+            waitForFileDownloads(downloads, failed, staging);
         }
         return failed;
     }
 
     private static void waitForFileDownloads(Map<FileReference, CompletableFuture<CompletedFileDownload>> downloads,
-            Map<FileReference, Throwable> failed) throws InterruptedException {
+            Map<FileReference, Throwable> failed, DownloadStaging staging) throws InterruptedException {
         for (Map.Entry<FileReference, CompletableFuture<CompletedFileDownload>> download : downloads.entrySet()) {
             try {
                 download.getValue().get();
+                staging.publish(download.getKey());
             } catch (ExecutionException e) {
-                // neither client removes what a failed download wrote, and it has stopped writing once its future
-                // completes, so it is deleted here, before the next attempt can start writing it again
-                deletePartialDownload(download.getKey());
                 failed.put(download.getKey(), e.getCause());
+            } catch (IOException e) {
+                failed.put(download.getKey(), e);
             } catch (InterruptedException e) {
                 // the SDK forwards the cancellation to the request, so an interrupted caller leaves no download
-                // running, retrying or writing to its destination after this has returned
+                // running or retrying after this has returned
                 downloads.values().forEach(future -> future.cancel(true));
                 throw e;
             }
         }
     }
 
-    private List<CompletableFuture<CompletedDirectoryDownload>> startDownloadingDirectories(
-            Collection<FileReference> toDownload) {
-        List<CompletableFuture<CompletedDirectoryDownload>> downloads = new ArrayList<>();
+    private Map<FileReference, CompletableFuture<CompletedDirectoryDownload>> startDownloadingDirectories(
+            Collection<FileReference> toDownload, DownloadStaging staging) {
+        Map<FileReference, CompletableFuture<CompletedDirectoryDownload>> downloads = new HashMap<>();
         for (FileReference fileReference : toDownload) {
             DownloadDirectoryRequest.Builder builder = DownloadDirectoryRequest.builder();
             builder.bucket(bucket);
-            builder.destination(fileReference.getFile().toPath());
+            builder.destination(staging.getPath(fileReference));
             // check behavior regarding directory objects
             builder.listObjectsV2RequestTransformer(
                     l -> l.prefix(config.getPrefix() + fileReference.getRelativePath()));
@@ -195,28 +201,32 @@ class S3ParallelDownloader extends AbstractParallelDownloader {
                 builder.downloadFileRequestTransformer(f -> f.addTransferListener(new S3DownloadMetricsListener()));
             }
             DirectoryDownload directoryDownload = transferManager.downloadDirectory(builder.build());
-            downloads.add(directoryDownload.completionFuture());
+            downloads.put(fileReference, directoryDownload.completionFuture());
         }
         return downloads;
     }
 
-    private Set<FileReference> waitForDirectoryDownloads(List<CompletableFuture<CompletedDirectoryDownload>> downloads)
+    private Set<FileReference> waitForDirectoryDownloads(
+            Map<FileReference, CompletableFuture<CompletedDirectoryDownload>> downloads, DownloadStaging staging)
             throws ExecutionException, InterruptedException, HyracksDataException {
-        Set<FileReference> failedFiles = Collections.emptySet();
-        for (CompletableFuture<CompletedDirectoryDownload> download : downloads) {
+        Set<FileReference> failedFiles = new HashSet<>();
+        for (Map.Entry<FileReference, CompletableFuture<CompletedDirectoryDownload>> download : downloads.entrySet()) {
             // multipart download
             profiler.objectMultipartDownload();
-            download.join();
-            CompletedDirectoryDownload completedDirectoryDownload = download.get();
-
-            // if we have failed downloads with transfer manager, try to download them with GetObject
-            if (!completedDirectoryDownload.failedTransfers().isEmpty()) {
-                failedFiles = failedFiles.isEmpty() ? new HashSet<>() : failedFiles;
-                for (FailedFileDownload failedFileDownload : completedDirectoryDownload.failedTransfers()) {
-                    FileReference failedFile = ioManager.resolve(failedFileDownload.request().getObjectRequest().key());
-                    failedFiles.add(failedFile);
+            CompletedDirectoryDownload completedDirectoryDownload = download.getValue().get();
+            for (FailedFileDownload failedFileDownload : completedDirectoryDownload.failedTransfers()) {
+                failedFiles.add(staging.getDestination(download.getKey().getDeviceHandle(),
+                        failedFileDownload.request().destination()));
+            }
+        }
+        try {
+            for (FileReference file : staging.getStagedFiles()) {
+                if (!failedFiles.contains(file)) {
+                    staging.publish(file);
                 }
             }
+        } catch (IOException e) {
+            throw HyracksDataException.create(e);
         }
         return failedFiles;
     }

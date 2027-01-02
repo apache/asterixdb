@@ -21,15 +21,17 @@ package org.apache.asterix.cloud.clients.azure.blobstorage;
 
 import java.io.IOException;
 import java.nio.file.Files;
-import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import org.apache.asterix.cloud.clients.AbstractParallelDownloader;
+import org.apache.asterix.cloud.clients.DownloadStaging;
 import org.apache.asterix.cloud.clients.profiler.IRequestProfilerLimiter;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.apache.hyracks.api.io.FileReference;
@@ -68,60 +70,75 @@ public class AzureParallelDownloader extends AbstractParallelDownloader {
 
     @Override
     public void downloadFiles(Collection<FileReference> toDownload) throws HyracksDataException {
-        try {
-            downloadFilesAndWait(toDownload);
+        try (DownloadStaging staging = new DownloadStaging()) {
+            downloadFilesAndWait(toDownload, staging);
         } catch (IOException e) {
             throw HyracksDataException.create(e);
         }
     }
 
-    private void downloadFilesAndWait(Collection<FileReference> toDownload) throws IOException {
-        List<Mono<Void>> downloads = new ArrayList<>();
+    private void downloadFilesAndWait(Collection<FileReference> toDownload, DownloadStaging staging)
+            throws IOException {
+        Map<FileReference, Mono<Void>> downloads = new HashMap<>();
         int maxConcurrent = config.getRequestsMaxPendingHttpConnections();
+        staging.createDirectories(toDownload);
 
         for (FileReference fileReference : toDownload) {
             profiler.objectGet();
 
-            Path absPath = Path.of(fileReference.getAbsolutePath());
-            Path parentPath = absPath.getParent();
-            createDirectories(parentPath);
-
             BlobAsyncClient blobAsyncClient =
                     blobContainerAsyncClient.getBlobAsyncClient(config.getPrefix() + fileReference.getRelativePath());
 
-            // overwrite: a download replaces whatever the local cache holds, and a retry must be able to
-            // replace a partially written file from the previous attempt
-            Mono<Void> downloadTask = blobAsyncClient.downloadToFile(absPath.toString(), true).then();
-            downloads.add(downloadTask);
+            // overwrite: a retry must be able to replace a partially written file from the previous attempt
+            Mono<Void> downloadTask =
+                    blobAsyncClient.downloadToFile(staging.getPath(fileReference).toString(), true).then();
+            downloads.put(fileReference, downloadTask);
 
             if (maxConcurrent > 0 && downloads.size() >= maxConcurrent) {
-                waitForFileDownloads(downloads);
+                waitForFileDownloads(downloads, staging);
                 downloads.clear();
             }
         }
 
         if (!downloads.isEmpty()) {
-            waitForFileDownloads(downloads);
+            waitForFileDownloads(downloads, staging);
         }
     }
 
-    private void waitForFileDownloads(List<Mono<Void>> downloads) throws HyracksDataException {
-        runBlockingWithExceptionHandling(() -> Flux.fromIterable(downloads)
+    private void waitForFileDownloads(Map<FileReference, Mono<Void>> downloads, DownloadStaging staging)
+            throws IOException {
+        runBlockingWithExceptionHandling(() -> Flux.fromIterable(downloads.values())
                 .flatMapDelayError(mono -> mono.retryWhen(retryPolicy), downloads.size(), downloads.size()).then()
                 .block());
+        for (FileReference file : downloads.keySet()) {
+            staging.publish(file);
+        }
     }
 
     @Override
-    public Set<FileReference> downloadDirectories(Collection<FileReference> directories) throws HyracksDataException {
+    public Set<FileReference> downloadDirectories(Collection<FileReference> directories) throws IOException {
+        try (DownloadStaging staging = new DownloadStaging()) {
+            return downloadDirectories(directories, staging);
+        }
+    }
 
-        Set<FileReference> failedFiles = new HashSet<>();
+    private Set<FileReference> downloadDirectories(Collection<FileReference> directories, DownloadStaging staging)
+            throws IOException {
+        // both filled by the client's threads
+        Set<FileReference> failedFiles = ConcurrentHashMap.newKeySet();
+        Set<FileReference> downloadedFiles = ConcurrentHashMap.newKeySet();
+        // resolved here, since only this thread may use the staging
+        Map<FileReference, Path> stagingRoots = new HashMap<>();
+        directories.forEach(directory -> stagingRoots.put(directory, staging.getRoot(directory.getDeviceHandle())));
         List<Mono<Void>> directoryDownloads = new ArrayList<>();
 
         for (FileReference directory : directories) {
-            Mono<Void> directoryTask = downloadDirectoryAsync(directory, failedFiles).onErrorResume(e -> {
-                LOGGER.info("Failed to download directory {}", directory, e);
-                return Mono.empty(); // Continue even if a directory fails
-            });
+            Mono<Void> directoryTask =
+                    downloadDirectoryAsync(directory, stagingRoots.get(directory), downloadedFiles, failedFiles)
+                            .onErrorResume(e -> {
+                                LOGGER.info("Failed to download directory {}", directory, e);
+                                return Mono.empty(); // Continue even if a directory fails
+                            });
             directoryDownloads.add(directoryTask);
         }
 
@@ -129,35 +146,37 @@ public class AzureParallelDownloader extends AbstractParallelDownloader {
         runBlockingWithExceptionHandling(() -> Flux.fromIterable(directoryDownloads)
                 .flatMapDelayError(mono -> mono.retryWhen(retryPolicy), concurrency, concurrency).then().block());
 
+        for (FileReference file : downloadedFiles) {
+            staging.publish(file);
+        }
         return failedFiles;
     }
 
-    private Mono<Void> downloadDirectoryAsync(FileReference directory, Set<FileReference> failedFiles) {
+    private Mono<Void> downloadDirectoryAsync(FileReference directory, Path stagingRoot,
+            Set<FileReference> downloadedFiles, Set<FileReference> failedFiles) {
         return getBlobItems(directory).flatMap(blobItem -> {
             profiler.objectGet();
-            return downloadBlobAsync(directory, blobItem, failedFiles);
+            return downloadBlobAsync(directory, stagingRoot, blobItem, downloadedFiles, failedFiles);
         }, config.getRequestsMaxPendingHttpConnections()).then().doOnError(error -> {
             LOGGER.info("Failed to download blobs under {}", getListPrefix(directory), error);
             failedFiles.add(directory); // Record directory failure
         });
     }
 
-    private Mono<Void> downloadBlobAsync(FileReference directory, BlobItem blobItem, Set<FileReference> failedFiles) {
+    private Mono<Void> downloadBlobAsync(FileReference directory, Path stagingRoot, BlobItem blobItem,
+            Set<FileReference> downloadedFiles, Set<FileReference> failedFiles) {
         FileReference diskDestFile = toLocalFile(directory, blobItem.getName());
         try {
-            Path absDiskBlobPath = getDiskDestPath(diskDestFile);
-            Path parentDiskPath = absDiskBlobPath.getParent();
-
-            createDirectories(parentDiskPath);
+            Path stagedPath = stagingRoot.resolve(diskDestFile.getRelativePath());
+            Files.createDirectories(stagedPath.getParent());
 
             BlobAsyncClient blobAsyncClient = blobContainerAsyncClient.getBlobAsyncClient(blobItem.getName());
 
-            // overwrite: a download replaces whatever the local cache holds, and a retry must be able to
-            // replace a partially written file from the previous attempt
-            return blobAsyncClient.downloadToFile(absDiskBlobPath.toString(), true).doOnError(error -> {
+            // overwrite: a retry must be able to replace a partially written file from the previous attempt
+            return blobAsyncClient.downloadToFile(stagedPath.toString(), true).doOnError(error -> {
                 LOGGER.info("Failed to download blob {} into {}", blobItem.getName(), diskDestFile, error);
                 failedFiles.add(diskDestFile);
-            }).then();
+            }).doOnSuccess(properties -> downloadedFiles.add(diskDestFile)).then();
         } catch (Exception e) {
             LOGGER.info("Failed to prepare download of blob {} into {}", blobItem.getName(), diskDestFile, e);
             failedFiles.add(diskDestFile);
@@ -168,24 +187,6 @@ public class AzureParallelDownloader extends AbstractParallelDownloader {
     @Override
     protected String getPrefix() {
         return config.getPrefix();
-    }
-
-    private void createDirectories(Path parentPath) throws HyracksDataException {
-        if (Files.notExists(parentPath)) {
-            try {
-                Files.createDirectories(parentPath);
-            } catch (IOException ex) {
-                throw HyracksDataException.create(ex);
-            }
-        }
-    }
-
-    private Path getDiskDestPath(FileReference destFile) throws HyracksDataException {
-        try {
-            return Path.of(destFile.getAbsolutePath());
-        } catch (InvalidPathException ex) {
-            throw HyracksDataException.create(ex);
-        }
     }
 
     private Flux<BlobItem> getBlobItems(FileReference directoryToDownload) {
