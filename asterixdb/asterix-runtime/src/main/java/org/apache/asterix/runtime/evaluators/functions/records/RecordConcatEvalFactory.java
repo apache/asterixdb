@@ -123,7 +123,7 @@ class RecordConcatEvalFactory implements IScalarEvaluatorFactory {
             this.warningCollector = warningCollector;
 
             firstArg = new VoidPointable();
-            openRecord = new ARecordVisitablePointable(DefaultOpenFieldType.NESTED_OPEN_RECORD_TYPE);
+            openRecord = new ARecordVisitablePointable(DefaultOpenFieldType.NESTED_OPEN_RECORD_TYPE, true);
 
             resultStorage = new ArrayBackedValueStorage();
             resultOutput = resultStorage.getDataOutput();
@@ -140,9 +140,10 @@ class RecordConcatEvalFactory implements IScalarEvaluatorFactory {
             itemRecordStorage = new ArrayBackedValueStorage();
             if (listItemRecordType != null) {
                 // init if we know we will always get one list of records whose type is known at compile-time
-                itemRecordPointable = new ARecordVisitablePointable(listItemRecordType);
-                if (hasDerivedType(listItemRecordType.getFieldTypes())) {
-                    itemRecordCastRequired = true;
+                itemRecordCastRequired = hasDerivedType(listItemRecordType.getFieldTypes());
+                // the cast visits nested values
+                itemRecordPointable = new ARecordVisitablePointable(listItemRecordType, !itemRecordCastRequired);
+                if (itemRecordCastRequired) {
                     initCastVisitor();
                 }
             } else {
@@ -153,9 +154,9 @@ class RecordConcatEvalFactory implements IScalarEvaluatorFactory {
                     argPointables[i] = new VoidPointable();
                     ARecordType argType = argTypes[i];
                     if (argType != null) {
-                        argRecordPointables[i] = new ARecordVisitablePointable(argType);
-                        if (hasDerivedType(argType.getFieldTypes())) {
-                            castRequired.set(i);
+                        castRequired.set(i, hasDerivedType(argType.getFieldTypes()));
+                        argRecordPointables[i] = new ARecordVisitablePointable(argType, !castRequired.get(i));
+                        if (castRequired.get(i)) {
                             initCastVisitor();
                         }
                     }
