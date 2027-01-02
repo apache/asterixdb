@@ -1012,6 +1012,10 @@ public abstract class AbstractIntroduceAccessMethodRule implements IAlgebraicRew
      * in analysisCtx.indexEsprs from that index to the a corresponding
      * optimizable function expression.
      *
+     * @param isArrayElement whether fieldName is the path of an element that the query gets by iterating over an array,
+     *                       as opposed to the path of the field itself. The names are the same, but only an element can
+     *                       match an UNNEST key of an array index: the index has no entries for records whose field is
+     *                       not an array.
      * @return true if a candidate index was added to foundIndexExprs, false
      * otherwise
      * @throws AlgebricksException
@@ -1019,7 +1023,7 @@ public abstract class AbstractIntroduceAccessMethodRule implements IAlgebraicRew
     protected boolean fillIndexExprs(List<Index> datasetIndexes, List<String> fieldName, IAType fieldType,
             IOptimizableFuncExpr optFuncExpr, int matchedFuncExprIndex, int varIdx,
             OptimizableOperatorSubTree matchedSubTree, AccessMethodAnalysisContext analysisCtx, int fieldSource,
-            IAccessMethod accessMethod) throws AlgebricksException {
+            boolean isArrayElement, IAccessMethod accessMethod) throws AlgebricksException {
         List<Index> indexCandidates = new ArrayList<>();
         // Add an index to the candidates if one of the indexed fields is fieldName
         for (Index index : datasetIndexes) {
@@ -1038,6 +1042,9 @@ public abstract class AbstractIntroduceAccessMethodRule implements IAlgebraicRew
                     keyFieldTypes = new ArrayList<>();
                     keySources = new ArrayList<>();
                     for (Index.ArrayIndexElement e : arrayIndexDetails.getElementList()) {
+                        if (e.getUnnestList().isEmpty() == isArrayElement) {
+                            continue;
+                        }
                         for (int i = 0; i < e.getProjectList().size(); i++) {
                             List<String> project = e.getProjectList().get(i);
                             keyFieldNames.add(ArrayIndexUtil.getFlattenedKeyFieldNames(e.getUnnestList(), project));
@@ -1214,7 +1221,7 @@ public abstract class AbstractIntroduceAccessMethodRule implements IAlgebraicRew
         setTypeTag(context, subTree, optFuncExpr, funcVarIndex);
         if (subTree.hasDataSource()) {
             fillIndexExprs(datasetIndexes, fieldName, fieldType, optFuncExpr, optFuncExprIndex, funcVarIndex, subTree,
-                    analysisCtx, fieldSource, accessMethod);
+                    analysisCtx, fieldSource, false, accessMethod);
         }
     }
 
@@ -1235,7 +1242,7 @@ public abstract class AbstractIntroduceAccessMethodRule implements IAlgebraicRew
                             .analyzeVarForArrayIndexes(datasetIndexes, optFuncExpr, subTree, context, var, analysisCtx);
                     if (fieldTriplet != null && subTree.hasDataSource()) {
                         fillIndexExprs(datasetIndexes, fieldTriplet.second, fieldTriplet.third, optFuncExpr,
-                                optFuncExprIndex, fieldTriplet.first, subTree, analysisCtx, 0, accessMethod);
+                                optFuncExprIndex, fieldTriplet.first, subTree, analysisCtx, 0, true, accessMethod);
                     }
                 }
                 continue;
@@ -1263,7 +1270,7 @@ public abstract class AbstractIntroduceAccessMethodRule implements IAlgebraicRew
             setTypeTag(context, subTree, optFuncExpr, optVarIndex);
             if (subTree.hasDataSource()) {
                 fillIndexExprs(datasetIndexes, fieldName, fieldType, optFuncExpr, optFuncExprIndex, optVarIndex,
-                        subTree, analysisCtx, fieldSource, accessMethod);
+                        subTree, analysisCtx, fieldSource, false, accessMethod);
             }
         }
     }
@@ -1336,7 +1343,7 @@ public abstract class AbstractIntroduceAccessMethodRule implements IAlgebraicRew
             setTypeTag(context, subTree, optFuncExpr, funcVarIndex);
             if (subTree.hasDataSourceScan()) {
                 fillIndexExprs(datasetIndexes, fieldName, fieldType, optFuncExpr, optFuncExprIndex, funcVarIndex,
-                        subTree, analysisCtx, fieldSource, accessMethod);
+                        subTree, analysisCtx, fieldSource, false, accessMethod);
             }
         }
     }

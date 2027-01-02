@@ -9256,6 +9256,13 @@
         </compilation-unit>
       </test-case>
     </test-group>
+    <test-group name="array-index/array-field-as-scalar">
+      <test-case FilePath="array-index">
+        <compilation-unit name="array-field-as-scalar">
+          <output-dir compare="Text">array-field-as-scalar</output-dir>
+        </compilation-unit>
+      </test-case>
+    </test-group>
     <test-group name="array-index/index-bad-fields">
       <test-case FilePath="array-index">
         <compilation-unit name="index-bad-fields">
