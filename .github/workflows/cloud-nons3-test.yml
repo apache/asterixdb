@@ -61,7 +61,7 @@ jobs:
             timeout: 180
             test: >-
               mvn -pl asterixdb/asterix-app -Pasterix-gerrit-cloud-nons3-tests,azurite-tests test
-              -Dtest='AzureBlobStorageExternalDataset*Test,*SqlppHdfs*'
+              -Dtest='AzureBlobStorageExternalDataset*Test,GCSExternalDatasetTest,*SqlppHdfs*'
           - shard: asterix-cloud
             timeout: 180
             test: >-
