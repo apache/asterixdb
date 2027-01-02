@@ -63,10 +63,15 @@ public class ClientInfoRequestMessage implements ICcAddressedMessage {
                 ClusterControllerService ccs =
                         (ClusterControllerService) appCtx.getServiceContext().getControllerService();
                 JobRun run = ccs.getJobManager().get(jobId);
+                // the request is kept for longer than its finished job, whose times are then unknown
+                long jobCreateTime = run != null ? run.getCreateTime() : 0;
+                long jobStartTime = run != null ? run.getStartTime() : 0;
+                long jobEndTime = run != null ? run.getEndTime() : 0;
+                long jobQueueWaitTime = run != null ? run.getQueueWaitTime() : 0;
                 ClientRequest clientRequest = (ClientRequest) clientRequestOpt.get();
                 response = new ClientInfoResponseMessage(ncReqId, true, clientRequest.getRequestTimeMillis(),
-                        clientRequest.getCompileTimeNanos(jobId), clientRequest.getElapsedTimeMillis(),
-                        run.getCreateTime(), run.getStartTime(), run.getEndTime(), run.getQueueWaitTime());
+                        clientRequest.getCompileTimeNanos(jobId), clientRequest.getElapsedTimeMillis(), jobCreateTime,
+                        jobStartTime, jobEndTime, jobQueueWaitTime);
             } else {
                 response = new ClientInfoResponseMessage(ncReqId, true);
             }

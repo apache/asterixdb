@@ -227,8 +227,12 @@ public class QueryStatusApiServlet extends AbstractQueryApiServlet {
                 compileTimeNanos = clientRequest.getCompileTimeNanos(jobId);
                 elapsedTimeMillis = clientRequest.getElapsedTimeMillis();
             }
+            // the request is kept for longer than its finished job, whose times are then unknown
+            long jobCreateTimeMillis = run != null ? run.getCreateTime() : 0;
+            long jobStartTimeMillis = run != null ? run.getStartTime() : 0;
+            long queueWaitTimeMillis = run != null ? run.getQueueWaitTime() : 0;
             printMetricsWithoutMetadata(printer, request, status, requestTimeMillis, compileTimeNanos,
-                    elapsedTimeMillis, run.getCreateTime(), run.getStartTime(), run.getQueueWaitTime());
+                    elapsedTimeMillis, jobCreateTimeMillis, jobStartTimeMillis, queueWaitTimeMillis);
         } catch (Exception e) {
             throw HyracksDataException.create(e);
         }
