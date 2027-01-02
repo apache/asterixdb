@@ -4930,6 +4930,7 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
 
                 CompiledStatements.CompiledCopyToStatement compiledCopyToStatement =
                         new CompiledStatements.CompiledCopyToStatement(copyTo);
+                compiledCopyToStatement.setSourceLocation(copyTo.getSourceLocation());
 
                 // Query Compilation (happens under the same ongoing metadata transaction)
                 final JobSpecification jobSpec = apiFramework.compileQuery(hcc, metadataProvider, copyTo.getQuery(),

@@ -2932,8 +2932,8 @@ public class AccessMethodUtils {
                     // Sub-field type can be AUnionType in case if optional. Thus, needs to get the actual type.
                     subFieldType = TypeComputeUtils.getActualType(subFieldType);
                     if (subFieldType.getTypeTag() != ATypeTag.OBJECT) {
-                        throw CompilationException.create(ErrorCode.TYPE_CONVERT, subFieldType,
-                                ARecordType.class.getName());
+                        throw CompilationException.create(ErrorCode.TYPE_CONVERT, subFieldType.getTypeTag(),
+                                ATypeTag.OBJECT);
                     }
                     fieldName = ((ARecordType) subFieldType).getFieldNames()[fieldIndex];
 
