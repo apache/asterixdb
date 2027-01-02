@@ -546,7 +546,8 @@ public class IcebergFileRecordReader implements IRecordReader<Record> {
      */
     static GenericDeleteFilter newDeleteFilter(FileIO io, FileScanTask task, Schema tableSchema, Schema requestedSchema,
             IcebergDeleteCache deleteCache) {
-        return new GenericDeleteFilter(io, task, tableSchema, requestedSchema) {
+        return new GenericDeleteFilter(io, task, tableSchema,
+                NestedDeleteKeys.addMissing(task, tableSchema, requestedSchema)) {
             private final SharedEqualityDeletes shared = new SharedEqualityDeletes();
 
             @Override

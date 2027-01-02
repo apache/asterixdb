@@ -207,6 +207,10 @@ public class IcebergTest {
     private static final int DELETES_VARIANT_FILE_COUNT = 20;
     /** Buckets whose (single) row is removed by an equality delete. Row id is bucket + 1. */
     private static final int[] DELETES_VARIANT_DELETED_BUCKETS = { 2, 3 };
+    private static final TableIdentifier NESTED_DELETE_KEY_TABLE_ID = TableIdentifier.of(NAMESPACE, "nestedDeleteKey");
+    private static final int NESTED_DELETE_KEY_ROW_COUNT = 10;
+    /** Rows removed by the equality delete on s.k: ids 1..N. The one on p.d removes the last row. */
+    private static final int NESTED_DELETE_KEY_DELETED_COUNT = 3;
     private static final TableIdentifier DELETION_VECTOR_VARIANT_TABLE_ID =
             TableIdentifier.of(NAMESPACE, "deletionVectorVariant");
     // Single-row files for buckets 0..N-1, plus one extra file holding DELETION_VECTOR_MULTI_ROW_BUCKETS. The
@@ -344,6 +348,7 @@ public class IcebergTest {
             writePartiallyShreddedVariantTable(catalog);
             writeManyFilesVariantTable(catalog);
             writeDeletesVariantTable(catalog);
+            writeNestedDeleteKeyTable(catalog);
             writeDeletionVectorVariantTable(catalog);
             writeManyRowGroupsVariantTable(catalog);
             writeTemporalPrecisionTable(catalog);
@@ -1266,6 +1271,81 @@ public class IcebergTest {
         delta.commit();
         LOGGER.info("[WRITE] deletesVariant committed with {} single-row shredded files; deleted buckets={}",
                 DELETES_VARIANT_FILE_COUNT, Arrays.toString(DELETES_VARIANT_DELETED_BUCKETS));
+    }
+
+    /**
+     * One file of rows (ids 1..N) with two equality deletes, each keyed on a field of a struct: {@code s.k} and
+     * {@code p.d}. The latter is a DECIMAL, which fails any query that parses it, so reading it to apply the delete must
+     * not hand it to the parser. The shredded variant next to them lets a query take the variant-pruned read, which
+     * applies its deletes separately.
+     */
+    private static void writeNestedDeleteKeyTable(NessieCatalog catalog) throws Exception {
+        Table table = createTable(catalog, NESTED_DELETE_KEY_TABLE_ID,
+                new Schema(
+                        Types.NestedField.optional(1, "id", Types.IntegerType.get()), Types.NestedField.optional(2, "s",
+                                Types.StructType.of(Types.NestedField.optional(4, "k", Types.FixedType.ofLength(16)),
+                                        Types.NestedField.optional(5, "n", Types.IntegerType.get()))),
+                        Types.NestedField.optional(3, "variant_field", Types.VariantType.get()),
+                        Types.NestedField.optional(6, "p",
+                                Types.StructType.of(Types.NestedField.optional(7, "d", Types.DecimalType.of(10, 2))))),
+                PartitionSpec.unpartitioned());
+        String path = table.location() + "/data/nested-delete-key.parquet";
+        OutputFile out = table.io().newOutputFile(path);
+        try (FileAppender<Record> writer =
+                Parquet.write(out).schema(table.schema()).createWriterFunc(GenericParquetWriter::create)
+                        .variantShreddingFunc(shreddingFunc(bucketVariant(0), null)).build()) {
+            for (int id = 1; id <= NESTED_DELETE_KEY_ROW_COUNT; id++) {
+                Record row = nestedDeleteKeyRow(table.schema(), id);
+                ((Record) row.getField("s")).setField("n", id * 10);
+                row.setField("id", id);
+                row.setField("variant_field", bucketVariant(id));
+                writer.add(row);
+            }
+        }
+        Metrics metrics = ParquetUtil.fileMetrics(table.io().newInputFile(path), MetricsConfig.forTable(table));
+        table.newAppend().appendFile(DataFiles.builder(table.spec()).withPath(path).withFormat(FileFormat.PARQUET)
+                .withFileSizeInBytes(out.toInputFile().getLength()).withMetrics(metrics).build()).commit();
+
+        table.newRowDelta().addDeletes(writeNestedKeyDelete(table, "s.k", 1, NESTED_DELETE_KEY_DELETED_COUNT))
+                .addDeletes(
+                        writeNestedKeyDelete(table, "p.d", NESTED_DELETE_KEY_ROW_COUNT, NESTED_DELETE_KEY_ROW_COUNT))
+                .commit();
+        LOGGER.info("[WRITE] nestedDeleteKey committed: {} rows, {} deleted by s.k, 1 deleted by p.d",
+                NESTED_DELETE_KEY_ROW_COUNT, NESTED_DELETE_KEY_DELETED_COUNT);
+    }
+
+    /** Deletes the rows {@code firstId..lastId} of the nested delete key table by their value of {@code key}. */
+    private static DeleteFile writeNestedKeyDelete(Table table, String key, int firstId, int lastId) throws Exception {
+        Schema deleteSchema = table.schema().select(key);
+        OutputFile delOut = table.io().newOutputFile(table.location() + "/deletes/delete-" + key + ".parquet");
+        EqualityDeleteWriter<Record> delWriter = Parquet.writeDeletes(delOut).forTable(table).rowSchema(deleteSchema)
+                .withSpec(table.spec())
+                .equalityFieldIds(Collections.singletonList(table.schema().findField(key).fieldId()))
+                .createWriterFunc(GenericParquetWriter::create).buildEqualityWriter();
+        try (delWriter) {
+            for (int id = firstId; id <= lastId; id++) {
+                delWriter.write(nestedDeleteKeyRow(deleteSchema, id));
+            }
+        }
+        return delWriter.toDeleteFile();
+    }
+
+    /** A row holding the values of {@code s.k} and {@code p.d} for {@code id}, where {@code schema} has them. */
+    private static Record nestedDeleteKeyRow(Schema schema, int id) {
+        Record row = GenericRecord.create(schema);
+        if (schema.findField("s") != null) {
+            byte[] key = new byte[16];
+            key[15] = (byte) id;
+            Record struct = GenericRecord.create(schema.findType("s").asStructType());
+            struct.setField("k", key);
+            row.setField("s", struct);
+        }
+        if (schema.findField("p") != null) {
+            Record struct = GenericRecord.create(schema.findType("p").asStructType());
+            struct.setField("d", new BigDecimal(id + ".25"));
+            row.setField("p", struct);
+        }
+        return row;
     }
 
     /**
