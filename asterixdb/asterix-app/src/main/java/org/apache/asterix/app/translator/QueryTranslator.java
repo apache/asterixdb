@@ -4018,7 +4018,7 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
             if (linkNamespace == null) {
                 linkNamespace = functionSignature.getNamespace();
             }
-            validateExternalFunctionLink(metadataProvider, linkNamespace, cfs.getHttpLinkName(), sourceLoc);
+            validateExternalFunctionLink(metadataProvider, linkNamespace, cfs);
             definition =
                     HttpFunctionDefinition.forLink(linkNamespace.getDatabaseName(), linkNamespace.getDataverseName(),
                             cfs.getHttpLinkName(), cfs.getOptions(), types.paramNames(), sourceLoc);
@@ -4032,11 +4032,12 @@ public class QueryTranslator extends AbstractLangTranslator implements IStatemen
     }
 
     /**
-     * Checks that an external HTTP function may call through the link {@code linkName}.
+     * Checks that the external HTTP function {@code cfs} creates may call through its link.
      */
     protected void validateExternalFunctionLink(MetadataProvider metadataProvider, Namespace linkNamespace,
-            String linkName, SourceLocation sourceLoc) throws AlgebricksException {
-        throw new CompilationException(ErrorCode.EXTERNAL_HTTP_FUNCTION_LINK_UNSUPPORTED, sourceLoc, linkName);
+            CreateFunctionStatement cfs) throws AlgebricksException {
+        throw new CompilationException(ErrorCode.EXTERNAL_HTTP_FUNCTION_LINK_UNSUPPORTED, cfs.getSourceLocation(),
+                cfs.getHttpLinkName());
     }
 
     private void validateTransformFunction(MetadataProvider metadataProvider,

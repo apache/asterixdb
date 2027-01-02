@@ -67,7 +67,9 @@ public final class HttpFunctionStats {
         /** the size of the requests the calls tried to send, URL, headers and body, as their size limit counts it */
         BYTES_SENT,
         /** the size of the response bodies read as results, in bytes */
-        BYTES_RECEIVED
+        BYTES_RECEIVED,
+        /** calls that send credentials or headers, the endpoint's or the function's, over http */
+        UNENCRYPTED_CALLS
     }
 
     /** The counts of one function, or of the node. A function's counts add to the node's. */
