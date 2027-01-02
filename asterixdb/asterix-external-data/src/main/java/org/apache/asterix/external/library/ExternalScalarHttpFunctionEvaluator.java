@@ -56,6 +56,7 @@ import org.apache.asterix.common.functions.HttpFunctionRateLimiter;
 import org.apache.asterix.common.functions.HttpFunctionStats;
 import org.apache.asterix.common.functions.HttpFunctionStats.Counter;
 import org.apache.asterix.common.functions.HttpFunctionStats.Counters;
+import org.apache.asterix.common.functions.HttpFunctionUtil;
 import org.apache.asterix.dataflow.data.nontagged.printers.json.clean.AObjectPrinterFactory;
 import org.apache.asterix.external.parser.JSONDataParser;
 import org.apache.asterix.external.parser.factory.JSONDataParserFactory;
@@ -217,6 +218,7 @@ class ExternalScalarHttpFunctionEvaluator extends ExternalScalarFunctionEvaluato
     private HttpFunctionUrlTemplate urlTemplate;
     private Header[] headers;
     private long headersSize;
+    private boolean unencrypted;
 
     ExternalScalarHttpFunctionEvaluator(IExternalFunctionInfo finfo, IScalarEvaluatorFactory[] args, IAType[] argTypes,
             IEvaluatorContext ctx, SourceLocation sourceLoc, Map<String, String> requestHeaders)
@@ -306,6 +308,9 @@ class ExternalScalarHttpFunctionEvaluator extends ExternalScalarFunctionEvaluato
             if (client == null) {
                 resolveEndpoint();
             }
+            if (unencrypted) {
+                counters.increment(Counter.UNENCRYPTED_CALLS);
+            }
             String token = tokenSource == null ? null : tokenSource.getToken(deadlineNanos, null);
             if (!send(token, token != null)) {
                 // a token can be revoked before it expires, so a rejected one is worth replacing once
@@ -334,6 +339,14 @@ class ExternalScalarHttpFunctionEvaluator extends ExternalScalarFunctionEvaluato
         client = appCtx.getHttpFunctionClient();
         tokenSource = endpoint.getOAuthClient() == null ? null
                 : new HttpFunctionNodeTokenSource(endpoint, appCtx.getServiceContext(), sourceLoc, timeoutSeconds);
+        unencrypted = sendsSecretsUnencrypted(endpoint, headers, requestHeaders);
+    }
+
+    // the merged headers always hold the query's, which are not secrets, so any more are the endpoint's or function's
+    static boolean sendsSecretsUnencrypted(HttpEndpoint endpoint, Header[] headers,
+            Map<String, String> requestHeaders) {
+        return !HttpFunctionUtil.isHttps(endpoint.getUrl())
+                && (headers.length > requestHeaders.size() || endpoint.getOAuthClient() != null);
     }
 
     static Header[] mergeHeaders(Map<String, String> endpointHeaders, Map<String, String> requestHeaders,

@@ -21,13 +21,16 @@ package org.apache.asterix.external.library;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import java.util.Map;
 
 import org.apache.asterix.common.exceptions.ErrorCode;
 import org.apache.asterix.common.exceptions.RuntimeDataException;
+import org.apache.asterix.common.functions.HttpEndpoint;
 import org.apache.asterix.common.functions.HttpFunctionStats.Counter;
+import org.apache.asterix.common.functions.HttpOAuthClient;
 import org.apache.http.Header;
 import org.apache.hyracks.api.exceptions.HyracksDataException;
 import org.junit.Test;
@@ -64,6 +67,29 @@ public class ExternalScalarHttpFunctionEvaluatorTest {
             assertFalse(e.getMessage(), e.getMessage().contains(SECRET));
             assertNull(e.getCause());
         }
+    }
+
+    @Test
+    public void callsAreCountedAsUnencryptedOnlyWithCredentialsOrHeadersOverHttp() throws HyracksDataException {
+        HttpOAuthClient oauth = new HttpOAuthClient("https://auth.example.com/token", "id", "secret", null);
+        Map<String, String> key = Map.of("X-Api-Key", "k");
+        String functionKey = "{\"X-Api-Key\": \"k\"}";
+        HttpEndpoint noSecrets = new HttpEndpoint("http://api.example.com", Map.of(), null, null);
+        assertTrue(sendsSecretsUnencrypted(new HttpEndpoint("http://api.example.com", key, null, null), null));
+        assertTrue(sendsSecretsUnencrypted(new HttpEndpoint("http://api.example.com", Map.of(), null, oauth), null));
+        assertTrue(sendsSecretsUnencrypted(noSecrets, functionKey));
+        assertFalse(sendsSecretsUnencrypted(noSecrets, null));
+        assertFalse(sendsSecretsUnencrypted(noSecrets, "{}"));
+        assertFalse(
+                sendsSecretsUnencrypted(new HttpEndpoint("HTTPS://api.example.com", key, null, oauth), functionKey));
+    }
+
+    private static boolean sendsSecretsUnencrypted(HttpEndpoint endpoint, String functionHeaders)
+            throws HyracksDataException {
+        Map<String, String> requestHeaders = Map.of("X-Trace", "query");
+        Header[] headers = ExternalScalarHttpFunctionEvaluator.mergeHeaders(endpoint.getHeaders(), requestHeaders,
+                functionHeaders, null);
+        return ExternalScalarHttpFunctionEvaluator.sendsSecretsUnencrypted(endpoint, headers, requestHeaders);
     }
 
     @Test
