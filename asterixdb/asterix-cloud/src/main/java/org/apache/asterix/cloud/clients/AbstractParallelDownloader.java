@@ -256,7 +256,7 @@ public abstract class AbstractParallelDownloader implements IParallelDownloader 
                 LOGGER.warn("Failed to download directories (attempt {}/{}), retrying. Remaining: {}", attempt,
                         CloudRetryableRequestUtil.NUMBER_OF_RETRIES, failedFiles.size());
             } catch (IOException | ExecutionException | InterruptedException e) {
-                if (ExceptionUtils.causedByInterrupt(e) && !Thread.currentThread().isInterrupted()) {
+                if (ExceptionUtils.causedByThreadInterrupt(e) && !Thread.currentThread().isInterrupted()) {
                     LOGGER.warn("Lost suppressed interrupt during downloadDirectory retry", e);
                     throw HyracksDataException.create(e);
                 }

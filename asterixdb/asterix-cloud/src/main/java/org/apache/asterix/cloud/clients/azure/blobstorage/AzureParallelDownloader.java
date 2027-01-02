@@ -209,7 +209,7 @@ public class AzureParallelDownloader extends AbstractParallelDownloader {
         try {
             runnable.run();
         } catch (Exception e) {
-            if (ExceptionUtils.causedByInterrupt(e)) {
+            if (ExceptionUtils.causedByThreadInterrupt(e)) {
                 Thread.currentThread().interrupt();
             }
             throw HyracksDataException.create(e);

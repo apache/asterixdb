@@ -130,11 +130,11 @@ public class CloudRetryableRequestUtil {
                     // clear & check any interrupted status
                     boolean currentCycleInterrupted = Thread.interrupted();
                     interrupted |= currentCycleInterrupted;
-                    if (ExceptionUtils.causedByInterrupt(e) || currentCycleInterrupted) {
+                    if (ExceptionUtils.causedByThreadInterrupt(e) || currentCycleInterrupted) {
                         interrupted = true;
                         LOGGER.debug(
                                 "Suppressing interrupt in run(). causedByInterrupt: {}, currentCycleInterrupted: {}",
-                                ExceptionUtils.causedByInterrupt(e), currentCycleInterrupted);
+                                ExceptionUtils.causedByThreadInterrupt(e), currentCycleInterrupted);
                     } else {
                         // The cause isn't an interruption, rethrow
                         throw e;
@@ -213,7 +213,7 @@ public class CloudRetryableRequestUtil {
                 if (retryPolicy == null) {
                     retryPolicy = new ExponentialRetryPolicy(NUMBER_OF_RETRIES, MAX_DELAY_BETWEEN_RETRIES);
                 }
-                if (ExceptionUtils.causedByInterrupt(e) && !Thread.currentThread().isInterrupted()) {
+                if (ExceptionUtils.causedByThreadInterrupt(e) && !Thread.currentThread().isInterrupted()) {
                     LOGGER.warn("Lost suppressed interrupt during ICloudReturnableRequest", e);
                     Thread.currentThread().interrupt();
                 }
