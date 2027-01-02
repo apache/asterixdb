@@ -177,6 +177,9 @@ public class AlgebricksMetaOperatorDescriptor extends AbstractSingleActivityOper
             Exception exception = null;
             try {
                 startOfPipeline.open();
+                // the pipeline may hold on to its tuples until it is closed, and do all of its work then: if we have
+                // been cancelled by now, fail it, so that all that is left for close() is to clean up
+                InvokeUtil.failIfInterrupted();
             } catch (Exception e) {
                 exception = e;
             } finally {
@@ -184,7 +187,13 @@ public class AlgebricksMetaOperatorDescriptor extends AbstractSingleActivityOper
                     exception = InvokeUtil.tryUninterruptibleWithCleanups(exception, startOfPipeline::fail,
                             startOfPipeline::close);
                 } else {
-                    exception = InvokeUtil.runUninterruptible(exception, startOfPipeline::close);
+                    try {
+                        // this may be where the work is done, so unlike above, leave it a pending interrupt to see
+                        startOfPipeline.close();
+                        InvokeUtil.failIfInterrupted();
+                    } catch (Exception e) {
+                        exception = e;
+                    }
                 }
             }
             if (exception != null) {
