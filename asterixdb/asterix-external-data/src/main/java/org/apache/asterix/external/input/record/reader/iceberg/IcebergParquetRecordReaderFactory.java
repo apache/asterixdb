@@ -22,7 +22,8 @@ import static org.apache.asterix.common.exceptions.ErrorCode.EXTERNAL_SOURCE_ERR
 import static org.apache.asterix.external.util.iceberg.IcebergConstants.ICEBERG_SCHEMA_ID_PROPERTY_KEY;
 import static org.apache.asterix.external.util.iceberg.IcebergConstants.ICEBERG_SNAPSHOT_ID_PROPERTY_KEY;
 import static org.apache.asterix.external.util.iceberg.IcebergSnapshotUtils.snapshotIdExists;
-import static org.apache.asterix.external.util.iceberg.IcebergUtils.selectRequestedColumns;
+import static org.apache.asterix.external.util.iceberg.IcebergUtils.requestedFieldIds;
+import static org.apache.asterix.external.util.iceberg.IcebergUtils.withEqualityDeleteKeys;
 
 import java.io.Serializable;
 import java.util.ArrayList;
@@ -77,6 +78,7 @@ import org.apache.iceberg.expressions.Binder;
 import org.apache.iceberg.expressions.Expression;
 import org.apache.iceberg.expressions.Expressions;
 import org.apache.iceberg.io.CloseableIterable;
+import org.apache.iceberg.types.TypeUtil;
 import org.apache.iceberg.util.SnapshotUtil;
 import org.apache.iceberg.util.TableScanUtil;
 import org.apache.logging.log4j.LogManager;
@@ -94,6 +96,10 @@ public class IcebergParquetRecordReaderFactory implements IIcebergRecordReaderFa
     private final List<PartitionWorkLoadBasedOnSize> partitionWorkLoadsBasedOnSize = new ArrayList<>();
 
     private Schema projectedSchema;
+    // projectedSchema plus the equality delete keys it lacks. Only the readers get it: the parser converts every
+    // column of the schema it is given, and a key the query does not ask for must not be converted (or rejected, as
+    // a DECIMAL is without decimal-to-double).
+    private Schema readSchema;
     // Shipped to the readers so that they read the planned files without loading the table from the catalog again
     private Schema schemaAtSnapshot;
     private IcebergFileIoDescriptor fileIoDescriptor;
@@ -154,9 +160,8 @@ public class IcebergParquetRecordReaderFactory implements IIcebergRecordReaderFa
         try {
             int partition = context.getPartition();
             return new IcebergFileRecordReader(partitionWorkLoadsBasedOnSize.get(partition).getFileScanTasks(),
-                    projectedSchema, schemaAtSnapshot, fileIoDescriptor, deleteCache(),
-                    new HashMap<>(originalConfiguration), context.getTaskContext().getWarningCollector(),
-                    variantRowGroupFilter, temporalOptions);
+                    readSchema, schemaAtSnapshot, fileIoDescriptor, deleteCache(), new HashMap<>(originalConfiguration),
+                    context.getTaskContext().getWarningCollector(), variantRowGroupFilter, temporalOptions);
         } catch (Exception e) {
             throw HyracksDataException.create(e);
         }
@@ -305,7 +310,8 @@ public class IcebergParquetRecordReaderFactory implements IIcebergRecordReaderFa
             schemaAtSnapshot = SnapshotUtil.schemaFor(table, snapshotId);
             fileIoDescriptor = IcebergFileIoDescriptor.capture(table.io());
 
-            projectedSchema = selectRequestedColumns(schemaAtSnapshot, configuration);
+            Set<Integer> requestedIds = requestedFieldIds(schemaAtSnapshot, configuration);
+            projectedSchema = requestedIds == null ? schemaAtSnapshot : TypeUtil.select(schemaAtSnapshot, requestedIds);
             ensureTypesSupported(projectedSchema);
             scan = scan.project(projectedSchema);
             Expression filterExpression =
@@ -405,6 +411,8 @@ public class IcebergParquetRecordReaderFactory implements IIcebergRecordReaderFa
             // split; the split tasks share their file's residual and deletes, so nothing is lost by splitting later.
             fileScanTasks.addAll(planScanTasks(plannedTasks, scan.targetSplitSize(), originalConfiguration));
             partitionWorkLoadsBasedOnSize.addAll(distributeWorkLoad(fileScanTasks, getPartitionsCount()));
+            // Known only now that planning has attached the delete files to the tasks
+            readSchema = withEqualityDeleteKeys(schemaAtSnapshot, projectedSchema, requestedIds, fileScanTasks);
             LOGGER.info("iceberg scan of {}: {} data files planned into {} tasks over {} partitions, target split {}",
                     tableName, plannedTasks.size(), fileScanTasks.size(), getPartitionsCount(), scan.targetSplitSize());
         } catch (CompilationException ex) {

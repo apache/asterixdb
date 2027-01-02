@@ -123,6 +123,12 @@
       </compilation-unit>
     </test-case>
     <test-case FilePath="iceberg">
+      <compilation-unit name="nested-projection">
+        <placeholder name="adapter" value="S3" />
+        <output-dir compare="Text">nested-projection</output-dir>
+      </compilation-unit>
+    </test-case>
+    <test-case FilePath="iceberg">
       <compilation-unit name="variant-flags-off">
         <placeholder name="adapter" value="S3" />
         <output-dir compare="Text">variant-flags-off</output-dir>

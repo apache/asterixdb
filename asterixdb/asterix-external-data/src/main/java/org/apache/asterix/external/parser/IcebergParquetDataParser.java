@@ -139,10 +139,9 @@ public class IcebergParquetDataParser extends AbstractDataParser implements IRec
         }
     }
 
-    // Look up root fields by name, not index: when a scan task has delete files, records are materialized
-    // against IcebergFileRecordReader's deleteFilter.requiredSchema() (a superset of projectedSchema with
-    // extra equality/positional columns), so positional access would misalign. Nested structs (parseObject)
-    // are not augmented this way, so index access is fine there.
+    // Look up fields by name, not index, here and in parseObject: records are materialized against the reader's
+    // schema, which can hold columns projectedSchema lacks (the delete filter's equality and position columns at the
+    // top level, and equality keys inside structs), so positional access would misalign.
     private void parseRootObject(Record record, DataOutput out) throws IOException {
         IMutableValueStorage valueBuffer = parserContext.enterObject();
         IARecordBuilder objectBuilder = parserContext.getObjectBuilder(DefaultOpenFieldType.NESTED_OPEN_RECORD_TYPE);
@@ -267,9 +266,11 @@ public class IcebergParquetDataParser extends AbstractDataParser implements IRec
         IARecordBuilder objectBuilder = parserContext.getObjectBuilder(DefaultOpenFieldType.NESTED_OPEN_RECORD_TYPE);
         valueEmbedder.enterObject();
         List<NestedField> fields = schema.fields();
+        // Both are selections of the snapshot schema, in its order, so only a wider record needs the name lookup
+        Record byName = structLike instanceof Record && structLike.size() != fields.size() ? (Record) structLike : null;
         for (int i = 0; i < fields.size(); i++) {
             NestedField field = fields.get(i);
-            Object fieldValue = structLike.get(i, Object.class);
+            Object fieldValue = byName != null ? byName.getField(field.name()) : structLike.get(i, Object.class);
             parseValueAndAddObjectField(valueBuffer, objectBuilder, field, fieldValue);
         }
 

@@ -31,12 +31,13 @@ import static org.apache.asterix.external.util.iceberg.IcebergConstants.ICEBERG_
 import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
-import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import org.apache.asterix.common.config.CatalogConfig;
@@ -55,9 +56,16 @@ import org.apache.asterix.external.util.google.iceberg.biglake_metastore.Biglake
 import org.apache.asterix.external.util.iceberg.nessie.NessieUtils;
 import org.apache.asterix.external.util.iceberg.rest.RestUtils;
 import org.apache.asterix.om.types.ARecordType;
+import org.apache.asterix.om.types.ATypeTag;
+import org.apache.asterix.om.types.AUnionType;
+import org.apache.asterix.om.types.AbstractCollectionType;
+import org.apache.asterix.om.types.IAType;
 import org.apache.asterix.om.utils.ProjectionFiltrationTypeUtil;
 import org.apache.hyracks.api.exceptions.SourceLocation;
 import org.apache.iceberg.CatalogProperties;
+import org.apache.iceberg.DeleteFile;
+import org.apache.iceberg.FileContent;
+import org.apache.iceberg.FileScanTask;
 import org.apache.iceberg.Schema;
 import org.apache.iceberg.Table;
 import org.apache.iceberg.aws.AwsProperties;
@@ -70,6 +78,8 @@ import org.apache.iceberg.exceptions.NoSuchTableException;
 import org.apache.iceberg.gcp.gcs.GCSFileIO;
 import org.apache.iceberg.nessie.NessieCatalog;
 import org.apache.iceberg.rest.RESTCatalog;
+import org.apache.iceberg.types.TypeUtil;
+import org.apache.iceberg.types.Types;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
@@ -531,22 +541,119 @@ public class IcebergUtils {
     }
 
     /**
-     * The columns a scan reads: the top-level columns the query requested, none when it requested no fields, and all
-     * of them when it requested every field.
+     * The columns a scan reads: the fields the query requested, none when it requested no fields, and all of them
+     * when it requested every field.
      *
      * @param schema        the table's schema at the scan's snapshot
      * @param configuration the collection's configuration, carrying the encoded requested fields
      * @return the schema to project the scan to
+     * @see #requestedFieldIds(Schema, Map)
      */
     public static Schema selectRequestedColumns(Schema schema, Map<String, String> configuration) throws IOException {
+        Set<Integer> ids = requestedFieldIds(schema, configuration);
+        return ids == null ? schema : TypeUtil.select(schema, ids);
+    }
+
+    /**
+     * The ids of the fields a scan must read, for {@link TypeUtil#select(Schema, Set)}.
+     * <p>
+     * A requested sub-field of a struct, or of the struct elements of a list, selects only that sub-field, so the
+     * reader skips the struct's other columns instead of reading and converting all of them. Anything else that is
+     * requested — a primitive, a map, a VARIANT (whose sub-fields are clipped by the variant reader), a requested
+     * object with no named fields — selects the whole field, as does a struct none of whose requested sub-fields
+     * exists in the table, so that such a request reads what it read before.
+     *
+     * @return the field ids, empty when no field was requested, or {@code null} when every field was
+     */
+    public static Set<Integer> requestedFieldIds(Schema schema, Map<String, String> configuration) throws IOException {
         String encoded = configuration.get(ExternalDataConstants.KEY_REQUESTED_FIELDS);
         ARecordType requested = ExternalDataUtils.getExpectedType(encoded);
         // An empty request (e.g. COUNT(*)) and a request for every field both have no field names
         if (requested == ProjectionFiltrationTypeUtil.EMPTY_TYPE) {
-            return schema.select(Collections.emptyList());
+            return new HashSet<>();
         }
-        String[] fields = requested.getFieldNames();
-        return fields.length == 0 ? schema : schema.select(fields);
+        if (requested.getFieldNames().length == 0) {
+            return null;
+        }
+        Set<Integer> ids = new HashSet<>();
+        addRequestedChildren(requested, schema.asStruct(), ids);
+        return ids;
+    }
+
+    /**
+     * Adds the key columns of the scan's equality deletes to {@code projected}, keeping them at their place in the
+     * table schema.
+     * <p>
+     * Iceberg's delete filter adds a key column the projection lacks as a new top-level column, which only works for a
+     * top-level key: a key inside a struct the projection narrowed would be looked for at the top level of the file
+     * and never found, and the delete would not apply.
+     * <p>
+     * The result is for reading only: a key the query did not ask for must not reach the parser.
+     *
+     * @param schema       the table's schema at the scan's snapshot
+     * @param projected    the schema the scan projects to
+     * @param requestedIds the ids {@code projected} was selected with, {@code null} when it is the whole schema
+     * @param tasks        the scan's tasks
+     * @return {@code projected}, or a projection that also selects every equality delete key
+     */
+    public static Schema withEqualityDeleteKeys(Schema schema, Schema projected, Set<Integer> requestedIds,
+            List<FileScanTask> tasks) {
+        if (requestedIds == null) {
+            return projected;
+        }
+        Set<Integer> keyIds = new HashSet<>();
+        for (FileScanTask task : tasks) {
+            for (DeleteFile delete : task.deletes()) {
+                if (delete.content() == FileContent.EQUALITY_DELETES) {
+                    keyIds.addAll(delete.equalityFieldIds());
+                }
+            }
+        }
+        if (TypeUtil.getProjectedIds(projected).containsAll(keyIds)) {
+            return projected;
+        }
+        Set<Integer> ids = new HashSet<>(requestedIds);
+        ids.addAll(keyIds);
+        return TypeUtil.select(schema, ids);
+    }
+
+    private static void addRequestedChildren(ARecordType requested, Types.StructType struct, Set<Integer> ids) {
+        String[] names = requested.getFieldNames();
+        IAType[] types = requested.getFieldTypes();
+        for (int i = 0; i < names.length; i++) {
+            Types.NestedField field = struct.field(names[i]);
+            if (field != null) {
+                addRequestedField(types[i], field, ids);
+            }
+        }
+    }
+
+    private static void addRequestedField(IAType requestedType, Types.NestedField field, Set<Integer> ids) {
+        Types.StructType struct = null;
+        IAType requestedItem = null;
+        if (field.type().isStructType()) {
+            struct = field.type().asStructType();
+            requestedItem = branch(requestedType, ATypeTag.OBJECT);
+        } else if (field.type().isListType() && field.type().asListType().elementType().isStructType()) {
+            struct = field.type().asListType().elementType().asStructType();
+            IAType collection = branch(requestedType, ATypeTag.ARRAY);
+            if (collection instanceof AbstractCollectionType) {
+                requestedItem = branch(((AbstractCollectionType) collection).getItemType(), ATypeTag.OBJECT);
+            }
+        }
+        if (requestedItem instanceof ARecordType && ((ARecordType) requestedItem).getFieldNames().length > 0) {
+            int before = ids.size();
+            addRequestedChildren((ARecordType) requestedItem, struct, ids);
+            if (ids.size() > before) {
+                return;
+            }
+        }
+        ids.add(field.fieldId());
+    }
+
+    /** @return the {@code tag} branch of a union, or {@code type} itself when it is not a union */
+    private static IAType branch(IAType type, ATypeTag tag) {
+        return type instanceof AUnionType ? ((AUnionType) type).getType(tag) : type;
     }
 
     public static void setDefaults(Map<String, String> configuration) {
