@@ -806,7 +806,10 @@ public class NCAppRuntimeContext implements INcApplicationContext {
             synchronized (this) {
                 client = httpFunctionClient;
                 if (client == null) {
-                    httpFunctionClient = client = HttpFunctionConnectionManager.createClient(getHttpEgressPolicy());
+                    ExternalProperties external = getExternalProperties();
+                    httpFunctionClient = client = HttpFunctionConnectionManager.createClient(getHttpEgressPolicy(),
+                            external::getExternalHttpFunctionMaxConnections,
+                            external::getExternalHttpFunctionMaxConnectionsPerHost);
                 }
             }
         }

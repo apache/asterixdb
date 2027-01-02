@@ -29,6 +29,7 @@ import java.security.GeneralSecurityException;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.function.IntSupplier;
 
 import javax.net.ssl.SSLContext;
 
@@ -41,6 +42,7 @@ import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.apache.http.HttpException;
 import org.apache.http.HttpHost;
 import org.apache.http.HttpRequest;
+import org.apache.http.HttpRequestInterceptor;
 import org.apache.http.client.ClientProtocolException;
 import org.apache.http.client.ResponseHandler;
 import org.apache.http.client.config.RequestConfig;
@@ -73,8 +75,8 @@ public final class HttpFunctionConnectionManager {
 
     private static final String SCHEME_HTTP = "http";
     private static final String SCHEME_HTTPS = "https";
-    private static final int MAX_CONNECTIONS = 256;
-    private static final int MAX_CONNECTIONS_PER_ROUTE = 64;
+    private static final int DEFAULT_MAX_CONNECTIONS = 256;
+    private static final int DEFAULT_MAX_CONNECTIONS_PER_HOST = 64;
     // bounds how long a connection opened to an address the egress policy allowed keeps being reused
     private static final long CONNECTION_TIME_TO_LIVE_SECONDS = 60;
     private static final long MAX_IDLE_SECONDS = 60;
@@ -92,6 +94,14 @@ public final class HttpFunctionConnectionManager {
     }
 
     /**
+     * Creates a client like {@link #createClient(IHttpEgressPolicy, IntSupplier, IntSupplier)}, whose connection limits
+     * are fixed at the default values of their settings.
+     */
+    public static CloseableHttpClient createClient(IHttpEgressPolicy policy) {
+        return createClient(policy, () -> DEFAULT_MAX_CONNECTIONS, () -> DEFAULT_MAX_CONNECTIONS_PER_HOST);
+    }
+
+    /**
      * Creates a pooled client that sends only the requests {@code policy} allows, directly or through the proxy it
      * names, connects directly only to addresses it allows, follows no redirect, keeps no cookie and ignores the
      * JVM's proxy settings. It resends a request once when its pooled connection turns out to be closed, unless the
@@ -100,16 +110,23 @@ public final class HttpFunctionConnectionManager {
      *
      * @param policy the policy each request is checked against before it is sent, and every address a host name
      *        resolves to before a connection is opened directly to it
+     * @param maxConnections how many connections the client may hold open, to all hosts together; read before each
+     *        request, so that a larger value applies to the requests that follow it, and a smaller one as open
+     *        connections reach their time to live
+     * @param maxConnectionsPerHost how many connections the client may hold open to one scheme, host and port,
+     *        whether reached directly or through a proxy; read before each request, like {@code maxConnections},
+     *        which bounds it
      */
-    public static CloseableHttpClient createClient(IHttpEgressPolicy policy) {
+    public static CloseableHttpClient createClient(IHttpEgressPolicy policy, IntSupplier maxConnections,
+            IntSupplier maxConnectionsPerHost) {
         PoolingHttpClientConnectionManager connectionManager = new PoolingHttpClientConnectionManager(
                 RegistryBuilder.<ConnectionSocketFactory> create()
                         .register(SCHEME_HTTP, PlainConnectionSocketFactory.getSocketFactory())
                         .register(SCHEME_HTTPS, new ContextTrustSocketFactory()).build(),
                 null, null, new PolicyDnsResolver(policy), CONNECTION_TIME_TO_LIVE_SECONDS, TimeUnit.SECONDS);
-        connectionManager.setMaxTotal(MAX_CONNECTIONS);
-        connectionManager.setDefaultMaxPerRoute(MAX_CONNECTIONS_PER_ROUTE);
-        return HttpClients.custom().setConnectionManager(connectionManager)
+        PoolSizer poolSizer = new PoolSizer(connectionManager, maxConnections, maxConnectionsPerHost);
+        poolSizer.resize();
+        return HttpClients.custom().setConnectionManager(connectionManager).addInterceptorFirst(poolSizer)
                 .setRoutePlanner(new PolicyRoutePlanner(policy)).disableRedirectHandling().disableCookieManagement()
                 .setRetryHandler(new DefaultHttpRequestRetryHandler(STALE_CONNECTION_RETRIES, false))
                 .evictIdleConnections(MAX_IDLE_SECONDS, TimeUnit.SECONDS).build();
@@ -405,5 +422,49 @@ public final class HttpFunctionConnectionManager {
     }
 
     private record Trust(String certificate, boolean jvmAuthorities) {
+    }
+
+    /**
+     * Applies the settings to the pool before each request: as a request interceptor, it runs before the request asks
+     * the pool for a connection. The pool's settings are only written when one changed, rather than under the pool's
+     * lock on every request. A request already waiting for a connection keeps waiting until one is released, even if
+     * the pool grew. A smaller size closes no connection in use: the pool hands out an idle connection whatever its
+     * size and opens none beyond it, so it shrinks as its connections reach their time to live.
+     */
+    private static final class PoolSizer implements HttpRequestInterceptor {
+
+        private final PoolingHttpClientConnectionManager pool;
+        private final IntSupplier maxConnections;
+        private final IntSupplier maxConnectionsPerHost;
+        private volatile int appliedMaxConnections;
+        private volatile int appliedMaxConnectionsPerHost;
+
+        PoolSizer(PoolingHttpClientConnectionManager pool, IntSupplier maxConnections,
+                IntSupplier maxConnectionsPerHost) {
+            this.pool = pool;
+            this.maxConnections = maxConnections;
+            this.maxConnectionsPerHost = maxConnectionsPerHost;
+        }
+
+        @Override
+        public void process(HttpRequest request, HttpContext context) {
+            resize();
+        }
+
+        void resize() {
+            if (maxConnections.getAsInt() != appliedMaxConnections
+                    || maxConnectionsPerHost.getAsInt() != appliedMaxConnectionsPerHost) {
+                // read again under the lock, so that of two changes the later one is applied last, and the pool and
+                // the values recorded as applied to it change together
+                synchronized (this) {
+                    int total = maxConnections.getAsInt();
+                    int perHost = maxConnectionsPerHost.getAsInt();
+                    pool.setMaxTotal(total);
+                    pool.setDefaultMaxPerRoute(perHost);
+                    appliedMaxConnections = total;
+                    appliedMaxConnectionsPerHost = perHost;
+                }
+            }
+        }
     }
 }

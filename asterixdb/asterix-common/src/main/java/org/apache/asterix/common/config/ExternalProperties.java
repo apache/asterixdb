@@ -120,7 +120,21 @@ public class ExternalProperties extends AbstractProperties {
                 POSITIVE_INTEGER,
                 250,
                 "Delay in milliseconds before an external HTTP function first resends a throttled request, when the "
-                        + "endpoint sends no Retry-After. It doubles with each further retry");
+                        + "endpoint sends no Retry-After. It doubles with each further retry"),
+        EXTERNAL_FUNCTION_HTTP_MAX_CONNECTIONS_PER_HOST(
+                POSITIVE_INTEGER,
+                64,
+                "Maximum number of connections the external HTTP functions of a node hold open to one scheme, host "
+                        + "and port, whether reached directly or through a proxy, up to the maximum to all hosts. A "
+                        + "call that finds that many in use waits for one to be released, and the wait counts against "
+                        + "its timeout. A lower value closes no connection in use: open ones close as they expire"),
+        EXTERNAL_FUNCTION_HTTP_MAX_CONNECTIONS(
+                POSITIVE_INTEGER,
+                256,
+                "Maximum number of connections the external HTTP functions of a node hold open, to all hosts "
+                        + "together. A call that finds that many in use waits for one to be released, and the wait "
+                        + "counts against its timeout. A lower value closes no connection in use: open ones close as "
+                        + "they expire");
 
         private final IOptionType type;
         private final Object defaultValue;
@@ -161,6 +175,8 @@ public class ExternalProperties extends AbstractProperties {
                 case EXTERNAL_FUNCTION_HTTP_RATE_LIMIT:
                 case EXTERNAL_FUNCTION_HTTP_MAX_RETRIES:
                 case EXTERNAL_FUNCTION_HTTP_RETRY_DELAY:
+                case EXTERNAL_FUNCTION_HTTP_MAX_CONNECTIONS_PER_HOST:
+                case EXTERNAL_FUNCTION_HTTP_MAX_CONNECTIONS:
                     return Section.COMMON;
                 case CC_JAVA_OPTS:
                 case NC_JAVA_OPTS:
@@ -288,6 +304,14 @@ public class ExternalProperties extends AbstractProperties {
 
     public int getExternalHttpFunctionRetryDelay() {
         return accessor.getInt(Option.EXTERNAL_FUNCTION_HTTP_RETRY_DELAY);
+    }
+
+    public int getExternalHttpFunctionMaxConnectionsPerHost() {
+        return accessor.getInt(Option.EXTERNAL_FUNCTION_HTTP_MAX_CONNECTIONS_PER_HOST);
+    }
+
+    public int getExternalHttpFunctionMaxConnections() {
+        return accessor.getInt(Option.EXTERNAL_FUNCTION_HTTP_MAX_CONNECTIONS);
     }
 
     public int getGcpImpersonateServiceAccountDuration() {
