@@ -271,6 +271,17 @@ public interface IIOManager extends Closeable {
     boolean exists(FileReference fileRef) throws HyracksDataException;
 
     /**
+     * Checks whether a file is complete in a storage that survives the loss of this node's disk. Where the local files
+     * are only a cache of a cloud storage, the answer comes from the cloud storage and never from the local copy. Where
+     * there is no such storage, the answer is always false.
+     *
+     * @param fileRef file reference
+     * @return true if the file is persisted, false otherwise
+     * @throws HyracksDataException if it could not be determined, in which case the caller must not assume either
+     */
+    boolean isPersisted(FileReference fileRef) throws HyracksDataException;
+
+    /**
      * Creates a file
      *
      * @param fileRef file reference

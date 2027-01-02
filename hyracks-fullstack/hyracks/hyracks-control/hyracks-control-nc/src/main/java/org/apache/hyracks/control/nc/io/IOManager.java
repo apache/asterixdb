@@ -657,6 +657,11 @@ public class IOManager implements IIOManager {
     }
 
     @Override
+    public boolean isPersisted(FileReference fileRef) throws HyracksDataException {
+        return false;
+    }
+
+    @Override
     public void create(FileReference fileRef) throws HyracksDataException {
         IoUtil.create(fileRef);
     }

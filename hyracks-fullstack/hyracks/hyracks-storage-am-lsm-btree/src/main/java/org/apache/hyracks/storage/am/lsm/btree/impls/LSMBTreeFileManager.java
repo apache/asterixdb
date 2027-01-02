@@ -96,7 +96,8 @@ public class LSMBTreeFileManager extends AbstractLSMIndexFileManager {
         cleanLookAsideFiles(btreeFilesSet, btreeFactory.getBufferCache());
 
         if (hasBloomFilter) {
-            validateFiles(btreeFilesSet, allBloomFilterFiles, BLOOM_FILTER_FILTER, null, btreeFactory.getBufferCache());
+            validateFiles(btreeFilesSet, BTREE_SUFFIX, allBloomFilterFiles, BLOOM_FILTER_FILTER, null,
+                    btreeFactory.getBufferCache());
             // Sanity check.
             if (allBTreeFiles.size() != allBloomFilterFiles.size()) {
                 LOGGER.error("Unequal number of trees and filters. Trees: {}, Filters: {}", allBTreeFiles,
