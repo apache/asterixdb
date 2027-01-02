@@ -56,7 +56,7 @@ To build AsterixDB from source, you should have a platform with the following:
 
 * A Unix-ish environment (Linux, OS X, will all do).
 * git
-* Maven 3.3.9 or newer.
+* Maven 3.9.0 or newer.
 * JDK 21 or newer.
 * Python 3.11+ with pip and venv
 
