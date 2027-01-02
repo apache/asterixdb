@@ -241,10 +241,10 @@ class RecordRemoveFieldsEvalFactory implements IScalarEvaluatorFactory {
                                 return false; // Not a valid path for the output record
                             }
                         }
-                    } else {
-                        if (PointableHelper.isEqual(recordPath.getFirst(), item, stringBinaryComparator)) {
-                            return false;
-                        }
+                    } else if (pathLen == 1
+                            && PointableHelper.isEqual(recordPath.getFirst(), item, stringBinaryComparator)) {
+                        // a plain name is a path of length one: the same name in a nested object is kept
+                        return false;
                     }
                 }
                 return true;
