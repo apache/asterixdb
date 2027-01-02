@@ -111,6 +111,12 @@
       </compilation-unit>
     </test-case>
     <test-case FilePath="iceberg">
+      <compilation-unit name="nested-delete-key-collisions">
+        <placeholder name="adapter" value="S3" />
+        <output-dir compare="Text">nested-delete-key-collisions</output-dir>
+      </compilation-unit>
+    </test-case>
+    <test-case FilePath="iceberg">
       <compilation-unit name="numeric-pushdown">
         <placeholder name="adapter" value="S3" />
         <output-dir compare="Text">numeric-pushdown</output-dir>

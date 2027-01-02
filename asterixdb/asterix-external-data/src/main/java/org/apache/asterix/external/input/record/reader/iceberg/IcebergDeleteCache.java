@@ -139,10 +139,6 @@ final class IcebergDeleteCache {
         };
     }
 
-    private static boolean hasStructField(Schema schema) {
-        return schema.columns().stream().anyMatch(field -> field.type().isStructType());
-    }
-
     int size() {
         return entries.size();
     }

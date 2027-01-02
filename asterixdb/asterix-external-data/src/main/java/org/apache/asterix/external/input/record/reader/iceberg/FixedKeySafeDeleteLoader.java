@@ -38,17 +38,24 @@ import org.apache.iceberg.io.InputFile;
 import org.apache.iceberg.parquet.Parquet;
 import org.apache.iceberg.types.Type;
 import org.apache.iceberg.types.TypeUtil;
+import org.apache.iceberg.types.Types;
 import org.apache.iceberg.util.StructLikeSet;
 
 /**
  * Iceberg's delete loader, except that equality deletes keyed on a {@code fixed} column are read without reusing
- * containers.
+ * containers, and those keyed on a field of a struct without sharing a wrapper.
  * <p>
  * Iceberg reads an equality delete file reusing one record for every row and keeps each row through
  * {@code Record.copy()}, which deep-copies a binary value but not the {@code byte[]} of a fixed one, while the Parquet
  * fixed reader refills that same array for every row. Every kept key therefore holds the last key read, and every
- * other deleted row is returned. Reading those files with fresh containers gives each key an array of its own. Delete
- * files of any other format keep Iceberg's path, as no other format is read here.
+ * other deleted row is returned. Reading those files with fresh containers gives each key an array of its own.
+ * <p>
+ * Iceberg also wraps every row of the file through {@link InternalRecordWrapper#copyFor}, whose copies share one
+ * wrapper for a nested struct. When two rows are compared, both sides then show the struct wrapped last, so two keys
+ * with the same hash, such as null and 0, count as one, and the rows the other deletes are returned. A wrapper for
+ * each row keeps them apart.
+ * <p>
+ * Delete files of any other format keep Iceberg's path, as no other format is read here.
  * <p>
  * The rows read this way go through {@link #canCache} and {@link #getOrLoad} exactly as Iceberg's own loads do, so a
  * caching subclass shares them across readers. That is safe for the same reason it is for any other key: each row and
@@ -65,7 +72,7 @@ class FixedKeySafeDeleteLoader extends BaseDeleteLoader {
 
     @Override
     public StructLikeSet loadEqualityDeletes(Iterable<DeleteFile> deleteFiles, Schema projection) {
-        if (!hasFixedField(projection) || !allParquet(deleteFiles)) {
+        if (!(hasFixedField(projection) || hasStructField(projection)) || !allParquet(deleteFiles)) {
             return super.loadEqualityDeletes(deleteFiles, projection);
         }
         StructLikeSet deleteSet = StructLikeSet.create(projection.asStruct());
@@ -82,13 +89,15 @@ class FixedKeySafeDeleteLoader extends BaseDeleteLoader {
     }
 
     private List<StructLike> readEqualityDeletes(DeleteFile deleteFile, Schema projection) {
+        Types.StructType type = projection.asStruct();
+        boolean nested = hasStructField(projection);
         // converts the stored representation to the one the data rows are compared in, as Iceberg's own load does
-        InternalRecordWrapper asStructLike = new InternalRecordWrapper(projection.asStruct());
+        InternalRecordWrapper asStructLike = new InternalRecordWrapper(type);
         List<StructLike> rows = new ArrayList<>();
         try (CloseableIterable<Record> records = Parquet.read(loadInputFile.apply(deleteFile)).project(projection)
                 .createReaderFunc(fileSchema -> GenericParquetReaders.buildReader(projection, fileSchema)).build()) {
             for (Record record : records) {
-                rows.add(asStructLike.copyFor(record));
+                rows.add(nested ? new InternalRecordWrapper(type).wrap(record) : asStructLike.copyFor(record));
             }
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to close equality delete file " + deleteFile.location(), e);
@@ -110,6 +119,11 @@ class FixedKeySafeDeleteLoader extends BaseDeleteLoader {
     static boolean hasFixedField(Schema schema) {
         return TypeUtil.indexById(schema.asStruct()).values().stream()
                 .anyMatch(field -> field.type().typeId() == Type.TypeID.FIXED);
+    }
+
+    /** @return whether {@code schema}, that of a delete's keys, has a key inside a struct */
+    static boolean hasStructField(Schema schema) {
+        return schema.columns().stream().anyMatch(field -> field.type().isStructType());
     }
 
     private static boolean allParquet(Iterable<DeleteFile> deleteFiles) {

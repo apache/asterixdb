@@ -1,0 +1,37 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+// nestedKeyCollisions has ids 1 to 5 and an equality delete file that removes ids 1 to 3 by s.x, a field of a struct.
+// Their keys, null, 0 and -1, have the same hash, and each must still be deleted.
+DROP COLLECTION nestedKeyCollisions IF EXISTS;
+DROP TYPE nestedKeyCollisions IF EXISTS;
+
+CREATE TYPE nestedKeyCollisions AS open {};
+CREATE EXTERNAL COLLECTION nestedKeyCollisions(nestedKeyCollisions)
+USING S3
+(
+    ("table-format"="iceberg"),
+    ("namespace"="my_namespace"),
+    ("tableName"="nestedKeyCollisions"),
+    ("region"="custom-region"),
+    ("serviceEndpoint"="%DOCKER_S3_CONTAINER%"),
+    ("pathStyleAddressing"="true"),
+    ("catalogName"="myNessieCatalog"),
+    ("format"="parquet")
+);
