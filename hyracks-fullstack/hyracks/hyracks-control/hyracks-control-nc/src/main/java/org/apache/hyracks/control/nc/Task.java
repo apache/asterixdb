@@ -440,20 +440,22 @@ public class Task implements IHyracksTaskContext, ICounterContext, Runnable {
                     writer.open();
                     VSizeFrame frame = allocateVSizeFrame();
                     while (reader.nextFrame(frame)) {
-                        if (aborted) {
-                            return;
-                        }
+                        failIfAborted();
                         ByteBuffer buffer = frame.getBuffer();
                         writer.nextFrame(buffer);
                         buffer.compact();
                     }
+                    failIfAborted();
                 } catch (Exception e) {
                     originalEx = e;
                 } finally {
                     if (originalEx != null) {
                         InvokeUtil.tryUninterruptibleWithCleanups(writer::fail, writer::close, reader::close);
                     } else {
-                        InvokeUtil.tryUninterruptibleWithCleanups(writer::close, reader::close);
+                        // the writer may do most of its work on close, so unlike above, leave it a pending interrupt to
+                        // see. An interrupt may also come during its close, so any part which must not be cut short is
+                        // for the writer to protect
+                        InvokeUtil.tryWithCleanups(writer::close, () -> InvokeUtil.runUninterruptible(reader::close));
                     }
                 }
             } catch (Exception e) {
@@ -467,6 +469,23 @@ public class Task implements IHyracksTaskContext, ICounterContext, Runnable {
         if (originalEx != null) {
             throw HyracksDataException.create(originalEx);
         }
+    }
+
+    /**
+     * Fails if the task has been aborted, so that its writer is failed before it is closed. A writer may hold on to its
+     * output until it is closed, and would otherwise do all of that work for a job which has been cancelled, with
+     * nothing to interrupt it: {@link #abort()} does so only once, and that interrupt is cleared to let it clean up.
+     */
+    private void failIfAborted() throws HyracksDataException {
+        if (aborted) {
+            synchronized (this) {
+                // abort() holds this monitor from before it sets the flag until it has delivered its interrupt: wait for
+                // it, or the interrupt may land in the clean up which is to run uninterrupted
+            }
+            // creating the exception re-interrupts this thread
+            throw HyracksDataException.create(new InterruptedException());
+        }
+        InvokeUtil.failIfInterrupted();
     }
 
     @Override
