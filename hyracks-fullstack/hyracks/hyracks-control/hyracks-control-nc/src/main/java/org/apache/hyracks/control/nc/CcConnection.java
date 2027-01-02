@@ -20,8 +20,13 @@ package org.apache.hyracks.control.nc;
 
 import java.net.InetSocketAddress;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 
 import org.apache.hyracks.api.control.CcId;
+import org.apache.hyracks.api.exceptions.ErrorCode;
+import org.apache.hyracks.api.exceptions.HyracksDataException;
+import org.apache.hyracks.api.exceptions.HyracksException;
+import org.apache.hyracks.api.exceptions.IFormattedException;
 import org.apache.hyracks.api.util.InvokeUtil;
 import org.apache.hyracks.control.common.base.IClusterController;
 import org.apache.hyracks.control.common.controllers.NodeParameters;
@@ -63,23 +68,57 @@ public class CcConnection {
         notifyAll();
     }
 
+    /**
+     * Registers a node which is already part of the cluster; halts if that fails.
+     */
     public synchronized CcId registerNode(NodeRegistration nodeRegistration, int registrationId) throws Exception {
+        try {
+            return registerNode(nodeRegistration, registrationId, () -> true);
+        } catch (HyracksException e) {
+            if (e.matches(ErrorCode.CLUSTER_CONTROLLER_UNAVAILABLE)) {
+                haltOnRegistrationFailure(e);
+            }
+            throw e;
+        }
+    }
+
+    /**
+     * Registers a node which is not yet part of the cluster; halts if that fails, unless the CC is going away.
+     *
+     * @param connected whether the connection the registration is sent over is still up
+     * @throws HyracksException with {@link ErrorCode#CLUSTER_CONTROLLER_UNAVAILABLE} if the CC is shutting down, or
+     *             went away before it replied. The caller may register with the CC which replaces it
+     */
+    synchronized CcId registerNode(NodeRegistration nodeRegistration, int registrationId, BooleanSupplier connected)
+            throws Exception {
         registrationPending = true;
+        registrationException = null;
         ccs.registerNode(nodeRegistration, registrationId);
         try {
             InvokeUtil.runWithTimeout(() -> {
                 this.wait(REGISTRATION_RESPONSE_POLL_PERIOD); // NOSONAR while loop in timeout call
-            }, () -> !registrationPending, 1, TimeUnit.MINUTES);
+            }, () -> !registrationPending || !connected.getAsBoolean(), 1, TimeUnit.MINUTES);
+            if (registrationPending) {
+                registrationException =
+                        HyracksDataException.create(ErrorCode.CLUSTER_CONTROLLER_UNAVAILABLE, "connection lost");
+            }
         } catch (InterruptedException e) {
             throw e;
         } catch (Exception e) {
             registrationException = e;
         }
         if (registrationException != null) {
-            LOGGER.fatal("Registering with {} failed with exception", this, registrationException);
-            ExitUtil.halt(ExitUtil.EC_NODE_REGISTRATION_FAILURE);
+            if (IFormattedException.matches(registrationException, ErrorCode.CLUSTER_CONTROLLER_UNAVAILABLE)) {
+                throw registrationException;
+            }
+            haltOnRegistrationFailure(registrationException);
         }
         return getCcId();
+    }
+
+    private void haltOnRegistrationFailure(Exception e) {
+        LOGGER.fatal("Registering with {} failed with exception", this, e);
+        ExitUtil.halt(ExitUtil.EC_NODE_REGISTRATION_FAILURE);
     }
 
     public IClusterController getClusterControllerService() {

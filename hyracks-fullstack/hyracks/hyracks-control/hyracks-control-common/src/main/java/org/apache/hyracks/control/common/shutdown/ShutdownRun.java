@@ -63,6 +63,13 @@ public class ShutdownRun implements IShutdownStatusConditionVariable {
         return false;
     }
 
+    /**
+     * @return true if the node was told to shut down, and has not acknowledged that it did
+     */
+    public synchronized boolean isAwaiting(String nodeId) {
+        return shutdownNodeIds.contains(nodeId);
+    }
+
     public synchronized Set<String> getRemainingNodes() {
         return shutdownNodeIds;
     }
